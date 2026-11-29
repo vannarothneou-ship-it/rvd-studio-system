@@ -148,3 +148,359 @@ Measured from production build output (`.output/public/assets/` before and verif
 4. **Unused hosting config removed:** Deleted `.wrangler/` and added `.wrangler/` to `.gitignore` (production hosting is Vercel; `@lovable.dev/vite-tanstack-config` runs Nitro with Cloudflare as build default).
 5. **Removed dead code/assets:** Deleted unused `src/hooks/use-mobile.tsx` (`0` imports), duplicate root `favicon.ico` (canonical icon is `public/favicon.ico`), and outdated root `roadmap.md`.
 6. **Documentation & Env Config:** Updated `.env.example` (`GEMINI_API_KEY`, `APP_URL`, optional `SCAN_API_TOKEN`) and rewrote `README.md` with accurate setup, env vars, scripts, Vercel deploy instructions, and folder map.
+
+
+---
+
+## 7. Phase 9 — Independent Architecture Review & Super-App Direction
+**Review date:** 2026-11-29  
+**Review basis:** Repository source, README, package manifest, latest commit, existing audit, and GitHub commit status. This is a source review, not a full live-device QA sign-off.
+
+### 7.1 Current verified repository state
+
+- Repository default branch: `main`.
+- Latest inspected commit: `4b8c66472644c493a2a293dce9a9a6af9ba8661e` (2026-11-29).
+- Latest commit message: dependency and project configuration update; adds Dexie, Zustand, and fake-indexeddb, updates environment documentation and service-worker cache version.
+- Package scripts include `build`, `lint`, `test`, and `typecheck`.
+- CI workflow `.github/workflows/ci.yml` is configured to run lint, typecheck, tests and production build on pushes to `main` and pull requests.
+- The latest commit's combined status returned a successful Vercel status. No GitHub Actions run was returned by the commit-workflow-runs query. Therefore this review does not claim that the latest commit passed all four CI stages.
+- The README and previous audit report state that local tests/build/typecheck/lint passed. Those are repository-authored claims, not independently rerun results in this review.
+
+### 7.2 Architecture assessment
+
+**Frontend:** React 19, TypeScript, TanStack Start/Router, Vite 8, Tailwind CSS 4, Motion, TanStack Query, Zustand.
+
+**Local persistence:** Dexie IndexedDB with Zod schemas, migration and repository abstractions; a separate IndexedDB media store is used for larger attachments.
+
+**AI:** Google Gen AI SDK, with `gemini-4-hydrogen` configured in `src/ai/server.ts` and `src/lib/receipt-scanner.ts`. AI request modes are quick-add, ask, brief and draft. The ask path exposes six read-only business/finance tools. Quick-add supports expense, income, invoice, reminder, work-task and event proposals. Client code converts model output into a preview proposal; preserve explicit confirmation before committing financial or business records.
+
+**API routes:** `/api/ai`, `/api/scan-receipt`, `/api/calendar.ics`, and `/api/telegram-notify`.
+
+**Cloud persistence:** `RepositorySyncAdapter` is defined in `src/lib/repository.ts`, but this review did not find evidence of a concrete Supabase/Postgres adapter being registered and used for two-way sync. Do not describe the current IndexedDB database as a cloud database.
+
+### 7.3 Key findings requiring engineering follow-up
+
+1. **Persistence error visibility:** `enqueueWrite()` catches and logs write errors. The queue can therefore resolve after a failed write, while the UI may not receive a failure state. Make persistence errors observable; never show a successful save until the local transaction has committed.
+2. **Sync adapter completeness:** Define and test an actual sync adapter before advertising cross-device sync. Include per-user ownership, stable IDs, server revisions, conflict resolution, retries, tombstones, offline queueing and attachment synchronization.
+3. **Activity history:** `summarizeDiffAction()` primarily compares collection lengths. Updates to an existing record may not create an activity entry. Move to explicit entity-level create/update/delete events with before/after metadata and actor/time.
+4. **AI proposal certainty:** Do not mark a generated proposal high-confidence merely because the proposal kind is known. Validate required fields and date ranges, expose confidence per field, and ask a clarification when an amount, client, date, currency or account is uncertain.
+5. **Natural-language date handling:** Review date shortcuts such as “next month”; adding a fixed 30 days is not equivalent to advancing one calendar month. Use calendar-aware date arithmetic and tests around month ends, leap years and year boundaries.
+6. **AI authorization:** Origin validation is not authentication. Require a valid user session and server-side authorization for protected AI/data operations. Keep AI read tools read-only unless an explicit action is separately authorized and confirmed.
+7. **Telegram endpoint:** The notification endpoint accepts requests without an Origin header and has no meaningful user-session authorization in the inspected handler. If a bot token is configured, protect the endpoint with authenticated authorization, server-side recipient allowlists, strict payload limits and distributed abuse controls before production use.
+8. **Rate limiting:** In-memory maps are process-local and do not provide dependable global rate limiting across serverless instances. Use a shared rate-limit store or provider-level protection.
+9. **Financial correctness:** Keep USD cents and KHR riel as integer minor units throughout persistence and calculations. Avoid converting to floating-point values until formatting for display. Add reconciliation tests for transfers, partial payments, FX snapshots, refunds and document conversions.
+10. **Data integrity:** Add referential checks for client/project/document/payment links, duplicate submission protection, atomic multi-record operations, and safe deletion/archiving policies.
+
+### 7.4 Recommended target architecture
+
+Use a local-first, cloud-backed design:
+
+- **Local database:** Dexie IndexedDB remains the offline cache and local write store.
+- **Central database:** Supabase PostgreSQL becomes the canonical multi-device data store.
+- **Authentication:** Supabase Auth, with a single-user owner model initially and team roles only when needed.
+- **Authorization:** Row Level Security on every exposed table. Never expose service-role secrets to the browser.
+- **Files:** Supabase Storage for shared documents and design attachments; IndexedDB remains a temporary/offline cache.
+- **Data access:** One typed repository/data-access layer for all modules. UI components must not independently call database APIs or duplicate business rules.
+- **Synchronization:** An explicit outbox/inbox process with retries, idempotency keys, server revisions, conflict handling and a visible sync state.
+- **AI:** One central assistant/orchestrator with typed tools, role checks, validated inputs, permission checks, confirmation gates and audit logs.
+- **API boundary:** Keep secrets and privileged operations on the server. Validate every request with Zod, enforce authentication, authorization, quotas, timeouts and safe error responses.
+
+Do not run Supabase and Firebase as competing primary databases. Choose one canonical source of truth. Supabase is the recommended fit for the current relational CRM, project, invoice and finance data.
+
+### 7.5 Useful integrations — prioritized
+
+| Integration | Purpose | Priority |
+|---|---|---|
+| Supabase Auth + PostgreSQL + RLS | User identity, relational cloud database and secure data access | P0 |
+| Supabase Storage | Shared documents, receipts, logos and design attachments | P0 |
+| Google Gemini API | Existing OCR and AI assistant; structured extraction and tool calling | P0 |
+| Google Calendar API | Optional two-way calendar/event synchronization | P1 |
+| Google Drive API | Optional user-controlled archive/backup of deliverables and documents | P1 |
+| Telegram Bot API | Existing reminder delivery; secure it before enabling broadly | P1 |
+| Bakong KHQR / payment verification | Optional payment status reconciliation, only with approved merchant/API access and server-side verification | P2 |
+| Email provider (Resend or equivalent) | Invoice, quotation and reminder email delivery with delivery logs | P2 |
+
+Keep the current ICS subscription as a low-friction calendar export even if Google Calendar integration is later added. Do not add integrations without a concrete workflow, permission model, error handling and test plan.
+
+### 7.6 UX/UI direction
+
+Design for a professional creative-agency operating system, not a generic admin template.
+
+**Primary navigation**
+- Today
+- Calendar
+- Money
+- Projects
+- More
+
+**Global controls**
+- Global search / command palette
+- Universal quick-add
+- Personal / Studio scope switch
+- Central AI assistant
+- Notification center
+- Sync status and profile/settings
+
+**Workflow principles**
+- One primary action per screen.
+- Keep the most frequent task within one or two meaningful actions.
+- Preserve context when opening a drawer or detail editor.
+- Use contextual defaults only when they are safe and visible.
+- Prefer inline editing, quick-add drawers and sensible keyboard shortcuts.
+- Use progressive disclosure for advanced options.
+- Replace wide mobile tables with readable cards.
+- Maintain 44×44px minimum touch targets and 16px mobile input text.
+- Support keyboard navigation, visible focus, semantic labels and WCAG AA contrast.
+- Respect `prefers-reduced-motion`; use short, purposeful transitions rather than decorative motion.
+- Use skeletons for loading, optimistic UI only with rollback, and explicit success/error/save states.
+
+### 7.7 Performance direction
+
+- Establish a measured baseline before optimizing.
+- Route-level lazy loading and dynamic imports for charts, calendar, OCR and portfolio tooling.
+- Avoid importing large visualization libraries into the initial dashboard bundle.
+- Use memoization only where profiling shows repeated expensive work.
+- Virtualize long lists and paginate/filter large datasets.
+- Optimize image dimensions, thumbnails and attachment loading.
+- Avoid serial network waterfalls; batch related reads and use query caching.
+- Prevent duplicate requests and repeated AI calls.
+- Add request cancellation, timeouts and bounded retries.
+- Set performance budgets for initial JS, route chunks, LCP, INP and CLS; measure real devices and production deployment.
+
+### 7.8 Required end-to-end quality gates
+
+Do not call a phase complete because the screen looks finished.
+
+For each workflow, test:
+- Create, read, update, delete/archive and undo.
+- Validation, empty, loading, success, failure and retry states.
+- Persistence after reload and browser restart.
+- Cross-module relationships and computed totals.
+- Offline operation and later synchronization.
+- Duplicate submission, concurrent edits and conflict handling.
+- Mobile 320px, 390px, tablet and desktop widths.
+- Keyboard-only operation and reduced-motion preference.
+- API authorization, invalid input, quota, timeout and secret exposure.
+
+Critical workflows to cover:
+1. Create client → create project → add service → quotation → agreement → invoice → partial/full payment → delivery note.
+2. Add personal/studio income and expenses → transfer → budgets → financial dashboard → monthly report.
+3. Create task → assign project → set deadline → calendar → completion.
+4. Scan receipt → review OCR → correct fields → confirm → save → verify ledger and report.
+5. Create reminder → notification → dismiss/snooze → recurrence.
+6. Export backup → import/restore → verify records and attachments.
+7. AI asks for a report → reads actual records → returns traceable facts.
+8. AI proposes a mutation → validates it → asks for confirmation → saves → supports undo.
+
+---
+
+## 8. Master execution prompt for Google AI / coding agent
+
+Use the following as the consolidated implementation direction. It is intentionally phased: do not attempt a large, unreviewable rewrite in one pass.
+
+### ROLE
+
+You are the principal software architect, senior full-stack engineer, UX/UI designer, QA lead, database engineer and application security reviewer responsible for improving RothVan Studio System.
+
+Repository: `vannarothneou-ship-it/rvd-studio-system`
+
+Product: a professional, responsive, offline-capable creative-agency operating system for RothVan Design.
+
+### PRIMARY OBJECTIVE
+
+Transform the existing application into a cohesive, reliable, fast and professional business super-app.
+
+The objective is not to add the largest number of features. The objective is to make existing workflows easier, reduce unnecessary clicks, remove duplicated logic, connect all records correctly, and make every important operation reliable.
+
+### NON-NEGOTIABLE RULES
+
+1. Inspect the complete repository before changing code. Read `README.md`, `AUDIT.md`, `roadmap.md` if present, package scripts, existing tests, schemas, routes, repositories, API handlers and recent commits.
+2. Treat the existing application and user data as valuable. Do not replace working functionality with mock screens or sample-only implementations.
+3. Do not delete or rename existing routes, database fields, settings, data or features without a documented migration and regression tests.
+4. Do not make a visual-only implementation. Every visible button, menu, form, filter, chart action and shortcut must perform its stated function.
+5. Do not claim tests passed unless the test command was actually run and its output inspected.
+6. Do not claim cloud sync until two-device synchronization, authentication, conflict handling and offline recovery have been tested.
+7. Never put API keys, service-role keys, bot tokens or privileged secrets in client-side code or `VITE_*` variables.
+8. Keep financial arithmetic deterministic and independently tested. AI must not fabricate, estimate or silently alter financial records.
+9. All AI-generated financial, invoice, client and project mutations require validation and explicit user confirmation.
+10. Make small, reviewable commits. Work on a feature branch and preserve a clean rollback path.
+
+### PHASE 0 — BASELINE AND DISCOVERY
+
+- Map every route, screen, component, database entity, API and external integration.
+- Identify duplicate components, duplicate calculations, unused dependencies, large files and circular dependencies.
+- Trace every important user journey from entry point to successful persistence.
+- Record current build, lint, typecheck, test and bundle-size results.
+- Inspect existing test coverage and identify missing scenarios.
+- Verify the deployed app separately from local test results.
+- Produce a prioritized defect register with file paths, reproduction steps, severity and acceptance criteria.
+
+Deliverable: `docs/phase-0-baseline.md`.
+
+### PHASE 1 — DATA FOUNDATION
+
+- Preserve Dexie as the offline-first local store.
+- Implement Supabase PostgreSQL as the canonical remote store.
+- Add Supabase Auth and per-user ownership.
+- Create normalized migrations for clients, services, projects, tasks, events, accounts, transactions, budgets, goals, documents, payments, files, notes, reminders, settings and audit events.
+- Add RLS to every exposed table; explicitly configure grants and policies for each operation.
+- Keep privileged keys server-side.
+- Implement a typed repository interface and concrete local and cloud adapters.
+- Implement transactional writes, outbox queue, retry, idempotency, server revisions, conflict handling and soft deletion.
+- Ensure attachments are uploaded/downloaded safely and referenced by stable IDs.
+- Display clear states: Local only, Syncing, Synced, Offline, Conflict and Sync error.
+
+Acceptance: a record created on one authenticated device becomes available on another device; offline changes synchronize after reconnection without duplicated records or silent data loss.
+
+### PHASE 2 — ONE CONNECTED BUSINESS DATA MODEL
+
+Define clear relationships:
+- Client → Projects → Tasks
+- Client → Quotations → Agreements → Invoices → Payments
+- Project → Services → Deliverables → Files
+- Account → Transactions → Budgets → Financial reports
+- Task / Project / Invoice / Reminder → Calendar events and notifications
+
+Use stable IDs and foreign-key constraints. Do not connect entities using display names alone.
+
+All dashboards and reports must use shared selectors/services. Eliminate duplicate financial calculations and conflicting module-specific data stores.
+
+### PHASE 3 — CENTRAL AI OPERATING ASSISTANT
+
+Build a single assistant interface accessible from all modules.
+
+The assistant must understand the current page, selected record, current workspace scope, authenticated user permissions and relevant database context.
+
+Provide typed tools grouped into:
+- Read: search clients, projects, documents, transactions, payments, tasks, calendar and reports.
+- Prepare: draft quotations, invoices, messages, project plans and reports.
+- Propose: create or update supported records as validated proposals.
+- Execute: only after permission checks and explicit confirmation.
+- Verify: read the saved record back and report the actual outcome.
+
+AI safety requirements:
+- Use Zod schemas for all inputs and outputs.
+- Never trust model-generated IDs or authorization claims.
+- Resolve relationships through the database.
+- Ask for clarification when critical information is missing.
+- Show a preview of changes before execution.
+- Use idempotency keys for writes.
+- Log the user, action, timestamp, affected record and result.
+- Provide undo where safe.
+- Never claim an action succeeded before the database confirms it.
+- Separate AI suggestions from verified accounting calculations.
+
+Use Gemini structured output and function calling. Keep model configuration centralized and configurable by task. Use a fast/low-cost mode for classification and extraction; use stronger reasoning only for complex analysis and multi-step planning. Monitor usage, latency, quotas and failures.
+
+### PHASE 4 — UX/UI REDESIGN
+
+Adopt a consistent design system:
+- Professional, calm, premium creative-agency visual language.
+- Consistent typography, spacing, color, elevation, borders, iconography and component states.
+- Responsive layouts for mobile, tablet and desktop.
+- Clear page hierarchy and one dominant primary action.
+- Unified navigation: Today, Calendar, Money, Projects, More.
+- Global search, quick-add, AI, notifications and sync status.
+- Context-aware drawers and inline editing.
+- Mobile card layouts instead of forced wide tables.
+- Accessible focus, keyboard navigation, contrast and touch targets.
+
+Reduce clicks by:
+- Making common actions directly available from the relevant list/card.
+- Reusing current client/project context when creating related records.
+- Prefilling safe defaults.
+- Supporting keyboard shortcuts and command search.
+- Avoiding repeated navigation between related records.
+- Showing relevant next actions after successful operations.
+
+Do not hide essential actions in excessive menus or sacrifice clarity for fewer clicks.
+
+### PHASE 5 — MOTION AND INTERACTION
+
+Use the existing Motion library consistently:
+- Short, purposeful page transitions.
+- Smooth drawer, modal and tab transitions.
+- Subtle hover, pressed, focus and selection feedback.
+- Skeleton-to-content transitions.
+- Optimistic interactions with rollback.
+- Respect reduced-motion preferences.
+- Avoid layout shifts, animation-heavy charts and unnecessary continuous motion.
+
+### PHASE 6 — PERFORMANCE
+
+- Establish route-level bundle budgets.
+- Lazy-load charts, OCR, FullCalendar and portfolio editor.
+- Remove duplicate dependencies only after import verification.
+- Optimize images, attachment previews and fonts.
+- Virtualize large datasets.
+- Cache reads with invalidation after successful mutations.
+- Batch related requests and avoid waterfalls.
+- Add cancellation, timeouts, bounded retries and error boundaries.
+- Profile production builds and actual mobile devices.
+
+Target: fast perceived interaction, stable layouts and measurable improvements—not arbitrary optimization claims.
+
+### PHASE 7 — SECURITY AND API GOVERNANCE
+
+- Authenticate all protected endpoints.
+- Authorize every action on the server.
+- Treat Origin/CORS checks as supplemental protection, not authentication.
+- Use distributed rate limiting and request quotas.
+- Validate file types, content size and payloads.
+- Keep Telegram notifications behind authenticated, allowlisted server operations.
+- Use OAuth scopes only for the requested Google Calendar/Drive functionality.
+- Store secrets in deployment environment settings.
+- Add structured logs without exposing personal financial data or tokens.
+- Apply least privilege and audit all privileged mutations.
+
+### PHASE 8 — FULL QA AND RELEASE
+
+Build automated tests for:
+- All CRUD workflows.
+- Finance arithmetic, FX snapshots, KHR integer precision and account transfers.
+- Document conversion and partial payments.
+- Client/project/document relationships.
+- Receipt OCR and manual correction.
+- AI structured output, clarification, permissions and confirmation.
+- Local persistence, cloud sync, offline mode and conflict recovery.
+- Backups, imports and attachment restoration.
+- Notifications and calendar exports.
+- Mobile responsiveness, accessibility and reduced motion.
+- API security, malformed input, quotas and error handling.
+
+Run:
+```bash
+bun install
+bun run lint
+bun run typecheck
+bun run test
+bun run build
+```
+
+Fix failures before proceeding. Test critical workflows on real mobile browsers and desktop. Record actual outcomes and remaining defects.
+
+### REQUIRED DELIVERY REPORT
+
+At the end of every phase, report:
+1. What changed.
+2. Files changed.
+3. Features completed.
+4. Bugs fixed.
+5. Tests executed and actual results.
+6. Remaining failures.
+7. Security implications.
+8. Performance impact.
+9. Migration/rollback instructions.
+10. Recommended next phase.
+
+Do not mark incomplete work as complete.
+
+### FINAL PRODUCT STANDARD
+
+The finished RothVan Studio System should feel like one integrated product—not separate applications sharing a navigation bar.
+
+A user should be able to manage a client, project, quotation, invoice, payment, task, expense, schedule and report without repeatedly entering the same information.
+
+The AI should understand the connected business data, but the database remains the source of truth.
+
+Prioritize correctness, simplicity, security, responsiveness and measurable performance over visual novelty or feature count.
