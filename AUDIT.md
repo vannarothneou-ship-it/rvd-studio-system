@@ -504,3 +504,122 @@ A user should be able to manage a client, project, quotation, invoice, payment, 
 The AI should understand the connected business data, but the database remains the source of truth.
 
 Prioritize correctness, simplicity, security, responsiveness and measurable performance over visual novelty or feature count.
+
+
+---
+
+## 9. Owner-Only Implementation Decisions — Confirmed 2026-11-29
+
+These decisions supersede any conflicting assumptions in earlier planning sections:
+
+- **Cloud database:** Supabase (PostgreSQL, Auth, RLS and Storage).
+- **AI permissions:** Automatic execution is desired for approved routine actions, with risk-based safeguards.
+- **Users:** One business owner initially. Do not build a full multi-tenant/team administration product in the first release.
+
+### 9.1 Scope and architecture consequences
+
+Build a single-owner application with a secure authenticated owner identity. Every cloud-owned record must still carry an immutable `owner_id` and be protected by Supabase RLS. This is a security boundary, not a multi-tenant feature.
+
+Avoid premature implementation of invitations, team seats, complex role management, agency switching and organization billing. Keep the schema extensible enough to introduce team membership later without making it a current delivery dependency.
+
+Supabase is the canonical cloud source of truth. Dexie remains the offline-first local cache/write queue. Do not create parallel Firebase persistence.
+
+### 9.2 AI automatic-action policy
+
+“Auto” means the assistant may execute only explicitly allowlisted, low-risk, reversible actions after server-side validation. It does not mean unrestricted authority over the business.
+
+**May execute automatically after validation:**
+- Create a draft task, note, reminder or calendar item.
+- Categorize a transaction as a *suggestion* without changing a reconciled ledger record.
+- Prepare a draft quotation, invoice, email or report without sending or issuing it.
+- Update non-financial descriptive metadata such as a task title or project note.
+- Mark an assistant-created reminder complete, where reversible.
+
+**Must ask for explicit owner confirmation before execution:**
+- Create, edit, void or delete a posted financial transaction.
+- Record or reconcile a payment, change account balances, perform a transfer or alter an FX rate.
+- Issue, send, approve or materially change an invoice, quotation, agreement or other external document.
+- Send an email, Telegram message, calendar invitation or any external communication.
+- Delete, bulk-edit, import, restore or export sensitive business data.
+- Change authentication, permissions, integrations, bank/payment settings or security configuration.
+- Perform any action with uncertain target, amount, recipient, date, currency or material consequence.
+
+**Always enforced:**
+1. Tool permissions are enforced by the server, never by prompt instructions alone.
+2. The model cannot grant itself permissions or supply trusted owner IDs.
+3. Every tool has a strict Zod input schema, allowlisted operation and bounded scope.
+4. Resolve record references against the authenticated owner's database rows.
+5. Require idempotency keys for mutations and prevent duplicate execution.
+6. Log actor, tool, input summary, affected record, timestamp, result and confirmation evidence; redact secrets and unnecessary personal data.
+7. Show the result only after the database confirms the operation.
+8. Provide undo for reversible actions and a clear audit trail.
+9. If classification, target matching or required fields are uncertain, ask rather than guess.
+10. The owner can disable AI execution globally and review recent AI actions.
+
+### 9.3 Refined delivery sequence
+
+**P0 — Stabilize and protect existing data**
+- Inventory all routes, entities, local persistence paths and integrations.
+- Fix swallowed persistence errors and make save failures visible.
+- Add/verify backups and a tested restore procedure before schema migration.
+- Fix Telegram/API authentication and server-side authorization.
+- Capture baseline lint, typecheck, test, build and production performance results.
+
+**P1 — Supabase single-owner foundation**
+- Configure Supabase project, Auth and owner account.
+- Add migrations and typed schema for current business entities.
+- Add `owner_id`, foreign keys, indexes, constraints and RLS policies.
+- Keep service-role credentials server-only.
+- Implement the concrete cloud repository adapter.
+- Test authorization with the owner session and unauthenticated/foreign-owner negative cases.
+- Do not migrate all production data until backup, dry-run, row counts and reconciliation are verified.
+
+**P2 — Offline-first synchronization**
+- Implement outbox/inbox, stable IDs, idempotency, revisions, tombstones and conflict resolution.
+- Add sync states and retry controls.
+- Synchronize attachment metadata and Storage objects safely.
+- Test offline create/update/delete, reload, reconnection, duplicate delivery and concurrent edits.
+- Verify local and cloud record counts and financial totals after migration.
+
+**P3 — Unified domain workflows**
+- Connect clients, services, projects, tasks, quotations, agreements, invoices, payments, accounts, transactions, budgets, calendar and files through stable foreign keys.
+- Centralize calculations and shared selectors.
+- Ensure dashboard and reports read the same canonical domain logic.
+- Add workflow-level tests for client-to-payment and expense-to-report journeys.
+
+**P4 — AI assistant with guarded autonomy**
+- Centralize Gemini tools and context.
+- Add server-side owner authorization, per-tool permissions, Zod validation, audit logging and idempotency.
+- Implement the low-risk automatic-action allowlist.
+- Add confirmation previews for financial and external actions.
+- Add global AI pause, action history and undo where safe.
+- Test prompt injection, invalid tool arguments, cross-owner ID attempts, duplicate calls, timeouts and partial failures.
+
+**P5 — UX/UI and interaction refinement**
+- Consolidate navigation into Today, Calendar, Money, Projects and More.
+- Add global search, quick-add, AI entry point and sync status.
+- Optimize frequent owner workflows and contextual defaults.
+- Redesign mobile lists/forms and ensure responsive layouts.
+- Add purposeful Motion transitions, reduced-motion support and accessible interaction states.
+
+**P6 — Performance and release hardening**
+- Lazy-load heavy routes and tools; profile production bundles.
+- Add query invalidation, cancellation, bounded retries and list virtualization where justified.
+- Test desktop and real mobile browsers, offline mode and poor connectivity.
+- Run all quality gates and document remaining limitations.
+
+### 9.4 Owner-focused acceptance criteria
+
+The first release is accepted only when:
+- The owner can sign in securely and access only their own cloud records.
+- Existing local data can be backed up, migrated and reconciled without loss.
+- A record created offline syncs after reconnection without duplication.
+- Related client, project, document and payment records remain linked.
+- Finance totals reconcile across the ledger, dashboard and reports.
+- AI can perform only allowlisted low-risk actions automatically.
+- High-impact financial and external actions require owner confirmation.
+- Every AI mutation is auditable and the result is verified from persisted data.
+- Core workflows work at mobile and desktop widths.
+- Lint, typecheck, tests and production build have actual recorded passing results.
+
+**Implementation instruction:** Start with P0 and P1. Do not begin a broad visual redesign or enable automatic AI mutations against production data until data integrity, authentication, authorization, backups and audit logging are in place.
