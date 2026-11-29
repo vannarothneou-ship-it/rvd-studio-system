@@ -1,11 +1,14 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { lazy, Suspense, useCallback, useMemo, useState } from "react";
 import {
   Activity,
   ArrowDownLeft,
+  ArrowLeftRight,
   ArrowUpRight,
+  Briefcase,
   Eye,
   EyeOff,
+  Layers,
   PiggyBank,
   Plus,
   Search,
@@ -14,7 +17,11 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { SwipeRow } from "@/components/rv/SwipeRow";
+import { SkeletonCard } from "@/components/rv/Skeletons";
+import { VirtualList } from "@/components/rv/VirtualList";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { parseQuickCommand } from "@/lib/ai-central-engine";
+import { showUndoToast } from "@/lib/undo";
 import {
   Btn,
   Empty,
@@ -23,7 +30,7 @@ import {
   SlidingTabs,
   Stat,
 } from "@/components/rv/ui";
-import { EditModal, upsert } from "@/components/rv/Crud";
+import { upsert } from "@/components/rv/Crud";
 import {
   AnimatedNumber,
   BudgetShelf,
@@ -44,7 +51,7 @@ import {
   TrendChartCanvas,
   type ChartLens,
   type ChartMode,
-} from "@/components/rv/Charts";
+} from "@/components/rv/LazyCharts";
 import {
   EditLayoutButton,
   EditableBentoGrid,
@@ -55,7 +62,20 @@ import {
   MonthlyGroupHeader,
   MonthlyLedgerToolbar,
 } from "@/components/rv/MonthlyLedgerControls";
-import { CentralAiBrief } from "@/components/rv/CentralAiBrief";
+const LazyCentralAiBrief = lazy(() =>
+  import("@/components/rv/CentralAiBrief").then((m) => ({
+    default: m.CentralAiBrief,
+  })),
+);
+import {
+  FinanceAnalyticsPanel,
+  TraceNumbersDrawer,
+  type TraceViewPayload,
+} from "@/components/rv/FinanceAnalyticsPanel";
+import {
+  TransferDrawer,
+  makeDefaultTransfer,
+} from "@/components/rv/TransferDrawer";
 
 const LazyMoneyFlowSankeyCard = lazy(() =>
   import("@/components/rv/MoneyFlowSankey").then((m) => ({
@@ -65,17 +85,27 @@ const LazyMoneyFlowSankeyCard = lazy(() =>
 import {
   QuickExpenseDrawer,
   QuickIncomeDrawer,
+  QuickStudioIncomeDrawer,
 } from "@/components/rv/QuickTxDrawer";
 import { WorkspaceBalanceCard } from "@/components/rv/WorkspaceBalanceCard";
 import {
+  buildScopeSummaryTrace,
+  type FinanceScope,
+} from "@/lib/finance-engine";
+import { useUIStore } from "@/lib/ui-store";
+import {
+  EXPENSE_CATEGORIES,
   PERSONAL_CATEGORIES,
   PERSONAL_INCOME_SOURCES,
+  cashFlowSeries,
+  categoryTotals,
   collectLedgerMonths,
   compactMoney,
   expenseAccount,
   formatMonthShort,
   goalAccount,
   groupLedgerRowsByMonth,
+  isInvoice,
   money,
   periodBreakdownBars,
   personalCategoryTotals,
@@ -90,14 +120,20 @@ import {
   today,
   uid,
   useDB,
+  workspaceBalances,
+  type Account,
+  type AccountTransfer,
+  type CashRange,
+  type Currency,
   type Expense,
   type Goal,
   type PersonalIncome,
   type PersonalRange,
+  type StudioIncome,
 } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
-const RECENT_ROWS = 8;
+const RECENT_ROWS = 6;
 
 export const Route = createFileRoute("/personal")({
   head: () => ({
@@ -134,7 +170,37 @@ type LedgerView = "all" | "spending" | "income";
 function PersonalPage() {
   const db = useDB((d) => d);
   const r = safeKhrRate(db.settings.khrRate);
+  const globalScope = useUIStore((s) => s.scope);
+  const setGlobalScope = useUIStore((s) => s.setScope);
+  const privacyHidden = useUIStore((s) => s.privacyHidden);
+  const togglePrivacyHidden = useUIStore((s) => s.togglePrivacyHidden);
+
+  const moneyScope: FinanceScope =
+    globalScope === "Personal"
+      ? "Personal"
+      : globalScope === "Studio"
+        ? "Studio"
+        : "Combined";
+  const setMoneyScope = useCallback(
+    (next: FinanceScope) => {
+      setGlobalScope(next === "Combined" ? "All" : next);
+    },
+    [setGlobalScope],
+  );
+
+  const maskMoney = useCallback(
+    (n: number, cur: Currency = "USD", signed = false) =>
+      privacyHidden ? "••••" : money(n, cur, signed),
+    [privacyHidden],
+  );
+  const maskCompact = useCallback(
+    (n: number, cur: Currency = "USD", signed = false) =>
+      privacyHidden ? "••••" : compactMoney(n, cur, signed),
+    [privacyHidden],
+  );
+
   const [personalRange, setPersonalRange] = useState<PersonalRange>("today");
+  const [studioRange, setStudioRange] = useState<CashRange>("12m");
   const [chartMode, setChartMode] = useState<ChartMode>("area");
   const [chartLens, setChartLens] = useState<ChartLens>("flow");
   const [month, setMonth] = useState(() => today().slice(0, 7));
@@ -143,15 +209,32 @@ function PersonalPage() {
   const [groupByMonth, setGroupByMonth] = useState(true);
   const [catFilter, setCatFilter] = useState<string>("All");
   const [query, setQuery] = useState("");
+  const debouncedQuery = useDebouncedValue(query, 180);
   const [quickText, setQuickText] = useState("");
   const [visibleCount, setVisibleCount] = useState(RECENT_ROWS);
+  const [studioVisibleCount, setStudioVisibleCount] = useState(RECENT_ROWS);
+  const [combinedVisibleCount, setCombinedVisibleCount] = useState(RECENT_ROWS);
+  const [combinedFilter, setCombinedFilter] = useState<
+    "all" | "studio" | "personal" | "transfer" | "income" | "expense"
+  >("all");
+  const [combinedQuery, setCombinedQuery] = useState("");
+  const debouncedCombinedQuery = useDebouncedValue(combinedQuery, 180);
   const [editingLayout, setEditingLayout] = useState(false);
-  const [inspectedCategory, setInspectedCategory] = useState<string | null>(
-    null,
-  );
+  const [inspectedCategory, setInspectedCategory] = useState<{
+    account: Account;
+    category: string;
+  } | null>(null);
   const [expenseDraft, setExpenseDraft] = useState<Expense | null>(null);
   const [incomeDraft, setIncomeDraft] = useState<PersonalIncome | null>(null);
+  const [studioIncomeDraft, setStudioIncomeDraft] =
+    useState<StudioIncome | null>(null);
   const [goalDraft, setGoalDraft] = useState<Goal | null>(null);
+  const [transferDraft, setTransferDraft] = useState<AccountTransfer | null>(
+    null,
+  );
+  const [tracePayload, setTracePayload] = useState<TraceViewPayload | null>(
+    null,
+  );
 
   const parsedQuick = useMemo(() => {
     if (!quickText.trim()) return null;
@@ -299,21 +382,23 @@ function PersonalPage() {
   );
 
   const openNewExpense = useCallback(
-    (category?: string) => {
+    (category?: string, targetAccount: Account = "Personal") => {
+      const catList =
+        targetAccount === "Studio" ? EXPENSE_CATEGORIES : PERSONAL_CATEGORIES;
       setExpenseDraft({
         id: uid(),
         date: today().startsWith(month) ? today() : pAgg.anchorDay,
         projectId: "",
         category:
-          category && PERSONAL_CATEGORIES.includes(category)
+          category && catList.includes(category)
             ? category
-            : (PERSONAL_CATEGORIES[0] ?? "Food"),
-        vendor: "Debit",
+            : (catList[0] ?? (targetAccount === "Studio" ? "Other" : "Food")),
+        vendor: targetAccount === "Studio" ? "Bank transfer" : "Debit",
         description: "",
         amount: 0,
         currency: "USD",
         receipt: "",
-        account: "Personal",
+        account: targetAccount,
       });
     },
     [month, pAgg.anchorDay],
@@ -334,14 +419,28 @@ function PersonalPage() {
     [month, pAgg.anchorDay],
   );
 
-  const openNewGoal = () => {
+  const openNewStudioIncome = useCallback(() => {
+    setStudioIncomeDraft({
+      id: uid(),
+      date: today().startsWith(month) ? today() : `${month}-01`,
+      source: "Retainer",
+      accountMethod: "Bank Transfer",
+      method: "Bank Transfer",
+      description: "",
+      amount: 0,
+      currency: "USD",
+      reference: "",
+    });
+  }, [month]);
+
+  const openNewGoal = (targetAccount: Account = "Personal") => {
     setGoalDraft({
       id: uid(),
       name: "",
       kind: "manual",
-      target: 2000,
+      target: targetAccount === "Studio" ? 5000 : 2000,
       current: 0,
-      account: "Personal",
+      account: targetAccount,
       cadence: "monthly",
       contributionAmount: 100,
       targetDate: "",
@@ -349,7 +448,252 @@ function PersonalPage() {
     });
   };
 
-  const q = query.trim().toLowerCase();
+  const openScopeTrace = useCallback(() => {
+    const audit = buildScopeSummaryTrace(db, moneyScope);
+    setTracePayload({
+      title: `${moneyScope} Balance Audit`,
+      subtitle: `Every transaction contributing to ${moneyScope.toLowerCase()} cash`,
+      items: audit.items,
+      summary: {
+        inflowsUSD: audit.inflowsUSD,
+        outflowsUSD: audit.outflowsUSD,
+        netTransferDeltaUSD: audit.netTransferDeltaUSD,
+        totalUSD: audit.liquidBalanceUSD,
+      },
+    });
+  }, [db, moneyScope]);
+
+  const balances = useMemo(() => workspaceBalances(db, month), [db, month]);
+  const studioPts = useMemo(
+    () => cashFlowSeries(db, studioRange, month),
+    [db, studioRange, month],
+  );
+  const studioCats = useMemo(
+    () => categoryTotals(db, "Studio", month),
+    [db, month],
+  );
+  const studioCatsFallback = useMemo(
+    () =>
+      studioCats.length > 0 ? studioCats : categoryTotals(db, "Studio", ""),
+    [db, studioCats],
+  );
+  const studioGoals = useMemo(
+    () => db.goals.filter((g) => goalAccount(g) === "Studio"),
+    [db.goals],
+  );
+
+  const studioLedgerRows = useMemo(() => {
+    const invMap = new Map(db.invoices.map((i) => [i.id, i]));
+    const clientMap = new Map(db.clients.map((c) => [c.id, c.name]));
+    const rows: (
+      | {
+          kind: "payment";
+          id: string;
+          date: string;
+          title: string;
+          sub: string;
+          usd: number;
+          invoiceId: string;
+        }
+      | {
+          kind: "studioIncome";
+          id: string;
+          date: string;
+          title: string;
+          sub: string;
+          usd: number;
+          studioIncome: StudioIncome;
+        }
+      | {
+          kind: "expense";
+          id: string;
+          date: string;
+          title: string;
+          sub: string;
+          usd: number;
+          rawAmount: number;
+          currency: Currency;
+          expense: Expense;
+        }
+    )[] = [
+      ...db.payments
+        .filter((p) => {
+          const inv = invMap.get(p.invoiceId);
+          return inv ? isInvoice(inv) : true;
+        })
+        .map((p) => {
+          const inv = invMap.get(p.invoiceId);
+          const cname = inv ? clientMap.get(inv.clientId) : undefined;
+          return {
+            kind: "payment" as const,
+            id: `pay-${p.id}`,
+            date: p.date,
+            title: `${cname ?? "Client"} · ${inv?.no ?? "Invoice"}`,
+            sub: `${p.method}${p.reference ? ` · ${p.reference}` : ""}`,
+            usd: recordToUSD(p, r),
+            invoiceId: p.invoiceId,
+          };
+        }),
+      ...(db.studioIncome ?? []).map((si) => ({
+        kind: "studioIncome" as const,
+        id: `sinc-${si.id}`,
+        date: si.date,
+        title: si.description || si.source,
+        sub: `${si.source} · ${si.method || si.accountMethod}`,
+        usd: recordToUSD(si, r),
+        studioIncome: si,
+      })),
+      ...db.expenses
+        .filter((e) => expenseAccount(e) === "Studio")
+        .map((e) => ({
+          kind: "expense" as const,
+          id: `exp-${e.id}`,
+          date: e.date,
+          title: e.description || e.vendor || e.category,
+          sub: `${e.category}${e.vendor ? ` · ${e.vendor}` : ""}`,
+          usd: recordToUSD(e, r),
+          rawAmount: e.amount,
+          currency: e.currency,
+          expense: e,
+        })),
+    ];
+
+    const sq = debouncedQuery.trim().toLowerCase();
+    return rows
+      .filter((row) => {
+        if (ledgerMonth !== "all" && !row.date.startsWith(ledgerMonth)) {
+          return false;
+        }
+        if (sq) {
+          const hay = `${row.title} ${row.sub}`.toLowerCase();
+          if (!hay.includes(sq)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => b.date.localeCompare(a.date));
+  }, [
+    db.payments,
+    db.studioIncome,
+    db.expenses,
+    db.invoices,
+    db.clients,
+    ledgerMonth,
+    debouncedQuery,
+    r,
+  ]);
+
+  const combinedLedgerRows = useMemo(() => {
+    const invMap = new Map(db.invoices.map((i) => [i.id, i]));
+    const clientMap = new Map(db.clients.map((c) => [c.id, c.name]));
+    const rows: {
+      id: string;
+      date: string;
+      scope: "Studio" | "Personal" | "Transfer";
+      direction: "income" | "expense" | "transfer";
+      title: string;
+      sub: string;
+      usd: number;
+      expense?: Expense;
+      personalIncome?: PersonalIncome;
+      studioIncome?: StudioIncome;
+      transfer?: AccountTransfer;
+    }[] = [
+      ...db.payments
+        .filter((p) => {
+          const inv = invMap.get(p.invoiceId);
+          return inv ? isInvoice(inv) : true;
+        })
+        .map((p) => {
+          const inv = invMap.get(p.invoiceId);
+          return {
+            id: `pay-${p.id}`,
+            date: p.date,
+            scope: "Studio" as const,
+            direction: "income" as const,
+            title: `${(inv ? clientMap.get(inv.clientId) : undefined) ?? "Client"} · ${inv?.no ?? "Invoice"}`,
+            sub: p.method,
+            usd: recordToUSD(p, r),
+          };
+        }),
+      ...(db.studioIncome ?? []).map((si) => ({
+        id: `sinc-${si.id}`,
+        date: si.date,
+        scope: "Studio" as const,
+        direction: "income" as const,
+        title: si.description || si.source,
+        sub: `${si.source} · ${si.method || si.accountMethod}`,
+        usd: recordToUSD(si, r),
+        studioIncome: si,
+      })),
+      ...(db.personalIncome ?? []).map((pi) => ({
+        id: `pinc-${pi.id}`,
+        date: pi.date,
+        scope: "Personal" as const,
+        direction: "income" as const,
+        title: pi.description || pi.source,
+        sub: `${pi.source} · ${pi.accountMethod}`,
+        usd: recordToUSD(pi, r),
+        personalIncome: pi,
+      })),
+      ...db.expenses.map((e) => ({
+        id: `exp-${e.id}`,
+        date: e.date,
+        scope: expenseAccount(e),
+        direction: "expense" as const,
+        title: e.description || e.vendor || e.category,
+        sub: `${e.category}${e.vendor ? ` · ${e.vendor}` : ""}`,
+        usd: recordToUSD(e, r),
+        expense: e,
+      })),
+      ...(db.transfers ?? []).map((tr) => ({
+        id: `tr-${tr.id}`,
+        date: tr.date,
+        scope: "Transfer" as const,
+        direction: "transfer" as const,
+        title: `${tr.fromScope} ${tr.fromAccount} → ${tr.toScope} ${tr.toAccount}`,
+        sub: tr.note || "Internal transfer ($0 P&L net)",
+        usd: recordToUSD(tr, r),
+        transfer: tr,
+      })),
+    ];
+
+    const cq = debouncedCombinedQuery.trim().toLowerCase();
+    return rows
+      .filter((row) => {
+        if (combinedFilter === "studio" && row.scope !== "Studio") return false;
+        if (combinedFilter === "personal" && row.scope !== "Personal") {
+          return false;
+        }
+        if (combinedFilter === "transfer" && row.direction !== "transfer") {
+          return false;
+        }
+        if (combinedFilter === "income" && row.direction !== "income") {
+          return false;
+        }
+        if (combinedFilter === "expense" && row.direction !== "expense") {
+          return false;
+        }
+        if (cq) {
+          const hay = `${row.title} ${row.sub} ${row.scope}`.toLowerCase();
+          if (!hay.includes(cq)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => b.date.localeCompare(a.date));
+  }, [
+    db.payments,
+    db.studioIncome,
+    db.personalIncome,
+    db.expenses,
+    db.transfers,
+    db.invoices,
+    db.clients,
+    combinedFilter,
+    debouncedCombinedQuery,
+    r,
+  ]);
+
+  const q = debouncedQuery.trim().toLowerCase();
 
   type LedgerRow =
     | {
@@ -493,29 +837,21 @@ function PersonalPage() {
           (x) => x.id !== item.id,
         ),
       }));
-      toast("Income deleted", {
-        action: {
-          label: "Undo",
-          onClick: () =>
-            setDB((d) => ({
-              ...d,
-              personalIncome: upsert(d.personalIncome ?? [], item),
-            })),
-        },
-      });
+      showUndoToast("Income deleted", () =>
+        setDB((d) => ({
+          ...d,
+          personalIncome: upsert(d.personalIncome ?? [], item),
+        })),
+      );
     } else {
       const item = row.expense;
       setDB((d) => ({
         ...d,
         expenses: d.expenses.filter((x) => x.id !== item.id),
       }));
-      toast("Expense deleted", {
-        action: {
-          label: "Undo",
-          onClick: () =>
-            setDB((d) => ({ ...d, expenses: upsert(d.expenses, item) })),
-        },
-      });
+      showUndoToast("Expense deleted", () =>
+        setDB((d) => ({ ...d, expenses: upsert(d.expenses, item) })),
+      );
     }
   }, []);
 
@@ -562,7 +898,11 @@ function PersonalPage() {
                   personalNetRange > 0 && "text-positive",
                 )}
               >
-                <AnimatedNumber value={personalNetRange} />
+                {privacyHidden ? (
+                  "••••"
+                ) : (
+                  <AnimatedNumber value={personalNetRange} />
+                )}
               </p>
               <p className="mt-1 hidden text-xs text-muted-foreground sm:block">
                 Personal income received minus personal spending
@@ -585,20 +925,20 @@ function PersonalPage() {
             <div className="grid grid-cols-3 gap-3 border-t border-border/70 pt-3.5">
               <Stat
                 label="Income"
-                value={compactMoney(personalInRangeTotal)}
-                fullValue={money(personalInRangeTotal)}
+                value={maskCompact(personalInRangeTotal)}
+                fullValue={maskMoney(personalInRangeTotal)}
                 tone={personalInRangeTotal > 0 ? "pos" : undefined}
               />
               <Stat
                 label="Spending"
-                value={compactMoney(personalOutRangeTotal)}
-                fullValue={money(personalOutRangeTotal)}
+                value={maskCompact(personalOutRangeTotal)}
+                fullValue={maskMoney(personalOutRangeTotal)}
               />
               <Stat
                 label="Saved goals"
                 tone="pos"
-                value={compactMoney(personalSavedTotal)}
-                fullValue={`${money(personalSavedTotal)} / ${money(personalTargetTotal)}`}
+                value={maskCompact(personalSavedTotal)}
+                fullValue={`${maskMoney(personalSavedTotal)} / ${maskMoney(personalTargetTotal)}`}
               />
             </div>
           </Glass>
@@ -654,15 +994,15 @@ function PersonalPage() {
                   <Stat
                     icon={ArrowDownLeft}
                     label="In"
-                    value={compactMoney(personalInRangeTotal)}
-                    fullValue={money(personalInRangeTotal)}
+                    value={maskCompact(personalInRangeTotal)}
+                    fullValue={maskMoney(personalInRangeTotal)}
                     tone={personalInRangeTotal > 0 ? "pos" : undefined}
                   />
                   <Stat
                     icon={ArrowUpRight}
                     label="Out"
-                    value={compactMoney(personalOutRangeTotal)}
-                    fullValue={money(personalOutRangeTotal)}
+                    value={maskCompact(personalOutRangeTotal)}
+                    fullValue={maskMoney(personalOutRangeTotal)}
                   />
                   <Stat
                     icon={Activity}
@@ -671,14 +1011,14 @@ function PersonalPage() {
                         ? "Net"
                         : "Avg / mo"
                     }
-                    value={compactMoney(
+                    value={maskCompact(
                       personalRange === "today" || personalRange === "week"
                         ? personalNetRange
                         : personalAvgSpend,
                       "USD",
                       personalRange === "today" || personalRange === "week",
                     )}
-                    fullValue={money(
+                    fullValue={maskMoney(
                       personalRange === "today" || personalRange === "week"
                         ? personalNetRange
                         : personalAvgSpend,
@@ -802,11 +1142,17 @@ function PersonalPage() {
                       )}
                     >
                       {row.kind === "income" ? (
-                        <>+{money(row.rawAmount, row.currency)}</>
+                        <>
+                          {privacyHidden
+                            ? "••••"
+                            : `+${money(row.rawAmount, row.currency)}`}
+                        </>
                       ) : (
                         <>
                           <ArrowUpRight className="hidden h-3 w-3 sm:inline" />
-                          {money(-row.rawAmount, row.currency)}
+                          {privacyHidden
+                            ? "••••"
+                            : money(-row.rawAmount, row.currency)}
                         </>
                       )}
                     </span>
@@ -837,7 +1183,9 @@ function PersonalPage() {
                         {" "}
                         ·{" "}
                         <span className="font-semibold text-positive">
-                          +{money(ledgerTotals.incomeUSD)}
+                          {privacyHidden
+                            ? "••••"
+                            : `+${money(ledgerTotals.incomeUSD)}`}
                         </span>
                       </>
                     )}
@@ -846,7 +1194,7 @@ function PersonalPage() {
                         {" "}
                         ·{" "}
                         <span className="font-semibold text-destructive">
-                          {money(-ledgerTotals.expenseUSD)}
+                          {maskMoney(-ledgerTotals.expenseUSD)}
                         </span>
                       </>
                     )}
@@ -863,7 +1211,7 @@ function PersonalPage() {
                                 : "text-destructive",
                             )}
                           >
-                            {money(ledgerTotals.netUSD, "USD", true)}
+                            {maskMoney(ledgerTotals.netUSD, "USD", true)}
                           </span>
                         </>
                       )}
@@ -1051,9 +1399,16 @@ function PersonalPage() {
                       ))}
                     </div>
                   ) : (
-                    <ul className="divide-y divide-border">
-                      {visibleRows.map(renderRow)}
-                    </ul>
+                    <VirtualList
+                      items={visibleRows}
+                      getKey={(row) => row.id}
+                      estimateItemHeight={66}
+                      virtualizeThreshold={24}
+                      maxContainerHeight={560}
+                      className="divide-y divide-border"
+                      rawItems
+                      renderItem={renderRow}
+                    />
                   )}
 
                   {ledgerRows.length > effectiveLimit && (
@@ -1119,18 +1474,14 @@ function PersonalPage() {
         title: "Personal money flow river",
         defaultSpan: 12,
         render: () => (
-          <Suspense
-            fallback={
-              <Glass className="h-[320px] animate-pulse bg-muted/25">
-                <div className="h-full w-full" />
-              </Glass>
-            }
-          >
+          <Suspense fallback={<SkeletonCard lines={4} className="h-[320px]" />}>
             <LazyMoneyFlowSankeyCard
               db={db}
               accountScope="Personal"
               anchorMonth={month}
-              onSelectCategory={(_acc, cat) => setInspectedCategory(cat)}
+              onSelectCategory={(acc, cat) =>
+                setInspectedCategory({ account: acc, category: cat })
+              }
               onQuickLog={(kind) =>
                 kind === "income" ? openNewIncome() : openNewExpense()
               }
@@ -1153,7 +1504,9 @@ function PersonalPage() {
             scopeLabel={pAgg.scopeLabel}
             dateSet={pAgg.dateSet}
             monthSet={pAgg.monthSet}
-            onSelectCategory={(_acc, cat) => setInspectedCategory(cat)}
+            onSelectCategory={(acc, cat) =>
+              setInspectedCategory({ account: acc, category: cat })
+            }
             onEmptyAction={(m) =>
               m === "income" ? openNewIncome() : openNewExpense()
             }
@@ -1207,8 +1560,14 @@ function PersonalPage() {
                 monthLabel={pAgg.scopeLabel}
                 items={pAgg.items}
                 limitScale={pAgg.monthsCount}
-                selectedCategory={inspectedCategory}
-                onSelectCategory={(cat) => setInspectedCategory(cat)}
+                selectedCategory={
+                  inspectedCategory?.account === "Personal"
+                    ? inspectedCategory.category
+                    : null
+                }
+                onSelectCategory={(cat) =>
+                  setInspectedCategory({ account: "Personal", category: cat })
+                }
               />
             )}
           </div>
@@ -1226,7 +1585,7 @@ function PersonalPage() {
                 <p className="label-mono">Personal saving goals</p>
               </div>
               <Btn
-                onClick={openNewGoal}
+                onClick={() => openNewGoal("Personal")}
                 className="px-3 py-1 text-xs whitespace-nowrap shrink-0"
               >
                 <Plus className="h-3 w-3" />
@@ -1317,125 +1676,929 @@ function PersonalPage() {
       quickText,
       parsedQuick,
       submitQuickPersonal,
+      privacyHidden,
+      maskMoney,
+      maskCompact,
     ],
   );
 
   return (
     <>
       <PageHeader
-        title="Personal Money"
+        title={
+          moneyScope === "Personal"
+            ? "Personal Money"
+            : moneyScope === "Studio"
+              ? "Studio Money"
+              : "Combined Money"
+        }
         owner={db.settings.ownerName}
         action={
-          <div className="flex flex-wrap items-center gap-2">
-            <EditLayoutButton
-              editing={editingLayout}
-              onToggle={() => setEditingLayout((e) => !e)}
-            />
+          <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
+            {moneyScope === "Personal" && (
+              <EditLayoutButton
+                editing={editingLayout}
+                onToggle={() => setEditingLayout((e) => !e)}
+              />
+            )}
             <Btn
               type="button"
-              onClick={() => openNewIncome()}
+              onClick={openScopeTrace}
+              className="whitespace-nowrap px-3"
+            >
+              Trace
+            </Btn>
+            <Btn
+              type="button"
+              onClick={() =>
+                setTransferDraft(
+                  makeDefaultTransfer(
+                    moneyScope === "Personal" ? "Personal" : "Studio",
+                  ),
+                )
+              }
+              className="whitespace-nowrap px-3"
+            >
+              <ArrowLeftRight className="h-4 w-4 text-primary" />
+              Transfer
+            </Btn>
+            <Btn
+              type="button"
+              onClick={() =>
+                moneyScope === "Studio"
+                  ? openNewStudioIncome()
+                  : openNewIncome()
+              }
               className="flex-1 justify-center whitespace-nowrap sm:flex-none"
             >
               <Plus className="h-4 w-4 text-positive" />
-              Log income
+              Income
             </Btn>
             <Btn
               type="button"
               variant="gold"
-              onClick={() => openNewExpense()}
+              onClick={() =>
+                openNewExpense(
+                  undefined,
+                  moneyScope === "Studio" ? "Studio" : "Personal",
+                )
+              }
               className="flex-1 justify-center whitespace-nowrap sm:flex-none"
             >
               <Plus className="h-4 w-4" />
-              Add expense
+              Expense
             </Btn>
           </div>
         }
       />
 
-      <WorkspaceBalanceCard workspace="personal" />
-
-      {/* Personal Scope Bar: Month Picker + Synced Time Range */}
-      <div className="mb-4 flex w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <p className="hidden text-xs text-muted-foreground sm:block">
-          Dedicated personal wallet for daily spending, income, cards, and
-          saving goals
-        </p>
-        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
-          <MonthPicker
-            className="w-full justify-between sm:w-auto"
-            value={month}
-            onChange={(next) => {
-              setMonth(next);
-              setLedgerMonth(next);
-              if (personalRange === "today") {
-                setPersonalRange("1m");
-              }
-              setVisibleCount(RECENT_ROWS);
-            }}
-          />
-          <SlidingTabs
-            size="xs"
-            tone="invert"
-            layoutGroup="pers-top-range"
-            className="no-scrollbar max-w-full overflow-x-auto sm:w-auto"
-            value={personalRange}
-            onChange={(next) => {
-              setPersonalRange(next);
-              setVisibleCount(RECENT_ROWS);
-            }}
-            options={PERSONAL_RANGES.map((o) => ({
-              id: o.id,
-              label: o.label,
-            }))}
-          />
-        </div>
+      {/* Unified Money Scope Switch (Synced with Global Header — never mixes Personal & Studio silently) */}
+      <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <SlidingTabs
+          stretch
+          size="sm"
+          layoutGroup="money-scope-switch"
+          className="w-full sm:w-auto sm:min-w-[300px]"
+          value={moneyScope}
+          onChange={(next) => {
+            setMoneyScope(next);
+            setVisibleCount(RECENT_ROWS);
+            setStudioVisibleCount(RECENT_ROWS);
+            setCombinedVisibleCount(RECENT_ROWS);
+          }}
+          options={[
+            { id: "Personal", label: "Personal", icon: Wallet },
+            { id: "Studio", label: "Studio", icon: Briefcase },
+            { id: "Combined", label: "Combined", icon: Layers },
+          ]}
+        />
+        <MonthPicker
+          className="w-full justify-between sm:w-auto"
+          value={month}
+          onChange={(next) => {
+            setMonth(next);
+            setLedgerMonth(next);
+            if (personalRange === "today") {
+              setPersonalRange("1m");
+            }
+            setVisibleCount(RECENT_ROWS);
+            setStudioVisibleCount(RECENT_ROWS);
+            setCombinedVisibleCount(RECENT_ROWS);
+          }}
+        />
       </div>
 
-      <CentralAiBrief
-        db={db}
-        defaultTab="pace"
-        onInspectCategory={(cat) => setInspectedCategory(cat)}
-        className="mb-4"
-      />
+      {moneyScope === "Personal" ? (
+        <div className="space-y-4">
+          <WorkspaceBalanceCard workspace="personal" />
 
-      <EditableBentoGrid
-        pageKey="personal-money"
-        widgets={widgets}
-        editing={editingLayout}
-        onToggleEditing={() => setEditingLayout((e) => !e)}
-        onDoneEditing={() => setEditingLayout(false)}
-      />
+          <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <p className="hidden text-xs text-muted-foreground sm:block">
+              Dedicated personal wallet — completely separated from Studio
+              accounts
+            </p>
+            <SlidingTabs
+              size="xs"
+              tone="invert"
+              layoutGroup="pers-top-range"
+              className="no-scrollbar max-w-full overflow-x-auto sm:w-auto"
+              value={personalRange}
+              onChange={(next) => {
+                setPersonalRange(next);
+                setVisibleCount(RECENT_ROWS);
+              }}
+              options={PERSONAL_RANGES.map((o) => ({
+                id: o.id,
+                label: o.label,
+              }))}
+            />
+          </div>
+
+          <Suspense fallback={<SkeletonCard lines={4} className="h-[340px]" />}>
+            <LazyCentralAiBrief
+              db={db}
+              defaultTab="pace"
+              onInspectCategory={(cat) =>
+                setInspectedCategory({ account: "Personal", category: cat })
+              }
+            />
+          </Suspense>
+
+          <EditableBentoGrid
+            pageKey="personal-money"
+            widgets={widgets}
+            editing={editingLayout}
+            onToggleEditing={() => setEditingLayout((e) => !e)}
+            onDoneEditing={() => setEditingLayout(false)}
+          />
+
+          <FinanceAnalyticsPanel
+            db={db}
+            scope="Personal"
+            privacyHidden={privacyHidden}
+            onNewTransfer={(acc) =>
+              setTransferDraft(makeDefaultTransfer(acc ?? "Personal"))
+            }
+            onEditTransfer={(tr) => setTransferDraft(tr)}
+            onEditExpense={(exp) => setExpenseDraft(exp)}
+            onOpenTrace={setTracePayload}
+          />
+        </div>
+      ) : moneyScope === "Studio" ? (
+        <div className="space-y-4">
+          <WorkspaceBalanceCard workspace="studio" />
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-muted-foreground">
+              RothVan Design Studio cash, invoices, and project expenses only
+            </p>
+            <SlidingTabs
+              size="xs"
+              tone="invert"
+              layoutGroup="money-studio-range"
+              value={studioRange}
+              onChange={setStudioRange}
+              options={[
+                { id: "today", label: "Today" },
+                { id: "week", label: "1W" },
+                { id: "6m", label: "6M" },
+                { id: "12m", label: "12M" },
+                { id: "all", label: "All" },
+              ]}
+            />
+          </div>
+
+          <Suspense fallback={<SkeletonCard lines={4} className="h-[320px]" />}>
+            <LazyMoneyFlowSankeyCard
+              db={db}
+              accountScope="Studio"
+              anchorMonth={month}
+              onSelectCategory={(acc, cat) =>
+                setInspectedCategory({ account: acc, category: cat })
+              }
+              onQuickLog={(kind) =>
+                kind === "income"
+                  ? openNewStudioIncome()
+                  : openNewExpense(undefined, "Studio")
+              }
+              layoutIdPrefix="money-studio-flow"
+            />
+          </Suspense>
+
+          <Glass>
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-base font-bold sm:text-lg">
+                  Studio Cash Flow ({studioRange.toUpperCase()})
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  Client collections vs studio operating and project costs
+                </p>
+              </div>
+              <ChartModeCycleButton mode={chartMode} onChange={setChartMode} />
+            </div>
+            <TrendChartCanvas
+              mode={chartMode}
+              data={studioPts}
+              primaryKey="inn"
+              primaryName="Studio cash in"
+              secondaryKey="out"
+              secondaryName="Studio out"
+              gradientId="money-studio-cf"
+            />
+          </Glass>
+
+          {/* Studio Ledger (default 6 rows + Privacy Eye + Swipe actions + Undo) */}
+          <Glass>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="label-mono">
+                  Studio Ledger ·{" "}
+                  {ledgerMonth === "all"
+                    ? "All months"
+                    : formatMonthShort(ledgerMonth)}
+                </p>
+                <p className="font-num mt-0.5 text-xs text-muted-foreground">
+                  {studioLedgerRows.length}{" "}
+                  {studioLedgerRows.length === 1 ? "entry" : "entries"}
+                </p>
+              </div>
+              <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+                <div className="relative min-w-0 flex-1 sm:flex-none">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                  <input
+                    type="search"
+                    value={query}
+                    onChange={(e) => {
+                      setQuery(e.target.value);
+                      setStudioVisibleCount(RECENT_ROWS);
+                    }}
+                    placeholder="Search client, vendor…"
+                    className="field w-full py-1.5 pl-8 text-base sm:w-52 sm:text-xs"
+                  />
+                </div>
+                <Btn
+                  type="button"
+                  onClick={openNewStudioIncome}
+                  className="px-3 py-1.5 text-xs"
+                >
+                  <Plus className="h-3 w-3 text-positive" />
+                  Studio income
+                </Btn>
+                <Btn
+                  type="button"
+                  variant="gold"
+                  onClick={() => openNewExpense(undefined, "Studio")}
+                  className="px-3 py-1.5 text-xs"
+                >
+                  <Plus className="h-3 w-3" />
+                  Studio cost
+                </Btn>
+              </div>
+            </div>
+
+            {studioLedgerRows.length === 0 ? (
+              <Empty>No studio transactions match this filter.</Empty>
+            ) : (
+              <>
+                <VirtualList
+                  items={studioLedgerRows.slice(0, studioVisibleCount)}
+                  getKey={(row) => row.id}
+                  estimateItemHeight={66}
+                  virtualizeThreshold={24}
+                  maxContainerHeight={560}
+                  className="divide-y divide-border/75"
+                  renderItem={(row) => {
+                    if (row.kind === "payment") {
+                      return (
+                        <Link
+                          to="/invoices/$id"
+                          params={{ id: row.invoiceId }}
+                          className="flex min-h-[48px] items-center justify-between gap-3 rounded-xl px-2 py-2.5 hover:bg-muted"
+                        >
+                          <div className="flex min-w-0 items-center gap-3">
+                            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-border bg-muted text-positive">
+                              <ArrowDownLeft className="h-4 w-4" />
+                            </span>
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-medium text-foreground">
+                                {row.title}
+                              </p>
+                              <p className="truncate text-xs text-muted-foreground">
+                                {shortDate(row.date)} · {row.sub}
+                              </p>
+                            </div>
+                          </div>
+                          <span className="font-num shrink-0 text-sm font-semibold text-positive">
+                            {privacyHidden ? "••••" : `+${money(row.usd)}`}
+                          </span>
+                        </Link>
+                      );
+                    }
+                    if (row.kind === "studioIncome") {
+                      const si = row.studioIncome;
+                      return (
+                        <SwipeRow
+                          onEdit={() => setStudioIncomeDraft(si)}
+                          onDelete={() => {
+                            setDB((d) => ({
+                              ...d,
+                              studioIncome: (d.studioIncome ?? []).filter(
+                                (x) => x.id !== si.id,
+                              ),
+                            }));
+                            showUndoToast("Studio income deleted", () =>
+                              setDB((d) => ({
+                                ...d,
+                                studioIncome: upsert(d.studioIncome ?? [], si),
+                              })),
+                            );
+                          }}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setStudioIncomeDraft(si)}
+                            className="flex min-h-[48px] w-full items-center justify-between gap-3 rounded-xl px-2 py-2.5 text-left hover:bg-muted"
+                          >
+                            <div className="flex min-w-0 items-center gap-3">
+                              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-border bg-muted text-positive">
+                                <ArrowDownLeft className="h-4 w-4" />
+                              </span>
+                              <div className="min-w-0">
+                                <p className="truncate text-sm font-medium text-foreground">
+                                  {row.title}
+                                </p>
+                                <p className="truncate text-xs text-muted-foreground">
+                                  {shortDate(row.date)} · {row.sub}
+                                </p>
+                              </div>
+                            </div>
+                            <span className="font-num shrink-0 text-sm font-semibold text-positive">
+                              {privacyHidden ? "••••" : `+${money(row.usd)}`}
+                            </span>
+                          </button>
+                        </SwipeRow>
+                      );
+                    }
+                    const exp = row.expense;
+                    const Icon = expenseItemIcon(exp);
+                    return (
+                      <SwipeRow
+                        onEdit={() => setExpenseDraft(exp)}
+                        onDelete={() => {
+                          setDB((d) => ({
+                            ...d,
+                            expenses: d.expenses.filter((x) => x.id !== exp.id),
+                          }));
+                          showUndoToast("Studio expense deleted", () =>
+                            setDB((d) => ({
+                              ...d,
+                              expenses: upsert(d.expenses, exp),
+                            })),
+                          );
+                        }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setExpenseDraft(exp)}
+                          className="flex min-h-[48px] w-full items-center justify-between gap-3 rounded-xl px-2 py-2.5 text-left hover:bg-muted"
+                        >
+                          <div className="flex min-w-0 items-center gap-3">
+                            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-border bg-muted text-primary">
+                              <Icon className="h-4 w-4" />
+                            </span>
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-medium text-foreground">
+                                {row.title}
+                              </p>
+                              <p className="truncate text-xs text-muted-foreground">
+                                {shortDate(row.date)} · {row.sub}
+                              </p>
+                            </div>
+                          </div>
+                          <span className="font-num shrink-0 text-sm font-semibold text-destructive">
+                            {privacyHidden
+                              ? "••••"
+                              : money(-row.rawAmount, row.currency)}
+                          </span>
+                        </button>
+                      </SwipeRow>
+                    );
+                  }}
+                />
+                {studioLedgerRows.length > studioVisibleCount && (
+                  <div className="mt-3 flex justify-center gap-2">
+                    <Btn
+                      type="button"
+                      onClick={() =>
+                        setStudioVisibleCount((n) =>
+                          Math.min(studioLedgerRows.length, n + 12),
+                        )
+                      }
+                      className="px-4 py-1.5 text-xs"
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                      Show more ({studioLedgerRows.length -
+                        studioVisibleCount}{" "}
+                      left)
+                    </Btn>
+                    <Btn
+                      type="button"
+                      onClick={() =>
+                        setStudioVisibleCount(studioLedgerRows.length)
+                      }
+                      className="px-4 py-1.5 text-xs"
+                    >
+                      Show all ({studioLedgerRows.length})
+                    </Btn>
+                  </div>
+                )}
+                {studioVisibleCount > RECENT_ROWS &&
+                  studioLedgerRows.length > RECENT_ROWS &&
+                  studioVisibleCount >= studioLedgerRows.length && (
+                    <div className="mt-3 flex justify-center">
+                      <Btn
+                        type="button"
+                        onClick={() => setStudioVisibleCount(RECENT_ROWS)}
+                        className="px-4 py-1.5 text-xs"
+                      >
+                        <EyeOff className="h-3.5 w-3.5" />
+                        Show recent {RECENT_ROWS} only
+                      </Btn>
+                    </div>
+                  )}
+              </>
+            )}
+          </Glass>
+
+          {studioCatsFallback.length > 0 && (
+            <BudgetShelf
+              db={db}
+              account="Studio"
+              month={month}
+              monthLabel={
+                studioCats.length > 0 ? monthLabel : "All studio months"
+              }
+              items={studioCatsFallback}
+              selectedCategory={
+                inspectedCategory?.account === "Studio"
+                  ? inspectedCategory.category
+                  : null
+              }
+              onSelectCategory={(cat) =>
+                setInspectedCategory({ account: "Studio", category: cat })
+              }
+            />
+          )}
+
+          <Glass>
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <p className="label-mono">Studio goals ({studioGoals.length})</p>
+              <Btn
+                type="button"
+                onClick={() => openNewGoal("Studio")}
+                className="px-3 py-1 text-xs"
+              >
+                <Plus className="h-3 w-3" />
+                Add studio goal
+              </Btn>
+            </div>
+            {studioGoals.length === 0 ? (
+              <Empty>No studio goals yet.</Empty>
+            ) : (
+              <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+                {studioGoals.map((g, idx) => (
+                  <GoalRingCard
+                    key={g.id}
+                    goal={g}
+                    current={g.current}
+                    delay={idx * 50}
+                    onEdit={() => setGoalDraft(g)}
+                    onQuickAdd={(amt) => {
+                      setDB((d) => ({
+                        ...d,
+                        goals: d.goals.map((x) =>
+                          x.id === g.id
+                            ? { ...x, current: x.current + amt }
+                            : x,
+                        ),
+                      }));
+                      toast.success(`Added +$${amt} to ${g.name}`);
+                    }}
+                  />
+                ))}
+              </div>
+            )}
+          </Glass>
+
+          <FinanceAnalyticsPanel
+            db={db}
+            scope="Studio"
+            privacyHidden={privacyHidden}
+            onNewTransfer={(acc) =>
+              setTransferDraft(makeDefaultTransfer(acc ?? "Studio"))
+            }
+            onEditTransfer={(tr) => setTransferDraft(tr)}
+            onEditExpense={(exp) => setExpenseDraft(exp)}
+            onOpenTrace={setTracePayload}
+          />
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {/* Combined Overview with explicit Studio + Personal separation */}
+          <Glass className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                <span className="inline-flex items-center gap-2">
+                  <Layers className="h-3.5 w-3.5 text-primary" />
+                  <span className="font-semibold text-foreground">
+                    Combined Studio + Personal Balance
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={togglePrivacyHidden}
+                  aria-label={
+                    privacyHidden
+                      ? "Show balance amounts"
+                      : "Hide balance amounts"
+                  }
+                  aria-pressed={privacyHidden}
+                  className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-border bg-secondary text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  {privacyHidden ? (
+                    <EyeOff className="h-3.5 w-3.5" />
+                  ) : (
+                    <Eye className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              </div>
+              <p
+                className={cn(
+                  "font-num mt-1.5 text-3xl font-bold tracking-tight sm:text-4xl",
+                  balances.combinedBalance >= 0
+                    ? "text-foreground"
+                    : "text-destructive",
+                )}
+              >
+                {privacyHidden ? (
+                  "••••"
+                ) : (
+                  <AnimatedNumber value={balances.combinedBalance} />
+                )}
+              </p>
+              <p className="font-num mt-1 text-xs text-muted-foreground">
+                Studio ({maskMoney(balances.studioBalance)}) + Personal (
+                {maskMoney(balances.personalBalance)}) · Internal transfers $0
+                net
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-3 border-t border-border pt-3 sm:grid-cols-4 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
+              <Stat
+                label="Total cash in"
+                value={maskCompact(balances.combinedInAll)}
+                fullValue={maskMoney(balances.combinedInAll)}
+                tone="pos"
+              />
+              <Stat
+                label="Total out"
+                value={maskCompact(balances.combinedOutAll)}
+                fullValue={maskMoney(balances.combinedOutAll)}
+                tone="neg"
+              />
+              <Stat
+                label="Month net"
+                value={maskCompact(balances.combinedMonthNet, "USD", true)}
+                fullValue={maskMoney(balances.combinedMonthNet, "USD", true)}
+                tone={balances.combinedMonthNet >= 0 ? "pos" : "neg"}
+              />
+              <Stat
+                label="Open A/R"
+                value={maskCompact(balances.openAR)}
+                fullValue={maskMoney(balances.openAR)}
+              />
+            </div>
+          </Glass>
+
+          <Suspense fallback={<SkeletonCard lines={4} className="h-[320px]" />}>
+            <LazyMoneyFlowSankeyCard
+              db={db}
+              accountScope="all"
+              anchorMonth={month}
+              onSelectCategory={(acc, cat) =>
+                setInspectedCategory({ account: acc, category: cat })
+              }
+              onQuickLog={(kind) =>
+                kind === "income"
+                  ? openNewIncome()
+                  : openNewExpense(undefined, "Personal")
+              }
+              layoutIdPrefix="money-combined-flow"
+            />
+          </Suspense>
+
+          {/* Combined Ledger (6 rows default, scope & transfer filters, Privacy Eye, Swipe actions) */}
+          <Glass>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="label-mono">Combined Ledger</p>
+                <p className="font-num mt-0.5 text-xs text-muted-foreground">
+                  {combinedLedgerRows.length}{" "}
+                  {combinedLedgerRows.length === 1 ? "entry" : "entries"}
+                </p>
+              </div>
+              <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+                <SlidingTabs
+                  size="xs"
+                  layoutGroup="money-combined-filter"
+                  className="no-scrollbar max-w-full overflow-x-auto"
+                  value={combinedFilter}
+                  onChange={(v) => {
+                    setCombinedFilter(v);
+                    setCombinedVisibleCount(RECENT_ROWS);
+                  }}
+                  options={[
+                    { id: "all", label: "All" },
+                    { id: "studio", label: "Studio" },
+                    { id: "personal", label: "Personal" },
+                    { id: "transfer", label: "Transfers" },
+                    { id: "income", label: "Income" },
+                    { id: "expense", label: "Expense" },
+                  ]}
+                />
+                <div className="relative min-w-0 flex-1 sm:flex-none">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                  <input
+                    type="search"
+                    value={combinedQuery}
+                    onChange={(e) => {
+                      setCombinedQuery(e.target.value);
+                      setCombinedVisibleCount(RECENT_ROWS);
+                    }}
+                    placeholder="Search combined…"
+                    className="field w-full py-1.5 pl-8 text-base sm:w-48 sm:text-xs"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {combinedLedgerRows.length === 0 ? (
+              <Empty>No matching entries in Combined view.</Empty>
+            ) : (
+              <>
+                <VirtualList
+                  items={combinedLedgerRows.slice(0, combinedVisibleCount)}
+                  getKey={(row) => row.id}
+                  estimateItemHeight={66}
+                  virtualizeThreshold={24}
+                  maxContainerHeight={560}
+                  className="divide-y divide-border/75"
+                  renderItem={(row) => (
+                    <SwipeRow
+                      onEdit={
+                        row.expense
+                          ? () => setExpenseDraft(row.expense!)
+                          : row.personalIncome
+                            ? () => setIncomeDraft(row.personalIncome!)
+                            : row.studioIncome
+                              ? () => setStudioIncomeDraft(row.studioIncome!)
+                              : row.transfer
+                                ? () => setTransferDraft(row.transfer!)
+                                : undefined
+                      }
+                      onDelete={
+                        row.expense
+                          ? () => {
+                              const exp = row.expense!;
+                              setDB((d) => ({
+                                ...d,
+                                expenses: d.expenses.filter(
+                                  (x) => x.id !== exp.id,
+                                ),
+                              }));
+                              showUndoToast("Expense deleted", () =>
+                                setDB((d) => ({
+                                  ...d,
+                                  expenses: upsert(d.expenses, exp),
+                                })),
+                              );
+                            }
+                          : row.personalIncome
+                            ? () => {
+                                const pi = row.personalIncome!;
+                                setDB((d) => ({
+                                  ...d,
+                                  personalIncome: (
+                                    d.personalIncome ?? []
+                                  ).filter((x) => x.id !== pi.id),
+                                }));
+                                showUndoToast("Income deleted", () =>
+                                  setDB((d) => ({
+                                    ...d,
+                                    personalIncome: upsert(
+                                      d.personalIncome ?? [],
+                                      pi,
+                                    ),
+                                  })),
+                                );
+                              }
+                            : row.studioIncome
+                              ? () => {
+                                  const si = row.studioIncome!;
+                                  setDB((d) => ({
+                                    ...d,
+                                    studioIncome: (d.studioIncome ?? []).filter(
+                                      (x) => x.id !== si.id,
+                                    ),
+                                  }));
+                                  showUndoToast("Studio income deleted", () =>
+                                    setDB((d) => ({
+                                      ...d,
+                                      studioIncome: upsert(
+                                        d.studioIncome ?? [],
+                                        si,
+                                      ),
+                                    })),
+                                  );
+                                }
+                              : row.transfer
+                                ? () => {
+                                    const tr = row.transfer!;
+                                    setDB((d) => ({
+                                      ...d,
+                                      transfers: (d.transfers ?? []).filter(
+                                        (x) => x.id !== tr.id,
+                                      ),
+                                    }));
+                                    showUndoToast("Transfer deleted", () =>
+                                      setDB((d) => ({
+                                        ...d,
+                                        transfers: upsert(
+                                          d.transfers ?? [],
+                                          tr,
+                                        ),
+                                      })),
+                                    );
+                                  }
+                                : undefined
+                      }
+                    >
+                      <div className="flex min-h-[48px] items-center justify-between gap-3 px-2 py-2.5">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <span
+                            className={cn(
+                              "grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-border bg-muted",
+                              row.direction === "income"
+                                ? "text-positive"
+                                : row.direction === "transfer"
+                                  ? "text-primary"
+                                  : "text-destructive",
+                            )}
+                          >
+                            {row.direction === "income" ? (
+                              <ArrowDownLeft className="h-4 w-4" />
+                            ) : row.direction === "transfer" ? (
+                              <ArrowLeftRight className="h-4 w-4" />
+                            ) : (
+                              <ArrowUpRight className="h-4 w-4" />
+                            )}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-medium text-foreground">
+                              {row.title}
+                            </p>
+                            <p className="truncate text-xs text-muted-foreground">
+                              <span
+                                className={cn(
+                                  "font-semibold",
+                                  row.scope === "Studio"
+                                    ? "text-primary"
+                                    : "text-foreground/80",
+                                )}
+                              >
+                                {row.scope}
+                              </span>{" "}
+                              · {shortDate(row.date)} · {row.sub}
+                            </p>
+                          </div>
+                        </div>
+                        <span
+                          className={cn(
+                            "font-num shrink-0 text-sm font-semibold",
+                            row.direction === "income"
+                              ? "text-positive"
+                              : row.direction === "transfer"
+                                ? "text-muted-foreground"
+                                : "text-destructive",
+                          )}
+                        >
+                          {privacyHidden
+                            ? "••••"
+                            : row.direction === "income"
+                              ? `+${money(row.usd)}`
+                              : row.direction === "transfer"
+                                ? money(row.usd)
+                                : money(-row.usd)}
+                        </span>
+                      </div>
+                    </SwipeRow>
+                  )}
+                />
+                {combinedLedgerRows.length > combinedVisibleCount && (
+                  <div className="mt-3 flex justify-center gap-2">
+                    <Btn
+                      type="button"
+                      onClick={() =>
+                        setCombinedVisibleCount((n) =>
+                          Math.min(combinedLedgerRows.length, n + 12),
+                        )
+                      }
+                      className="px-4 py-1.5 text-xs"
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                      Show more (
+                      {combinedLedgerRows.length - combinedVisibleCount} left)
+                    </Btn>
+                    <Btn
+                      type="button"
+                      onClick={() =>
+                        setCombinedVisibleCount(combinedLedgerRows.length)
+                      }
+                      className="px-4 py-1.5 text-xs"
+                    >
+                      Show all ({combinedLedgerRows.length})
+                    </Btn>
+                  </div>
+                )}
+                {combinedVisibleCount > RECENT_ROWS &&
+                  combinedLedgerRows.length > RECENT_ROWS &&
+                  combinedVisibleCount >= combinedLedgerRows.length && (
+                    <div className="mt-3 flex justify-center">
+                      <Btn
+                        type="button"
+                        onClick={() => setCombinedVisibleCount(RECENT_ROWS)}
+                        className="px-4 py-1.5 text-xs"
+                      >
+                        <EyeOff className="h-3.5 w-3.5" />
+                        Show recent {RECENT_ROWS} only
+                      </Btn>
+                    </div>
+                  )}
+              </>
+            )}
+          </Glass>
+
+          <FinanceAnalyticsPanel
+            db={db}
+            scope="Combined"
+            privacyHidden={privacyHidden}
+            onNewTransfer={(acc) =>
+              setTransferDraft(makeDefaultTransfer(acc ?? "Studio"))
+            }
+            onEditTransfer={(tr) => setTransferDraft(tr)}
+            onEditExpense={(exp) => setExpenseDraft(exp)}
+            onOpenTrace={setTracePayload}
+          />
+        </div>
+      )}
 
       {/* Right-Side Pop-Up Inspector Drawer */}
       <CategoryInspectorDrawer
         db={db}
-        account="Personal"
-        category={inspectedCategory}
+        account={inspectedCategory?.account ?? "Personal"}
+        category={inspectedCategory?.category ?? null}
         month={month}
         onClose={() => setInspectedCategory(null)}
-        onAddExpense={(_acc, cat) => openNewExpense(cat)}
+        onAddExpense={(acc, cat) => openNewExpense(cat, acc)}
         onEditExpense={(exp) => setExpenseDraft(exp)}
       />
 
-      {/* Fast-Tap Personal Expense Drawer */}
+      {/* Fast-Tap Expense Drawer (Personal or Studio) */}
       <QuickExpenseDrawer
         item={expenseDraft}
         onClose={() => setExpenseDraft(null)}
         onSave={(v) => {
+          const acc = expenseAccount(v);
           setDB((d) => ({
             ...d,
-            expenses: upsert(d.expenses, { ...v, account: "Personal" }),
+            expenses: upsert(d.expenses, { ...v, account: acc }),
           }));
-          toast.success("Personal expense saved.");
+          toast.success(`${acc} expense saved.`);
         }}
         onDelete={
           expenseDraft && db.expenses.some((x) => x.id === expenseDraft.id)
             ? (v) => {
+                const removed = db.expenses.find((x) => x.id === v.id) ?? v;
                 setDB((d) => ({
                   ...d,
-                  expenses: d.expenses.filter((x) => x.id !== v.id),
+                  expenses: d.expenses.filter((x) => x.id !== removed.id),
                 }));
-                toast.message("Expense deleted.");
+                showUndoToast("Expense deleted", () =>
+                  setDB((d) => ({
+                    ...d,
+                    expenses: upsert(d.expenses, removed),
+                  })),
+                );
               }
             : undefined
         }
@@ -1456,30 +2619,72 @@ function PersonalPage() {
           incomeDraft &&
           (db.personalIncome ?? []).some((x) => x.id === incomeDraft.id)
             ? (v) => {
+                const removed =
+                  (db.personalIncome ?? []).find((x) => x.id === v.id) ?? v;
                 setDB((d) => ({
                   ...d,
                   personalIncome: (d.personalIncome ?? []).filter(
-                    (x) => x.id !== v.id,
+                    (x) => x.id !== removed.id,
                   ),
                 }));
-                toast.message("Income deleted.");
+                showUndoToast("Income deleted", () =>
+                  setDB((d) => ({
+                    ...d,
+                    personalIncome: upsert(d.personalIncome ?? [], removed),
+                  })),
+                );
               }
             : undefined
         }
       />
 
-      {/* Right-Side Goal Planner Drawer (Daily / Monthly / Yearly) */}
+      {/* Fast-Tap Studio Income Drawer */}
+      <QuickStudioIncomeDrawer
+        item={studioIncomeDraft}
+        onClose={() => setStudioIncomeDraft(null)}
+        onSave={(v) => {
+          setDB((d) => ({
+            ...d,
+            studioIncome: upsert(d.studioIncome ?? [], v),
+          }));
+          toast.success("Studio income saved.");
+        }}
+        onDelete={
+          studioIncomeDraft &&
+          (db.studioIncome ?? []).some((x) => x.id === studioIncomeDraft.id)
+            ? (v) => {
+                const removed =
+                  (db.studioIncome ?? []).find((x) => x.id === v.id) ?? v;
+                setDB((d) => ({
+                  ...d,
+                  studioIncome: (d.studioIncome ?? []).filter(
+                    (x) => x.id !== removed.id,
+                  ),
+                }));
+                showUndoToast("Studio income deleted", () =>
+                  setDB((d) => ({
+                    ...d,
+                    studioIncome: upsert(d.studioIncome ?? [], removed),
+                  })),
+                );
+              }
+            : undefined
+        }
+      />
+
+      {/* Right-Side Goal Planner Drawer */}
       <GoalPlannerDrawer
         goal={goalDraft}
-        account="Personal"
+        account={goalDraft ? goalAccount(goalDraft) : "Personal"}
         onClose={() => setGoalDraft(null)}
         onSave={(v) => {
+          const gAcc = goalAccount(v);
           setDB((d) => ({
             ...d,
             goals: upsert(d.goals, {
               ...v,
-              account: "Personal",
-              kind: "manual",
+              account: gAcc,
+              kind: gAcc === "Personal" ? "manual" : v.kind,
             }),
           }));
           toast.success(`Saved "${v.name}"`);
@@ -1487,14 +2692,63 @@ function PersonalPage() {
         onDelete={
           goalDraft && db.goals.some((x) => x.id === goalDraft.id)
             ? (v) => {
+                const removed = db.goals.find((x) => x.id === v.id) ?? v;
                 setDB((d) => ({
                   ...d,
-                  goals: d.goals.filter((x) => x.id !== v.id),
+                  goals: d.goals.filter((x) => x.id !== removed.id),
                 }));
-                toast.message("Saving goal deleted.");
+                showUndoToast(`Deleted goal "${removed.name || "goal"}"`, () =>
+                  setDB((d) => ({
+                    ...d,
+                    goals: upsert(d.goals, removed),
+                  })),
+                );
               }
             : undefined
         }
+      />
+
+      {/* Account Transfer Drawer */}
+      <TransferDrawer
+        item={transferDraft}
+        onClose={() => setTransferDraft(null)}
+        onSave={(v) => {
+          setDB((d) => ({
+            ...d,
+            transfers: upsert(d.transfers ?? [], v),
+          }));
+          toast.success(
+            `Transferred ${money(v.amount, v.currency)} (${v.fromScope} → ${v.toScope})`,
+          );
+        }}
+        onDelete={
+          transferDraft &&
+          (db.transfers ?? []).some((x) => x.id === transferDraft.id)
+            ? (v) => {
+                const removed =
+                  (db.transfers ?? []).find((x) => x.id === v.id) ?? v;
+                setDB((d) => ({
+                  ...d,
+                  transfers: (d.transfers ?? []).filter(
+                    (x) => x.id !== removed.id,
+                  ),
+                }));
+                showUndoToast("Transfer deleted", () =>
+                  setDB((d) => ({
+                    ...d,
+                    transfers: upsert(d.transfers ?? [], removed),
+                  })),
+                );
+              }
+            : undefined
+        }
+      />
+
+      {/* Traceability Drawer */}
+      <TraceNumbersDrawer
+        trace={tracePayload}
+        privacyHidden={privacyHidden}
+        onClose={() => setTracePayload(null)}
       />
     </>
   );

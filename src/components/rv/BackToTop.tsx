@@ -1,11 +1,11 @@
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, m, useReducedMotion } from "motion/react";
 import { ArrowUp } from "lucide-react";
 import { useEffect, useState, type RefObject } from "react";
 import { getMainScrollTop, scrollToTop } from "@/lib/scroll";
 import { cn } from "@/lib/utils";
 
 export function BackToTop({
-  threshold = 600,
+  threshold = 400,
   scrollContainerRef,
   className,
 }: {
@@ -57,7 +57,7 @@ export function BackToTop({
   return (
     <AnimatePresence>
       {visible && (
-        <motion.button
+        <m.button
           key="back-to-top"
           type="button"
           aria-label="Back to top"
@@ -87,7 +87,7 @@ export function BackToTop({
             strokeWidth={2.2}
             aria-hidden="true"
           />
-        </motion.button>
+        </m.button>
       )}
     </AnimatePresence>
   );

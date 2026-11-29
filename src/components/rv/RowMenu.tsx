@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import * as CM from "@radix-ui/react-context-menu";
-import { Pencil, Trash2 } from "lucide-react";
+import { Check, Pencil, Trash2 } from "lucide-react";
 
 /**
  * Press-and-hold (touch) or right-click (desktop) menu for list rows.
@@ -8,14 +8,18 @@ import { Pencil, Trash2 } from "lucide-react";
  */
 export function RowMenu({
   children,
+  onPrimary,
+  primaryLabel = "Complete",
   onEdit,
   onDelete,
 }: {
   children: ReactNode;
+  onPrimary?: (() => void) | undefined;
+  primaryLabel?: string | undefined;
   onEdit?: (() => void) | undefined;
   onDelete?: (() => void) | undefined;
 }) {
-  if (!onEdit && !onDelete) return <>{children}</>;
+  if (!onPrimary && !onEdit && !onDelete) return <>{children}</>;
   const item =
     "flex min-h-[44px] cursor-pointer select-none items-center gap-2.5 rounded-xl px-3 text-sm outline-none data-[highlighted]:bg-accent sm:min-h-[36px]";
   return (
@@ -24,7 +28,13 @@ export function RowMenu({
         <div className="[-webkit-touch-callout:none]">{children}</div>
       </CM.Trigger>
       <CM.Portal>
-        <CM.Content className="z-[200] min-w-44 rounded-2xl border border-[var(--glass-border)] bg-popover p-1.5 text-popover-foreground shadow-2xl backdrop-blur-2xl animate-in fade-in zoom-in-95 duration-150">
+        <CM.Content className="z-[200] min-w-44 rounded-2xl border border-[var(--glass-border)] bg-popover p-1.5 text-popover-foreground shadow-2xl animate-in fade-in zoom-in-95 duration-150">
+          {onPrimary ? (
+            <CM.Item className={`${item} text-positive`} onSelect={onPrimary}>
+              <Check className="h-4 w-4" />
+              {primaryLabel}
+            </CM.Item>
+          ) : null}
           {onEdit ? (
             <CM.Item className={item} onSelect={onEdit}>
               <Pencil className="h-4 w-4 text-primary" />

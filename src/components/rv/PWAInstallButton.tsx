@@ -1,7 +1,19 @@
 import { useState } from "react";
-import { Download, PlusSquare, Share, Smartphone, X } from "lucide-react";
+import {
+  Bell,
+  Download,
+  PlusSquare,
+  RefreshCw,
+  Share,
+  Smartphone,
+  X,
+} from "lucide-react";
 import { Btn, Portal } from "@/components/rv/ui";
-import { useOnlineStatus, usePWAInstall } from "@/lib/usePWAInstall";
+import {
+  useOnlineStatus,
+  usePWAInstall,
+  useSWUpdate,
+} from "@/lib/usePWAInstall";
 import { cn } from "@/lib/utils";
 
 export function PWAInstallButton({
@@ -25,8 +37,8 @@ export function PWAInstallButton({
         onClick={() => void install()}
         aria-label="Install RothVan Ledger app"
         className={cn(
-          "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-border bg-secondary/80 text-xs font-medium text-foreground transition-colors hover:border-primary/50 hover:bg-accent",
-          compact ? "h-9 px-2.5" : "px-3 py-2",
+          "inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-border bg-secondary/80 text-xs font-medium text-foreground transition-colors hover:border-primary/50 hover:bg-accent sm:min-h-0",
+          compact ? "h-11 px-3 sm:h-9 sm:px-2.5" : "px-3 py-2",
           className,
         )}
       >
@@ -44,8 +56,8 @@ export function PWAInstallButton({
           onClick={() => setShowIOSGuide(true)}
           aria-label="Install on iPhone or iPad"
           className={cn(
-            "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-border bg-secondary/80 text-xs font-medium text-foreground transition-colors hover:border-primary/50 hover:bg-accent",
-            compact ? "h-9 px-2.5" : "px-3 py-2",
+            "inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-border bg-secondary/80 text-xs font-medium text-foreground transition-colors hover:border-primary/50 hover:bg-accent sm:min-h-0",
+            compact ? "h-11 px-3 sm:h-9 sm:px-2.5" : "px-3 py-2",
             className,
           )}
         >
@@ -58,7 +70,7 @@ export function PWAInstallButton({
         {showIOSGuide && (
           <Portal>
             <div
-              className="fixed inset-0 z-[120] flex items-center justify-center bg-black/70 p-4 backdrop-blur-md"
+              className="fixed inset-0 z-[120] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
               role="dialog"
               aria-modal="true"
               aria-label="Install on iPhone or iPad"
@@ -66,7 +78,7 @@ export function PWAInstallButton({
             >
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="glass-strong w-full max-w-sm rounded-3xl border border-border p-5 shadow-2xl"
+                className="w-full max-w-sm rounded-3xl border border-border bg-popover p-5 text-popover-foreground shadow-2xl"
               >
                 <div className="mb-3 flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2.5">
@@ -88,7 +100,7 @@ export function PWAInstallButton({
                     type="button"
                     onClick={() => setShowIOSGuide(false)}
                     aria-label="Close install instructions"
-                    className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
+                    className="grid h-11 w-11 place-items-center rounded-xl text-muted-foreground hover:bg-accent hover:text-foreground sm:h-9 sm:w-9"
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -115,9 +127,18 @@ export function PWAInstallButton({
                   </li>
                 </ol>
 
-                <p className="mt-3 text-[0.72rem] leading-relaxed text-muted-foreground">
+                <div className="mt-3 flex items-start gap-2.5 rounded-2xl border border-primary/30 bg-primary/10 p-3 text-xs text-foreground">
+                  <Bell className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                  <p className="leading-relaxed">
+                    <strong>iPhone Push Alerts:</strong> Push notifications on
+                    iPhone only work when you open RothVan Ledger from your{" "}
+                    <strong>Home Screen</strong>.
+                  </p>
+                </div>
+
+                <p className="mt-2.5 text-[0.72rem] leading-relaxed text-muted-foreground">
                   Running from the Home Screen removes Safari&apos;s URL bar and
-                  opens RothVan Ledger as an isolated standalone app window.
+                  keeps your local IndexedDB workspace ready offline.
                 </p>
 
                 <div className="mt-4 flex justify-end">
@@ -141,6 +162,42 @@ export function PWAInstallButton({
   return null;
 }
 
+export function SWUpdatePrompt() {
+  const { updateAvailable, applyUpdate, dismissUpdate } = useSWUpdate();
+  if (!updateAvailable) return null;
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="no-print fixed bottom-[calc(5.2rem+env(safe-area-inset-bottom))] left-3 right-3 z-50 mx-auto flex max-w-md items-center justify-between gap-2.5 rounded-2xl border border-primary/40 bg-popover px-3.5 py-2.5 text-xs text-popover-foreground shadow-2xl sm:bottom-4 sm:left-auto sm:right-4"
+    >
+      <div className="flex min-w-0 items-center gap-2">
+        <RefreshCw className="h-4 w-4 shrink-0 text-primary" />
+        <span className="truncate font-medium">
+          Update ready for RothVan Ledger
+        </span>
+      </div>
+      <div className="flex shrink-0 items-center gap-1.5">
+        <button
+          type="button"
+          onClick={dismissUpdate}
+          className="inline-flex min-h-[44px] items-center rounded-xl px-2.5 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground sm:min-h-[34px]"
+        >
+          Later
+        </button>
+        <button
+          type="button"
+          onClick={applyUpdate}
+          className="inline-flex min-h-[44px] items-center rounded-xl bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-xs hover:opacity-95 sm:min-h-[34px]"
+        >
+          Reload
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function OfflineIndicator() {
   const isOnline = useOnlineStatus();
   if (isOnline) return null;
@@ -149,9 +206,9 @@ export function OfflineIndicator() {
     <div
       role="status"
       aria-live="polite"
-      className="fixed bottom-20 left-3 z-50 flex items-center gap-2 rounded-xl border border-primary/40 bg-background/95 px-3 py-1.5 text-xs font-medium text-foreground shadow-lg backdrop-blur-md sm:bottom-4"
+      className="fixed bottom-[calc(5.2rem+env(safe-area-inset-bottom))] left-3 z-50 flex max-w-[calc(100vw-1.5rem)] items-center gap-2 rounded-xl border border-primary/40 bg-popover px-3 py-1.5 text-xs font-medium text-popover-foreground shadow-lg sm:bottom-4"
     >
-      <span className="h-2 w-2 animate-pulse rounded-full bg-primary" />
+      <span className="h-2 w-2 rounded-full bg-primary" />
       <span>Offline Mode — Cached workspace ready</span>
     </div>
   );

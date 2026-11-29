@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ReceiptScannerDrawer } from "./ReceiptScanner";
+import { prepareReceiptUploadPayload } from "@/lib/local-receipt-ai";
 import { getDB, resetDB, setDB } from "@/lib/store";
 
 const mockScanLocally = vi.fn();
@@ -29,7 +30,7 @@ function uploadMockReceiptFile() {
   fireEvent.change(uploadInput, { target: { files: [file] } });
 }
 
-describe("ReceiptScannerDrawer Phase 1 confirmation & routing workflows", () => {
+describe("ReceiptScannerDrawer confirmation, blur retake & routing workflows", () => {
   beforeEach(() => {
     resetDB();
     vi.clearAllMocks();
@@ -42,11 +43,11 @@ describe("ReceiptScannerDrawer Phase 1 confirmation & routing workflows", () => 
     );
   });
 
-  it("never auto-saves a scanned receipt until the user explicitly clicks Confirm & Save", async () => {
+  it("never auto-saves a scanned receipt until the user explicitly clicks Confirm & Save and attaches image", async () => {
     mockScanLocally.mockResolvedValue({
       rawText: "Brown Coffee\nTotal: $4.50",
       previewDataUrl: "data:image/png;base64,AAAA",
-      thumbDataUrl: "data:image/png;base64,AAAA",
+      thumbDataUrl: "data:image/png;base64,THUMB_PROOF",
       detectedAngleDeg: 0,
       engineLang: "eng",
       passes: 1,
@@ -93,6 +94,103 @@ describe("ReceiptScannerDrawer Phase 1 confirmation & routing workflows", () => 
     const newest = getDB().expenses[getDB().expenses.length - 1]!;
     expect(newest.account).toBe("Personal");
     expect(newest.amount).toBe(4.5);
+    expect(newest.receipt).toBe("data:image/png;base64,THUMB_PROOF");
+  });
+
+  it("asks for a retake and refuses to guess or save when an image is blurry", async () => {
+    vi.mocked(prepareReceiptUploadPayload).mockResolvedValueOnce({
+      imageBase64: "BLUR",
+      mimeType: "image/jpeg",
+      previewDataUrl: "data:image/jpeg;base64,BLUR",
+      thumbDataUrl: "data:image/jpeg;base64,BLUR",
+      isBlurry: true,
+      blurReason:
+        "Image appears blurry or out of focus — please retake a steady photo instead of guessing.",
+      detectedAngleDeg: 0,
+    });
+
+    const beforeCount = getDB().expenses.length;
+    render(
+      <ReceiptScannerDrawer
+        open
+        defaultAccount="Personal"
+        onClose={() => {}}
+      />,
+    );
+
+    uploadMockReceiptFile();
+
+    expect(
+      await screen.findByText(/Blurry image — please retake/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Retake Photo/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Confirm & Save/i }),
+    ).not.toBeInTheDocument();
+    expect(getDB().expenses.length).toBe(beforeCount);
+  });
+
+  it("highlights lowConfidenceFields on the confirm screen alongside the receipt preview", async () => {
+    mockScanLocally.mockResolvedValue({
+      rawText: "POS TERMINAL\nTotal: $39.10",
+      previewDataUrl: "data:image/png;base64,POSPREVIEW",
+      thumbDataUrl: "data:image/png;base64,POSTHUMB",
+      detectedAngleDeg: 0,
+      engineLang: "eng",
+      passes: 1,
+      ocrConfidence: 79,
+      result: {
+        txType: "expense",
+        account: "Personal",
+        amount: 39.1,
+        currency: "USD",
+        date: "2026-11-22",
+        merchantOrPayer: "Lucky Supermarket",
+        description: "Supermarket groceries",
+        method: "Debit",
+        category: "Food",
+        reference: "",
+        confidence: "medium",
+        notes: "",
+        lowConfidenceFields: ["merchant", "date"],
+        validationWarnings: ["Date not found on receipt; defaulted to today."],
+        lineItems: [
+          { description: "Milk", qty: 1, price: 4.5 },
+          { description: "Rice", qty: 1, price: 34.6 },
+        ],
+        mathVerified: true,
+        engine: "local-ocr",
+      },
+    });
+
+    render(
+      <ReceiptScannerDrawer
+        open
+        defaultAccount="Personal"
+        onClose={() => {}}
+      />,
+    );
+
+    uploadMockReceiptFile();
+
+    expect(
+      await screen.findByText(/Check highlighted fields \(merchant, date\)/i),
+    ).toBeInTheDocument();
+    expect(screen.getByAltText("Uploaded slip")).toBeInTheDocument();
+    expect(screen.getByLabelText("Merchant or payer")).toHaveAttribute(
+      "data-low-confidence",
+      "true",
+    );
+    expect(screen.getByLabelText("Receipt date")).toHaveAttribute(
+      "data-low-confidence",
+      "true",
+    );
+    expect(screen.getByLabelText("Receipt amount")).not.toHaveAttribute(
+      "data-low-confidence",
+      "true",
+    );
   });
 
   it("blocks saving when amount is ambiguous until verified or corrected by the user", async () => {
@@ -192,7 +290,7 @@ describe("ReceiptScannerDrawer Phase 1 confirmation & routing workflows", () => 
     mockScanLocally.mockResolvedValue({
       rawText: "Transfer Received +$300.00",
       previewDataUrl: "data:image/png;base64,AAAA",
-      thumbDataUrl: "data:image/png;base64,AAAA",
+      thumbDataUrl: "data:image/png;base64,STUDIO_THUMB",
       detectedAngleDeg: 0,
       engineLang: "eng",
       passes: 1,
@@ -232,6 +330,9 @@ describe("ReceiptScannerDrawer Phase 1 confirmation & routing workflows", () => 
     await waitFor(() => {
       expect(getDB().studioIncome ?? []).toHaveLength(1);
     });
+    expect(getDB().studioIncome?.[0]?.receipt).toBe(
+      "data:image/png;base64,STUDIO_THUMB",
+    );
     expect(getDB().personalIncome ?? []).toHaveLength(0);
     expect(getDB().payments.length).toBe(paymentsBefore);
   });

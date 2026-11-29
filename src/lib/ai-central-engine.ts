@@ -27,7 +27,11 @@ import {
   type DB,
   type WorkPipelineStage,
 } from "@/lib/store";
-import { getDueReminders } from "@/lib/reminders";
+import {
+  getCarOdoStatus,
+  getDueCalendarEvents,
+  getDueReminders,
+} from "@/lib/reminders";
 
 export type InsightSeverity = "critical" | "warn" | "good" | "info";
 
@@ -170,6 +174,18 @@ export type TodayActionItem =
       subtitle: string;
       metric: string;
       reminderId: string;
+      occurrenceDate: string;
+    }
+  | {
+      id: string;
+      kind: "event";
+      scope: "Studio" | "Work" | "Life";
+      urgency: "high" | "normal";
+      title: string;
+      subtitle: string;
+      metric: string;
+      eventId: string;
+      eventKind: "event" | "milestone" | "deadline" | "holiday";
       occurrenceDate: string;
     };
 
@@ -835,19 +851,50 @@ export function getTodayActionQueue(
         : dueRem.daysUntil === 1
           ? "Tomorrow"
           : `In ${dueRem.daysUntil}d`;
+    const odoStatus = getCarOdoStatus(dueRem.reminder);
     items.push({
       id: `act-rem-${dueRem.reminder.id}`,
       kind: "reminder",
       scope: "Life",
-      urgency: dueRem.daysUntil <= 1 ? "high" : "normal",
+      urgency:
+        dueRem.daysUntil <= 1 || odoStatus?.isDueByKm ? "high" : "normal",
       title: dueRem.reminder.title,
-      subtitle:
-        dueRem.reminder.odoKm && dueRem.reminder.odoKm > 0
-          ? `${dueRem.reminder.odoKm.toLocaleString("en-US")} km · ${dueRem.reminder.notes || when}`
-          : dueRem.reminder.notes || `Scheduled ${dueRem.occurrenceDate}`,
+      subtitle: odoStatus
+        ? `${odoStatus.label}${dueRem.reminder.notes ? ` · ${dueRem.reminder.notes}` : ""}`
+        : dueRem.reminder.notes || `Scheduled ${dueRem.occurrenceDate}`,
       metric: when,
       reminderId: dueRem.reminder.id,
       occurrenceDate: dueRem.occurrenceDate,
+    });
+  }
+
+  // 6. Due calendar events & project milestones
+  for (const dueEv of getDueCalendarEvents(db.events ?? [], refDate)) {
+    const when =
+      dueEv.daysUntil === 0
+        ? "Today"
+        : dueEv.daysUntil === 1
+          ? "Tomorrow"
+          : `In ${dueEv.daysUntil}d`;
+    const evScope: TodayActionScope =
+      dueEv.event.scope === "Studio"
+        ? "Studio"
+        : dueEv.event.scope === "Personal"
+          ? "Life"
+          : "Work";
+    items.push({
+      id: `act-ev-${dueEv.event.id}`,
+      kind: "event",
+      scope: evScope,
+      urgency: dueEv.daysUntil <= 1 ? "high" : "normal",
+      title: dueEv.event.title,
+      subtitle:
+        dueEv.event.notes?.trim() ||
+        `${dueEv.event.kind === "milestone" ? "Milestone" : dueEv.event.kind === "deadline" ? "Deadline" : "Event"} · ${dueEv.occurrenceDate}`,
+      metric: when,
+      eventId: dueEv.event.id,
+      eventKind: dueEv.event.kind,
+      occurrenceDate: dueEv.occurrenceDate,
     });
   }
 

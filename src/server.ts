@@ -2,7 +2,10 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
+import { handleAiRequest } from "./ai/server";
+import { handleCalendarIcsRequest } from "./lib/ics-endpoint";
 import { handleScanReceiptRequest } from "./lib/receipt-scanner";
+import { handleTelegramNotifyRequest } from "./lib/telegram-notify";
 
 type ServerEntry = {
   fetch: (
@@ -63,8 +66,17 @@ export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
       const url = new URL(request.url);
+      if (url.pathname === "/api/ai") {
+        return await handleAiRequest(request, env);
+      }
       if (url.pathname === "/api/scan-receipt") {
         return await handleScanReceiptRequest(request, env);
+      }
+      if (url.pathname === "/api/calendar.ics") {
+        return handleCalendarIcsRequest(request);
+      }
+      if (url.pathname === "/api/telegram-notify") {
+        return await handleTelegramNotifyRequest(request, env);
       }
 
       const handler = await getServerEntry();

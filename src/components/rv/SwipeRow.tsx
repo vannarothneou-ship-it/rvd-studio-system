@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   animate,
-  motion,
+  m,
   useMotionValue,
   useTransform,
   type PanInfo,
 } from "motion/react";
-import { Pencil, Trash2 } from "lucide-react";
+import { Check, Pencil, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { RowMenu } from "@/components/rv/RowMenu";
 
@@ -24,19 +24,23 @@ function haptic(ms = 8) {
 /**
  * iOS-style swipe row.
  * - swipe left  → reveals red Delete (swipe far = delete immediately)
- * - swipe right → reveals Edit
+ * - swipe right → reveals primary action (e.g. Pay, swipe far = commit) or Edit
  * - long-press / right-click → opens RowMenu
  * - tap while open closes it; tap while closed calls onTap
  * The row is marked data-no-swipe so the page-level tab swipe never fires.
  */
 export function SwipeRow({
   children,
+  onPrimary,
+  primaryLabel = "Pay",
   onDelete,
   onEdit,
   onTap,
   className,
 }: {
   children: ReactNode;
+  onPrimary?: (() => void) | undefined;
+  primaryLabel?: string | undefined;
   onDelete?: (() => void) | undefined;
   onEdit?: (() => void) | undefined;
   onTap?: (() => void) | undefined;
@@ -57,14 +61,11 @@ export function SwipeRow({
     };
   }, []);
 
+  const hasRightSwipe = Boolean(onPrimary || onEdit);
   const delOpacity = useTransform(x, [-ACTION_W, -20, 0], [1, 0.72, 0]);
   const delScale = useTransform(x, [-COMMIT_AT, -ACTION_W, 0], [1.18, 1, 0.78]);
   const editOpacity = useTransform(x, [0, 20, ACTION_W], [0, 0.72, 1]);
-  const editScale = useTransform(
-    x,
-    [0, ACTION_W, ACTION_W + 40],
-    [0.78, 1, 1.08],
-  );
+  const editScale = useTransform(x, [0, ACTION_W, COMMIT_AT], [0.78, 1, 1.15]);
 
   const settle = (to: number) =>
     animate(x, to, { type: "spring", stiffness: 580, damping: 42, mass: 0.85 });
@@ -79,9 +80,16 @@ export function SwipeRow({
     timerRef.current = window.setTimeout(() => onDelete?.(), 200);
   };
 
+  const commitPrimary = () => {
+    haptic(14);
+    settle(0);
+    onPrimary?.();
+  };
+
   const onDrag = () => {
     dragged.current = true;
-    const past = x.get() < -COMMIT_AT;
+    const past =
+      x.get() < -COMMIT_AT || (Boolean(onPrimary) && x.get() > COMMIT_AT);
     if (past !== crossed.current) {
       crossed.current = past;
       haptic(6);
@@ -97,7 +105,9 @@ export function SwipeRow({
       remove();
     } else if (onDelete && (cur < -ACTION_W / 2 || fling < -320)) {
       settle(-ACTION_W);
-    } else if (onEdit && (cur > ACTION_W / 2 || fling > 320)) {
+    } else if (onPrimary && (cur > COMMIT_AT || fling > 850)) {
+      commitPrimary();
+    } else if (hasRightSwipe && (cur > ACTION_W / 2 || fling > 320)) {
       settle(ACTION_W);
     } else {
       settle(0);
@@ -109,7 +119,7 @@ export function SwipeRow({
   };
 
   return (
-    <motion.div
+    <m.div
       data-no-swipe
       initial={false}
       animate={
@@ -118,9 +128,27 @@ export function SwipeRow({
       transition={{ duration: 0.18, ease: [0.32, 0.72, 0, 1] }}
       className={cn("relative overflow-hidden rounded-xl", className)}
     >
-      {/* Edit action (revealed by swiping right) */}
-      {onEdit ? (
-        <motion.button
+      {/* Right-swipe primary / Edit action */}
+      {onPrimary ? (
+        <m.button
+          type="button"
+          aria-label={primaryLabel}
+          style={{ opacity: editOpacity }}
+          onClick={commitPrimary}
+          className="absolute inset-y-0 left-0 flex w-full items-center justify-start bg-positive pl-5 text-white"
+        >
+          <m.span
+            style={{ scale: editScale }}
+            className="flex w-12 flex-col items-center gap-0.5"
+          >
+            <Check className="h-4 w-4" />
+            <span className="text-[0.62rem] font-semibold tracking-tight">
+              {primaryLabel}
+            </span>
+          </m.span>
+        </m.button>
+      ) : onEdit ? (
+        <m.button
           type="button"
           aria-label="Edit"
           style={{ opacity: editOpacity, width: ACTION_W }}
@@ -130,7 +158,7 @@ export function SwipeRow({
           }}
           className="absolute inset-y-0 left-0 flex flex-col items-center justify-center gap-0.5 bg-primary text-primary-foreground"
         >
-          <motion.span
+          <m.span
             style={{ scale: editScale }}
             className="flex flex-col items-center gap-0.5"
           >
@@ -138,20 +166,20 @@ export function SwipeRow({
             <span className="text-[0.62rem] font-semibold tracking-tight">
               Edit
             </span>
-          </motion.span>
-        </motion.button>
+          </m.span>
+        </m.button>
       ) : null}
 
       {/* Delete action (revealed by swiping left) */}
       {onDelete ? (
-        <motion.button
+        <m.button
           type="button"
           aria-label="Delete"
           style={{ opacity: delOpacity }}
           onClick={remove}
           className="absolute inset-y-0 right-0 flex w-full items-center justify-end bg-destructive pr-5 text-destructive-foreground"
         >
-          <motion.span
+          <m.span
             style={{ scale: delScale }}
             className="flex w-12 flex-col items-center gap-0.5"
           >
@@ -159,15 +187,18 @@ export function SwipeRow({
             <span className="text-[0.62rem] font-semibold tracking-tight">
               Delete
             </span>
-          </motion.span>
-        </motion.button>
+          </m.span>
+        </m.button>
       ) : null}
 
-      <motion.div
+      <m.div
         drag="x"
         dragDirectionLock
         dragConstraints={{ left: 0, right: 0 }}
-        dragElastic={{ left: 0.52, right: onEdit ? 0.38 : 0 }}
+        dragElastic={{
+          left: onDelete ? 0.52 : 0,
+          right: onPrimary ? 0.52 : onEdit ? 0.38 : 0,
+        }}
         style={{ x, touchAction: "pan-y" }}
         whileTap={{ scale: 0.988 }}
         transition={{ type: "spring", stiffness: 600, damping: 38 }}
@@ -188,10 +219,15 @@ export function SwipeRow({
         onClick={onTap}
         className="relative rounded-xl bg-card"
       >
-        <RowMenu onEdit={onEdit} onDelete={onDelete ? remove : undefined}>
+        <RowMenu
+          onPrimary={onPrimary}
+          primaryLabel={primaryLabel}
+          onEdit={onEdit}
+          onDelete={onDelete ? remove : undefined}
+        >
           {children}
         </RowMenu>
-      </motion.div>
-    </motion.div>
+      </m.div>
+    </m.div>
   );
 }

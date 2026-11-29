@@ -1,6 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { showUndoToast } from "@/lib/undo";
 import {
   Activity,
   AlertCircle,
@@ -9,15 +10,19 @@ import {
   ArrowRight,
   ArrowUpRight,
   Briefcase,
+  CalendarDays,
+  Car,
   Check,
   CheckCircle2,
   Clock,
+  Download,
   Eye,
   EyeOff,
   FileText,
   FolderKanban,
   Image as ImageIcon,
   Layers3,
+  Moon,
   PiggyBank,
   Plus,
   ScanLine,
@@ -42,15 +47,27 @@ import {
   expenseItemIcon,
   incomeSourceIcon,
 } from "@/components/rv/FinanceIcons";
-import { CentralAiBrief } from "@/components/rv/CentralAiBrief";
+import { StaggerItem, StaggerList } from "@/components/rv/MotionPrimitives";
+import { SkeletonCard } from "@/components/rv/Skeletons";
 import { TodayFocusCard } from "@/components/rv/TodayFocusCard";
 import {
   CHART_LENS_OPTIONS,
   ChartModeCycleButton,
-  TrendChartCanvas,
   type ChartLens,
   type ChartMode,
-} from "@/components/rv/Charts";
+} from "@/lib/chart-options";
+
+const LazyTrendChartCanvas = lazy(() =>
+  import("@/components/rv/Charts").then((m) => ({
+    default: m.TrendChartCanvas,
+  })),
+);
+
+const LazyCentralAiBrief = lazy(() =>
+  import("@/components/rv/CentralAiBrief").then((m) => ({
+    default: m.CentralAiBrief,
+  })),
+);
 
 const LazyMoneyFlowSankeyCard = lazy(() =>
   import("@/components/rv/MoneyFlowSankey").then((m) => ({
@@ -69,28 +86,57 @@ const LazyCategoryInspectorDrawer = lazy(() =>
     default: m.CategoryInspectorDrawer,
   })),
 );
-import { DesignMediaUploader } from "@/components/rv/DesignMediaTools";
+
+const LazyDesignMediaUploader = lazy(() =>
+  import("@/components/rv/DesignMediaTools").then((m) => ({
+    default: m.DesignMediaUploader,
+  })),
+);
+
+const LazyQuickExpenseDrawer = lazy(() =>
+  import("@/components/rv/QuickTxDrawer").then((m) => ({
+    default: m.QuickExpenseDrawer,
+  })),
+);
+
+const LazyQuickIncomeDrawer = lazy(() =>
+  import("@/components/rv/QuickTxDrawer").then((m) => ({
+    default: m.QuickIncomeDrawer,
+  })),
+);
+
+const LazyQuickStudioIncomeDrawer = lazy(() =>
+  import("@/components/rv/QuickTxDrawer").then((m) => ({
+    default: m.QuickStudioIncomeDrawer,
+  })),
+);
+
 import { workProjectMeta } from "@/components/rv/workProjectColors";
-import {
-  QuickExpenseDrawer,
-  QuickIncomeDrawer,
-  QuickStudioIncomeDrawer,
-} from "@/components/rv/QuickTxDrawer";
 import {
   EditableBentoGrid,
   type BentoWidgetDef,
 } from "@/components/rv/BentoGrid";
 import { SwipeRow } from "@/components/rv/SwipeRow";
 import { useReceiptScanner } from "@/components/rv/ReceiptScannerContext";
+import { buildSpecialDaysForYears } from "@/lib/kh-holidays";
+import {
+  formatOdoKm,
+  getCarOdoStatus,
+  getDueCalendarEvents,
+  getDueReminders,
+} from "@/lib/reminders";
 import {
   DEFAULT_WORK_PROJECTS,
   DESIGN_TYPES,
   PERSONAL_CATEGORIES,
   WORK_PIPELINE_STAGES,
+  addDays,
   compactMoney,
   designOutputSummary,
   expenseAccount,
   getProjectHealth,
+  invoiceView,
+  isInvoice,
   money,
   normalizeWorkStage,
   periodBreakdownBars,
@@ -111,6 +157,7 @@ import {
   type StudioIncome,
   type WorkTask,
 } from "@/lib/store";
+import { useUIStore } from "@/lib/ui-store";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/")({
@@ -118,17 +165,17 @@ export const Route = createFileRoute("/")({
     meta: [
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
-      { title: "Dashboard · RothVan Ledger" },
+      { title: "Today · RothVan Ledger" },
       {
         name: "description",
         content:
-          "Personal expense tracker, income overview, AI receipt scanner, and work portfolio.",
+          "Today's studio focus, unified calendar, cash flow, AI receipt scanner, and design work.",
       },
-      { property: "og:title", content: "Dashboard · RothVan Ledger" },
+      { property: "og:title", content: "Today · RothVan Ledger" },
       {
         property: "og:description",
         content:
-          "Personal expense tracker, income overview, AI receipt scanner, and work portfolio.",
+          "Today's studio focus, unified calendar, cash flow, AI receipt scanner, and design work.",
       },
     ],
   }),
@@ -150,22 +197,25 @@ function CommandDashboard() {
   const navigate = useNavigate();
   const { openScanner } = useReceiptScanner();
 
-  const [hideBalances, setHideBalances] = useState(false);
-  useEffect(() => {
-    setHideBalances(localStorage.getItem("rv-hide-bal") === "1");
-  }, []);
-  const toggleHideBalances = () => {
-    setHideBalances((prev) => {
-      const next = !prev;
-      localStorage.setItem("rv-hide-bal", next ? "1" : "0");
-      return next;
-    });
-  };
+  const hideBalances = useUIStore((s) => s.privacyHidden);
+  const toggleHideBalances = useUIStore((s) => s.togglePrivacyHidden);
+  const globalScope = useUIStore((s) => s.scope);
 
   const [cashRange, setCashRange] = useState<CashRange>("today");
   const [cashMode, setCashMode] = useState<ChartMode>("area");
   const [cashLens, setCashLens] = useState<ChartLens>("flow");
-  const [feedScope, setFeedScope] = useState<FeedScope>("all");
+  const [feedScope, setFeedScope] = useState<FeedScope>(() =>
+    globalScope === "Personal" || globalScope === "Studio"
+      ? globalScope
+      : "all",
+  );
+  useEffect(() => {
+    setFeedScope(
+      globalScope === "Personal" || globalScope === "Studio"
+        ? globalScope
+        : "all",
+    );
+  }, [globalScope]);
   const [feedExpanded, setFeedExpanded] = useState(false);
   const [healthFilter, setHealthFilter] = useState<"all" | ProjectHealthStatus>(
     "all",
@@ -226,6 +276,94 @@ function CommandDashboard() {
       ).length,
     [db.projects],
   );
+
+  const todaySchedule = useMemo(() => {
+    const todayIso = today();
+    const horizonIso = addDays(todayIso, 3);
+    const year = Number(todayIso.slice(0, 4)) || new Date().getFullYear();
+    const specialToday = buildSpecialDaysForYears([year], {
+      khHolidays: true,
+      thngaiSel: true,
+      popular: true,
+    }).filter((d) => d.date === todayIso);
+
+    const includeWork = globalScope !== "Studio";
+    const includeStudio = globalScope !== "Personal";
+    const includeLife = globalScope !== "Studio";
+
+    const dueTasks = includeWork
+      ? (db.workTasks ?? [])
+          .filter((t) => {
+            const d = t.dueDate || t.startDate || "";
+            return (
+              normalizeWorkStage(t.status) !== "Completed" &&
+              d >= todayIso &&
+              d <= horizonIso
+            );
+          })
+          .slice(0, 4)
+      : [];
+
+    const dueProjects = includeStudio
+      ? db.projects
+          .filter(
+            (p) =>
+              p.status !== "Delivered" &&
+              p.status !== "Paid" &&
+              p.due >= todayIso &&
+              p.due <= horizonIso,
+          )
+          .slice(0, 4)
+      : [];
+
+    const dueInvoices = includeStudio
+      ? db.invoices
+          .filter((inv) => {
+            if (!isInvoice(inv) || !inv.due) return false;
+            const v = invoiceView(inv, db);
+            return (
+              v.balance > 0.005 && inv.due >= todayIso && inv.due <= horizonIso
+            );
+          })
+          .slice(0, 4)
+      : [];
+
+    const dueEvents = getDueCalendarEvents(db.events ?? [], todayIso).filter(
+      (ev) => {
+        if (globalScope === "Personal") return ev.event.scope !== "Studio";
+        if (globalScope === "Studio") return ev.event.scope !== "Personal";
+        return true;
+      },
+    );
+
+    const dueReminders = includeLife
+      ? getDueReminders(db.reminders ?? [], todayIso)
+      : [];
+
+    const odoAlert = includeLife
+      ? (db.reminders ?? []).find((r) => {
+          const st = getCarOdoStatus(r);
+          return st !== null && (st.isDueByKm || st.isApproachingByKm);
+        })
+      : undefined;
+
+    return {
+      todayIso,
+      specialToday,
+      dueTasks,
+      dueProjects,
+      dueInvoices,
+      dueEvents,
+      dueReminders,
+      odoAlert,
+      totalUpcoming:
+        dueTasks.length +
+        dueProjects.length +
+        dueInvoices.length +
+        dueEvents.length +
+        dueReminders.length,
+    };
+  }, [db, globalScope]);
 
   const projectHealthRows = useMemo(() => {
     const rank: Record<ProjectHealthStatus, number> = {
@@ -503,13 +641,9 @@ function CommandDashboard() {
         ...d,
         expenses: d.expenses.filter((x) => x.id !== removed.id),
       }));
-      toast("Expense deleted", {
-        action: {
-          label: "Undo",
-          onClick: () =>
-            setDB((d) => ({ ...d, expenses: [removed, ...d.expenses] })),
-        },
-      });
+      showUndoToast("Expense deleted", () =>
+        setDB((d) => ({ ...d, expenses: upsert(d.expenses, removed) })),
+      );
     } else if (item.income) {
       const removed = item.income;
       setDB((d) => ({
@@ -518,54 +652,125 @@ function CommandDashboard() {
           (x) => x.id !== removed.id,
         ),
       }));
-      toast("Income deleted", {
-        action: {
-          label: "Undo",
-          onClick: () =>
-            setDB((d) => ({
-              ...d,
-              personalIncome: [removed, ...(d.personalIncome ?? [])],
-            })),
-        },
-      });
+      showUndoToast("Income deleted", () =>
+        setDB((d) => ({
+          ...d,
+          personalIncome: upsert(d.personalIncome ?? [], removed),
+        })),
+      );
     } else if (item.studioIncome) {
       const removed = item.studioIncome;
       setDB((d) => ({
         ...d,
         studioIncome: (d.studioIncome ?? []).filter((x) => x.id !== removed.id),
       }));
-      toast("Studio income deleted", {
-        action: {
-          label: "Undo",
-          onClick: () =>
-            setDB((d) => ({
-              ...d,
-              studioIncome: [removed, ...(d.studioIncome ?? [])],
-            })),
-        },
-      });
+      showUndoToast("Studio income deleted", () =>
+        setDB((d) => ({
+          ...d,
+          studioIncome: upsert(d.studioIncome ?? [], removed),
+        })),
+      );
     } else if (item.workTask) {
       const removed = item.workTask;
       setDB((d) => ({
         ...d,
         workTasks: (d.workTasks ?? []).filter((x) => x.id !== removed.id),
       }));
-      toast("Task deleted", {
-        action: {
-          label: "Undo",
-          onClick: () =>
-            setDB((d) => ({
-              ...d,
-              workTasks: [removed, ...(d.workTasks ?? [])],
-            })),
-        },
-      });
+      showUndoToast("Task deleted", () =>
+        setDB((d) => ({
+          ...d,
+          workTasks: upsert(d.workTasks ?? [], removed),
+        })),
+      );
     }
   };
 
   return (
     <>
-      <PageHeader title="Dashboard" owner={db.settings.ownerName} />
+      <PageHeader title="Today" owner={db.settings.ownerName} />
+
+      {/* Today on Your Calendar compact strip */}
+      <Glass className="mb-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+              <CalendarDays className="h-4 w-4 text-primary" />
+              <span className="font-num">
+                {shortDate(todaySchedule.todayIso)}
+              </span>
+            </span>
+            {todaySchedule.specialToday.map((sp) => (
+              <span
+                key={sp.id}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-primary"
+              >
+                {sp.kind === "sel" ? <Moon className="h-3.5 w-3.5" /> : null}·{" "}
+                {sp.title}
+              </span>
+            ))}
+            <span className="text-muted-foreground">
+              ·{" "}
+              {todaySchedule.totalUpcoming === 0
+                ? "Clear schedule next 3 days"
+                : `${todaySchedule.totalUpcoming} upcoming (${[
+                    todaySchedule.dueTasks.length > 0
+                      ? `${todaySchedule.dueTasks.length} work`
+                      : "",
+                    todaySchedule.dueProjects.length > 0
+                      ? `${todaySchedule.dueProjects.length} project`
+                      : "",
+                    todaySchedule.dueEvents.length > 0
+                      ? `${todaySchedule.dueEvents.length} milestone`
+                      : "",
+                    todaySchedule.dueInvoices.length > 0
+                      ? `${todaySchedule.dueInvoices.length} invoice`
+                      : "",
+                    todaySchedule.dueReminders.length > 0
+                      ? `${todaySchedule.dueReminders.length} alert`
+                      : "",
+                  ]
+                    .filter(Boolean)
+                    .join(", ")})`}
+            </span>
+            {todaySchedule.odoAlert ? (
+              <span className="font-num inline-flex items-center gap-1 font-semibold text-warning">
+                <Car className="h-3.5 w-3.5" />
+                {todaySchedule.odoAlert.title} (
+                {formatOdoKm(todaySchedule.odoAlert.odoKm ?? 0)})
+              </span>
+            ) : null}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                void import("@/lib/ics").then(
+                  ({ buildIcsFromDB, downloadIcsFile }) => {
+                    const ok = downloadIcsFile(
+                      "rothvan-schedule.ics",
+                      buildIcsFromDB(db),
+                    );
+                    if (ok) toast.success("Exported .ics for Apple Calendar.");
+                  },
+                );
+              }}
+              className="ios-tap inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 text-xs font-medium text-foreground hover:border-primary/45"
+              title="Download .ics for iPhone Calendar"
+            >
+              <Download className="h-3.5 w-3.5 text-primary" />
+              <span className="hidden sm:inline">.ics</span>
+            </button>
+            <Link
+              to="/calendar"
+              className="ios-tap inline-flex min-h-[36px] items-center gap-1 text-xs font-semibold text-primary hover:underline"
+            >
+              <span>Calendar</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+        </div>
+      </Glass>
 
       {/* Hero Personal Balance + Banking Quick Tiles */}
       <Glass className="mb-4 overflow-hidden">
@@ -1042,17 +1247,21 @@ function CommandDashboard() {
                     </div>
                   </div>
 
-                  <TrendChartCanvas
-                    mode={cashMode}
-                    data={chartRows}
-                    primaryKey="primary"
-                    primaryName={primaryLabel}
-                    secondaryKey="secondary"
-                    secondaryName={secondaryLabel}
-                    gradientId={`dash-cf-${cashLens}`}
-                    isNetMetric={cashLens === "net"}
-                    hideSecondary={cashLens !== "flow"}
-                  />
+                  <Suspense
+                    fallback={<SkeletonCard lines={3} className="h-[224px]" />}
+                  >
+                    <LazyTrendChartCanvas
+                      mode={cashMode}
+                      data={chartRows}
+                      primaryKey="primary"
+                      primaryName={primaryLabel}
+                      secondaryKey="secondary"
+                      secondaryName={secondaryLabel}
+                      gradientId={`dash-cf-${cashLens}`}
+                      isNetMetric={cashLens === "net"}
+                      hideSecondary={cashLens !== "flow"}
+                    />
+                  </Suspense>
                 </Glass>
               </div>
             ),
@@ -1097,87 +1306,91 @@ function CommandDashboard() {
                       No activity logged under {feedScope} yet.
                     </p>
                   ) : (
-                    <ul className="divide-y divide-border/70">
-                      {visibleFeed.map((item) => {
-                        const Icon = item.expense
-                          ? expenseItemIcon(item.expense)
-                          : item.income
-                            ? incomeSourceIcon(item.income.source)
-                            : item.studioIncome
-                              ? Briefcase
-                              : item.invoiceId
+                    <StaggerList>
+                      <ul className="divide-y divide-border/70">
+                        {visibleFeed.map((item, idx) => {
+                          const Icon = item.expense
+                            ? expenseItemIcon(item.expense)
+                            : item.income
+                              ? incomeSourceIcon(item.income.source)
+                              : item.studioIncome
                                 ? Briefcase
-                                : CheckCircle2;
+                                : item.invoiceId
+                                  ? Briefcase
+                                  : CheckCircle2;
 
-                        return (
-                          <li key={item.id}>
-                            <SwipeRow
-                              onEdit={
-                                item.expense ||
-                                item.income ||
-                                item.studioIncome ||
-                                item.workTask
-                                  ? () => openFeedItem(item)
-                                  : undefined
-                              }
-                              onDelete={
-                                item.invoiceId
-                                  ? undefined
-                                  : () => deleteFeedItem(item)
-                              }
-                            >
-                              <button
-                                type="button"
-                                onClick={() => openFeedItem(item)}
-                                className="flex w-full items-center justify-between gap-2.5 rounded-xl px-1.5 py-2.5 text-left transition-colors hover:bg-muted/60"
-                              >
-                                <div className="flex min-w-0 items-center gap-2.5">
-                                  <span
-                                    className={cn(
-                                      "grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-border bg-muted/80",
-                                      item.direction === "in" &&
-                                        "text-positive",
-                                      item.direction === "out" &&
-                                        "text-destructive",
-                                      !item.direction && "text-primary",
-                                    )}
+                          return (
+                            <li key={item.id}>
+                              <StaggerItem index={idx}>
+                                <SwipeRow
+                                  onEdit={
+                                    item.expense ||
+                                    item.income ||
+                                    item.studioIncome ||
+                                    item.workTask
+                                      ? () => openFeedItem(item)
+                                      : undefined
+                                  }
+                                  onDelete={
+                                    item.invoiceId
+                                      ? undefined
+                                      : () => deleteFeedItem(item)
+                                  }
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => openFeedItem(item)}
+                                    className="flex w-full items-center justify-between gap-2.5 rounded-xl px-1.5 py-2.5 text-left transition-colors hover:bg-muted/60"
                                   >
-                                    <Icon className="h-4 w-4" />
-                                  </span>
-                                  <div className="min-w-0">
-                                    <p className="truncate text-xs font-semibold text-foreground sm:text-sm">
-                                      {item.title}
-                                    </p>
-                                    <p className="truncate text-[0.7rem] text-muted-foreground">
-                                      <span className="font-medium text-primary/90">
-                                        {item.scope}
-                                      </span>{" "}
-                                      · {item.sub} · {shortDate(item.date)}
-                                    </p>
-                                  </div>
-                                </div>
-                                {item.amount !== undefined ? (
-                                  <span
-                                    className={cn(
-                                      "font-num shrink-0 text-xs font-bold sm:text-sm",
-                                      item.direction === "in"
-                                        ? "text-positive"
-                                        : "text-destructive",
-                                    )}
-                                  >
-                                    {hideBalances
-                                      ? "••••"
-                                      : money(item.amount, "USD", true)}
-                                  </span>
-                                ) : item.badge ? (
-                                  <Pill s={item.badge} />
-                                ) : null}
-                              </button>
-                            </SwipeRow>
-                          </li>
-                        );
-                      })}
-                    </ul>
+                                    <div className="flex min-w-0 items-center gap-2.5">
+                                      <span
+                                        className={cn(
+                                          "grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-border bg-muted/80",
+                                          item.direction === "in" &&
+                                            "text-positive",
+                                          item.direction === "out" &&
+                                            "text-destructive",
+                                          !item.direction && "text-primary",
+                                        )}
+                                      >
+                                        <Icon className="h-4 w-4" />
+                                      </span>
+                                      <div className="min-w-0">
+                                        <p className="truncate text-xs font-semibold text-foreground sm:text-sm">
+                                          {item.title}
+                                        </p>
+                                        <p className="truncate text-[0.7rem] text-muted-foreground">
+                                          <span className="font-medium text-primary/90">
+                                            {item.scope}
+                                          </span>{" "}
+                                          · {item.sub} · {shortDate(item.date)}
+                                        </p>
+                                      </div>
+                                    </div>
+                                    {item.amount !== undefined ? (
+                                      <span
+                                        className={cn(
+                                          "font-num shrink-0 text-xs font-bold sm:text-sm",
+                                          item.direction === "in"
+                                            ? "text-positive"
+                                            : "text-destructive",
+                                        )}
+                                      >
+                                        {hideBalances
+                                          ? "••••"
+                                          : money(item.amount, "USD", true)}
+                                      </span>
+                                    ) : item.badge ? (
+                                      <Pill s={item.badge} />
+                                    ) : null}
+                                  </button>
+                                </SwipeRow>
+                              </StaggerItem>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </StaggerList>
                   )}
                 </div>
 
@@ -1203,11 +1416,7 @@ function CommandDashboard() {
             defaultSpan: 12,
             render: () => (
               <Suspense
-                fallback={
-                  <Glass className="h-[320px] animate-pulse bg-muted/25">
-                    <div className="h-full w-full" />
-                  </Glass>
-                }
+                fallback={<SkeletonCard lines={4} className="h-[320px]" />}
               >
                 <LazyMoneyFlowSankeyCard
                   db={db}
@@ -1230,13 +1439,17 @@ function CommandDashboard() {
             title: "Central AI Brief",
             defaultSpan: 12,
             render: () => (
-              <CentralAiBrief
-                db={db}
-                hideBalances={hideBalances}
-                onInspectCategory={(cat) =>
-                  setInspectedCategory({ account: "Personal", category: cat })
-                }
-              />
+              <Suspense
+                fallback={<SkeletonCard lines={4} className="h-[340px]" />}
+              >
+                <LazyCentralAiBrief
+                  db={db}
+                  hideBalances={hideBalances}
+                  onInspectCategory={(cat) =>
+                    setInspectedCategory({ account: "Personal", category: cat })
+                  }
+                />
+              </Suspense>
             ),
           },
           {
@@ -1410,11 +1623,7 @@ function CommandDashboard() {
             defaultSpan: 12,
             render: () => (
               <Suspense
-                fallback={
-                  <Glass className="h-[360px] animate-pulse bg-muted/25">
-                    <div className="h-full w-full" />
-                  </Glass>
-                }
+                fallback={<SkeletonCard lines={5} className="h-[360px]" />}
               >
                 <LazyDashboardCalendarCard db={db} />
               </Suspense>
@@ -1528,83 +1737,113 @@ function CommandDashboard() {
       ) : null}
 
       {/* Fast-Tap Personal Expense Drawer */}
-      <QuickExpenseDrawer
-        item={expenseDraft}
-        onClose={() => setExpenseDraft(null)}
-        onSave={(v) => {
-          const acc = expenseAccount(v);
-          setDB((d) => ({
-            ...d,
-            expenses: upsert(d.expenses, { ...v, account: acc }),
-          }));
-          toast.success(`${acc} expense saved.`);
-        }}
-        onDelete={
-          expenseDraft && db.expenses.some((e) => e.id === expenseDraft.id)
-            ? (v) => {
-                setDB((d) => ({
-                  ...d,
-                  expenses: d.expenses.filter((x) => x.id !== v.id),
-                }));
-                toast.message("Expense deleted.");
-              }
-            : undefined
-        }
-      />
+      {expenseDraft ? (
+        <Suspense fallback={null}>
+          <LazyQuickExpenseDrawer
+            item={expenseDraft}
+            onClose={() => setExpenseDraft(null)}
+            onSave={(v) => {
+              const acc = expenseAccount(v);
+              setDB((d) => ({
+                ...d,
+                expenses: upsert(d.expenses, { ...v, account: acc }),
+              }));
+              toast.success(`${acc} expense saved.`);
+            }}
+            onDelete={
+              db.expenses.some((e) => e.id === expenseDraft.id)
+                ? (v) => {
+                    const removed = db.expenses.find((e) => e.id === v.id) ?? v;
+                    setDB((d) => ({
+                      ...d,
+                      expenses: d.expenses.filter((x) => x.id !== removed.id),
+                    }));
+                    showUndoToast("Expense deleted", () =>
+                      setDB((d) => ({
+                        ...d,
+                        expenses: upsert(d.expenses, removed),
+                      })),
+                    );
+                  }
+                : undefined
+            }
+          />
+        </Suspense>
+      ) : null}
 
       {/* Fast-Tap Personal Income Drawer */}
-      <QuickIncomeDrawer
-        item={incomeDraft}
-        onClose={() => setIncomeDraft(null)}
-        onSave={(v) => {
-          setDB((d) => ({
-            ...d,
-            personalIncome: upsert(d.personalIncome ?? [], v),
-          }));
-          toast.success("Personal income recorded.");
-        }}
-        onDelete={
-          incomeDraft &&
-          (db.personalIncome ?? []).some((i) => i.id === incomeDraft.id)
-            ? (v) => {
-                setDB((d) => ({
-                  ...d,
-                  personalIncome: (d.personalIncome ?? []).filter(
-                    (x) => x.id !== v.id,
-                  ),
-                }));
-                toast.message("Income entry deleted.");
-              }
-            : undefined
-        }
-      />
+      {incomeDraft ? (
+        <Suspense fallback={null}>
+          <LazyQuickIncomeDrawer
+            item={incomeDraft}
+            onClose={() => setIncomeDraft(null)}
+            onSave={(v) => {
+              setDB((d) => ({
+                ...d,
+                personalIncome: upsert(d.personalIncome ?? [], v),
+              }));
+              toast.success("Personal income recorded.");
+            }}
+            onDelete={
+              (db.personalIncome ?? []).some((i) => i.id === incomeDraft.id)
+                ? (v) => {
+                    const removed =
+                      (db.personalIncome ?? []).find((i) => i.id === v.id) ?? v;
+                    setDB((d) => ({
+                      ...d,
+                      personalIncome: (d.personalIncome ?? []).filter(
+                        (x) => x.id !== removed.id,
+                      ),
+                    }));
+                    showUndoToast("Income entry deleted", () =>
+                      setDB((d) => ({
+                        ...d,
+                        personalIncome: upsert(d.personalIncome ?? [], removed),
+                      })),
+                    );
+                  }
+                : undefined
+            }
+          />
+        </Suspense>
+      ) : null}
 
       {/* Unmatched Studio Income Drawer */}
-      <QuickStudioIncomeDrawer
-        item={studioIncomeDraft}
-        onClose={() => setStudioIncomeDraft(null)}
-        onSave={(v) => {
-          setDB((d) => ({
-            ...d,
-            studioIncome: upsert(d.studioIncome ?? [], v),
-          }));
-          toast.success("Studio income recorded.");
-        }}
-        onDelete={
-          studioIncomeDraft &&
-          (db.studioIncome ?? []).some((i) => i.id === studioIncomeDraft.id)
-            ? (v) => {
-                setDB((d) => ({
-                  ...d,
-                  studioIncome: (d.studioIncome ?? []).filter(
-                    (x) => x.id !== v.id,
-                  ),
-                }));
-                toast.message("Studio income entry deleted.");
-              }
-            : undefined
-        }
-      />
+      {studioIncomeDraft ? (
+        <Suspense fallback={null}>
+          <LazyQuickStudioIncomeDrawer
+            item={studioIncomeDraft}
+            onClose={() => setStudioIncomeDraft(null)}
+            onSave={(v) => {
+              setDB((d) => ({
+                ...d,
+                studioIncome: upsert(d.studioIncome ?? [], v),
+              }));
+              toast.success("Studio income recorded.");
+            }}
+            onDelete={
+              (db.studioIncome ?? []).some((i) => i.id === studioIncomeDraft.id)
+                ? (v) => {
+                    const removed =
+                      (db.studioIncome ?? []).find((i) => i.id === v.id) ?? v;
+                    setDB((d) => ({
+                      ...d,
+                      studioIncome: (d.studioIncome ?? []).filter(
+                        (x) => x.id !== removed.id,
+                      ),
+                    }));
+                    showUndoToast("Studio income entry deleted", () =>
+                      setDB((d) => ({
+                        ...d,
+                        studioIncome: upsert(d.studioIncome ?? [], removed),
+                      })),
+                    );
+                  }
+                : undefined
+            }
+          />
+        </Suspense>
+      ) : null}
 
       {/* Work Task & Portfolio Drawer */}
       <SlideDrawer
@@ -1834,12 +2073,14 @@ function CommandDashboard() {
                 Design mockups &amp; files (PNG / JPEG / PDF / AI / CAD or
                 Ctrl+V)
               </span>
-              <DesignMediaUploader
-                media={workTaskDraft.media}
-                onChange={(media) =>
-                  setWorkTaskDraft({ ...workTaskDraft, media })
-                }
-              />
+              <Suspense fallback={<SkeletonCard lines={2} />}>
+                <LazyDesignMediaUploader
+                  media={workTaskDraft.media}
+                  onChange={(media) =>
+                    setWorkTaskDraft({ ...workTaskDraft, media })
+                  }
+                />
+              </Suspense>
             </div>
 
             <div className="col-span-2 mt-2 flex justify-between gap-2 border-t border-border/70 pt-3">

@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { showUndoToast } from "@/lib/undo";
 import {
   Activity,
   ArrowDownLeft,
@@ -39,7 +40,7 @@ import {
   SparklineWithDates,
   TrendChartCanvas,
   type ChartMode,
-} from "@/components/rv/Charts";
+} from "@/components/rv/LazyCharts";
 import {
   EditLayoutButton,
   EditableBentoGrid,
@@ -414,12 +415,11 @@ function StudioDashboard() {
           reference: "1-tap settle",
         }),
       );
-      toast.success(`Paid ${invNo}`, {
-        action: {
-          label: "Undo",
-          onClick: () => setDB((d) => deletePayment(d, paymentId)),
-        },
-      });
+      showUndoToast(
+        `Paid ${invNo}`,
+        () => setDB((d) => deletePayment(d, paymentId)),
+        { variant: "success" },
+      );
     },
     [],
   );
@@ -1361,11 +1361,19 @@ function StudioDashboard() {
         }
         onDelete={
           expenseDraft && db.expenses.some((e) => e.id === expenseDraft.id)
-            ? (v) =>
+            ? (v) => {
+                const removed = db.expenses.find((e) => e.id === v.id) ?? v;
                 setDB((d) => ({
                   ...d,
-                  expenses: d.expenses.filter((x) => x.id !== v.id),
-                }))
+                  expenses: d.expenses.filter((x) => x.id !== removed.id),
+                }));
+                showUndoToast("Studio expense deleted", () =>
+                  setDB((d) => ({
+                    ...d,
+                    expenses: upsert(d.expenses, removed),
+                  })),
+                );
+              }
             : undefined
         }
       />
@@ -1384,13 +1392,20 @@ function StudioDashboard() {
           studioIncomeDraft &&
           (db.studioIncome ?? []).some((x) => x.id === studioIncomeDraft.id)
             ? (v) => {
+                const removed =
+                  (db.studioIncome ?? []).find((x) => x.id === v.id) ?? v;
                 setDB((d) => ({
                   ...d,
                   studioIncome: (d.studioIncome ?? []).filter(
-                    (x) => x.id !== v.id,
+                    (x) => x.id !== removed.id,
                   ),
                 }));
-                toast.message("Studio income deleted.");
+                showUndoToast("Studio income deleted", () =>
+                  setDB((d) => ({
+                    ...d,
+                    studioIncome: upsert(d.studioIncome ?? [], removed),
+                  })),
+                );
               }
             : undefined
         }
@@ -1409,11 +1424,19 @@ function StudioDashboard() {
         }
         onDelete={
           goalDraft && db.goals.some((g) => g.id === goalDraft.id)
-            ? (v) =>
+            ? (v) => {
+                const removed = db.goals.find((g) => g.id === v.id) ?? v;
                 setDB((d) => ({
                   ...d,
-                  goals: d.goals.filter((x) => x.id !== v.id),
-                }))
+                  goals: d.goals.filter((x) => x.id !== removed.id),
+                }));
+                showUndoToast(`Deleted goal "${removed.name || "goal"}"`, () =>
+                  setDB((d) => ({
+                    ...d,
+                    goals: upsert(d.goals, removed),
+                  })),
+                );
+              }
             : undefined
         }
       />

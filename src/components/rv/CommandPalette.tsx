@@ -2,39 +2,34 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
-  ArrowDownLeft,
   ArrowRight,
-  ArrowUpRight,
   BrainCircuit,
   Briefcase,
+  CalendarDays,
   FileText,
   FolderKanban,
+  Grid2x2,
   Layers3,
   Plus,
   ScanLine,
   Search,
   Sparkles,
+  StickyNote,
   Users,
   Wallet,
   X,
 } from "lucide-react";
 import { Portal } from "@/components/rv/ui";
+import { AiConfirmCard } from "@/components/rv/AiConfirmCard";
 import { useReceiptScanner } from "@/components/rv/ReceiptScannerContext";
-import {
-  askCentralDB,
-  buildQuickWorkTask,
-  computeCentralIntelligence,
-  parseQuickCommand,
-} from "@/lib/ai-central-engine";
-import {
-  documentKind,
-  safeKhrRate,
-  setDB,
-  stampFxSnapshot,
-  uid,
-  useDB,
-} from "@/lib/store";
-import { cn } from "@/lib/utils";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import { useUIStore } from "@/lib/ui-store";
+import { askDataWithGemini, parseQuickAddWithGemini } from "@/ai/client";
+import { applyQuickAddProposal, parseNaturalQuickAdd } from "@/ai/quick-add";
+import { askDataLocal } from "@/ai/tools";
+import type { AiAskResponse, QuickAddProposal } from "@/ai/types";
+import { documentKind, setDB, useDB } from "@/lib/store";
+import { showUndoToast } from "@/lib/undo";
 
 interface QuickNavAction {
   id: string;
@@ -45,10 +40,10 @@ interface QuickNavAction {
 }
 
 const EXAMPLE_COMMANDS = [
-  "spent $6.50 Onnik coffee",
-  "20000r ptt fuel",
-  "+$500 freelance",
-  "task DBG banner tomorrow 3 pcs",
+  "lunch $6.50",
+  "Somerset invoice $1200",
+  "car service ODO 155000km",
+  "Mom birthday Dec 12",
 ];
 
 export function CommandPalette({
@@ -64,6 +59,13 @@ export function CommandPalette({
   const navigate = useNavigate();
   const { openScanner } = useReceiptScanner();
   const [query, setQuery] = useState("");
+  const debouncedQuery = useDebouncedValue(query, 160);
+  const [geminiProposal, setGeminiProposal] = useState<QuickAddProposal | null>(
+    null,
+  );
+  const [geminiAsk, setGeminiAsk] = useState<AiAskResponse | null>(null);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -83,32 +85,35 @@ export function CommandPalette({
   useEffect(() => {
     if (!open) {
       setQuery("");
+      setGeminiProposal(null);
+      setGeminiAsk(null);
+      setAiError(null);
       return;
     }
     const id = window.setTimeout(() => inputRef.current?.focus(), 20);
     return () => window.clearTimeout(id);
   }, [open]);
 
-  const parsedCommand = useMemo(
-    () => (query.trim() ? parseQuickCommand(query, db) : null),
-    [query, db],
+  const localProposal = useMemo(
+    () =>
+      debouncedQuery.trim() ? parseNaturalQuickAdd(debouncedQuery, db) : null,
+    [debouncedQuery, db],
   );
 
-  const intelligenceSnap = useMemo(
-    () => (open ? computeCentralIntelligence(db) : null),
-    [open, db],
-  );
+  const activeProposal = geminiProposal ?? localProposal;
 
-  const aiAnswer = useMemo(() => {
-    const q = query.trim();
-    if (!open || !intelligenceSnap || parsedCommand || q.length < 3) {
+  const localAsk = useMemo(() => {
+    const q = debouncedQuery.trim();
+    if (!open || activeProposal || q.length < 3) {
       return null;
     }
-    return askCentralDB(db, intelligenceSnap, q);
-  }, [open, intelligenceSnap, parsedCommand, query, db]);
+    return askDataLocal(db, q);
+  }, [open, activeProposal, debouncedQuery, db]);
+
+  const activeAsk = geminiAsk ?? localAsk;
 
   const searchMatches = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = debouncedQuery.trim().toLowerCase();
     if (!q) return [];
     const results: {
       id: string;
@@ -180,88 +185,74 @@ export function CommandPalette({
       }
     }
 
-    return results.slice(0, 8);
-  }, [query, db]);
+    for (const n of db.notes ?? []) {
+      if (`${n.title} ${n.body} ${n.scope}`.toLowerCase().includes(q)) {
+        results.push({
+          id: `note-${n.id}`,
+          group: "Note",
+          title: n.title,
+          sub: `${n.scope} · ${n.body.slice(0, 40) || "Saved note"}`,
+          icon: StickyNote,
+          to: "/more",
+        });
+      }
+    }
 
-  const executeParsedCommand = () => {
-    if (!parsedCommand) return;
-    const rate = safeKhrRate(db.settings.khrRate);
-    if (parsedCommand.kind === "expense") {
-      const created = stampFxSnapshot(
-        {
-          id: uid(),
-          date: parsedCommand.data.date,
-          projectId: "",
-          category: parsedCommand.data.category,
-          vendor: parsedCommand.data.vendor,
-          description: parsedCommand.data.description,
-          amount: parsedCommand.data.amount,
-          currency: parsedCommand.data.currency,
-          receipt: "",
-          account: parsedCommand.data.account,
-        },
-        rate,
-        false,
-      );
-      setDB((d) => ({ ...d, expenses: [created, ...d.expenses] }));
-      toast.success(parsedCommand.summary, {
-        action: {
-          label: "Undo",
-          onClick: () =>
-            setDB((d) => ({
-              ...d,
-              expenses: d.expenses.filter((x) => x.id !== created.id),
-            })),
-        },
-      });
-    } else if (parsedCommand.kind === "income") {
-      const created = stampFxSnapshot(
-        {
-          id: uid(),
-          date: parsedCommand.data.date,
-          source: parsedCommand.data.source,
-          accountMethod: parsedCommand.data.accountMethod,
-          description: parsedCommand.data.description,
-          amount: parsedCommand.data.amount,
-          currency: parsedCommand.data.currency,
-        },
-        rate,
-        false,
-      );
-      setDB((d) => ({
-        ...d,
-        personalIncome: [created, ...(d.personalIncome ?? [])],
-      }));
-      toast.success(parsedCommand.summary, {
-        action: {
-          label: "Undo",
-          onClick: () =>
-            setDB((d) => ({
-              ...d,
-              personalIncome: (d.personalIncome ?? []).filter(
-                (x) => x.id !== created.id,
-              ),
-            })),
-        },
-      });
-    } else {
-      const created = buildQuickWorkTask(db, parsedCommand.data);
-      setDB((d) => ({
-        ...d,
-        workTasks: [created, ...(d.workTasks ?? [])],
-      }));
-      toast.success(`Added ${created.projectName} · ${created.title}`, {
-        action: {
-          label: "Undo",
-          onClick: () =>
-            setDB((d) => ({
-              ...d,
-              workTasks: (d.workTasks ?? []).filter((x) => x.id !== created.id),
-            })),
-        },
+    return results.slice(0, 8);
+  }, [debouncedQuery, db]);
+
+  const confirmProposal = (proposal: QuickAddProposal) => {
+    const applied = applyQuickAddProposal(db, proposal);
+    setDB(() => applied.nextDb);
+    showUndoToast(applied.summary, () => setDB((cur) => applied.undo(cur)), {
+      variant: "success",
+    });
+    onOpenChange(false);
+    if (applied.navigateTo) {
+      navigate({
+        to: applied.navigateTo.to,
+        ...(applied.navigateTo.params
+          ? { params: applied.navigateTo.params }
+          : {}),
       });
     }
-    onOpenChange(false);
+  };
+
+  const handleRunGeminiParse = async () => {
+    const q = query.trim();
+    if (!q || aiBusy) return;
+    setAiBusy(true);
+    setAiError(null);
+    try {
+      const proposal = await parseQuickAddWithGemini(q, db);
+      setGeminiProposal(proposal);
+      setGeminiAsk(null);
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : "Could not parse with Gemini.";
+      setAiError(msg);
+      toast.error(msg);
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  const handleRunGeminiAsk = async () => {
+    const q = query.trim();
+    if (!q || aiBusy) return;
+    setAiBusy(true);
+    setAiError(null);
+    try {
+      const ans = await askDataWithGemini(db, q);
+      setGeminiAsk(ans);
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : "Could not ask Gemini right now.";
+      setAiError(msg);
+      toast.error(msg);
+    } finally {
+      setAiBusy(false);
+    }
   };
 
   const quickActions: QuickNavAction[] = [
@@ -324,6 +315,36 @@ export function CommandPalette({
       },
     },
     {
+      id: "go-calendar",
+      label: "Calendar & Reminders",
+      sub: "Unified schedule, KH holidays & bills",
+      icon: CalendarDays,
+      run: () => {
+        onOpenChange(false);
+        navigate({ to: "/calendar" });
+      },
+    },
+    {
+      id: "quick-note",
+      label: "New quick note",
+      sub: "Capture ideas or client notes",
+      icon: StickyNote,
+      run: () => {
+        onOpenChange(false);
+        useUIStore.getState().openQuickAdd("note");
+      },
+    },
+    {
+      id: "go-more",
+      label: "All Sections & Notes",
+      sub: "Clients, services, documents, settings",
+      icon: Grid2x2,
+      run: () => {
+        onOpenChange(false);
+        navigate({ to: "/more" });
+      },
+    },
+    {
       id: "go-studio",
       label: "Studio Overview",
       sub: "Clients, pipeline & studio profit",
@@ -343,19 +364,19 @@ export function CommandPalette({
         role="dialog"
         aria-modal="true"
         aria-label="Quick Command Bar"
-        className="no-print fixed inset-0 z-50 flex items-start justify-center bg-black/55 px-3 pt-[max(1.5rem,env(safe-area-inset-top))] backdrop-blur-sm sm:pt-20"
+        className="no-print fixed inset-0 z-50 flex items-start justify-center bg-black/55 px-3 pt-[max(1rem,env(safe-area-inset-top))] backdrop-blur-sm sm:pt-[min(5rem,8dvh)]"
         onClick={() => onOpenChange(false)}
       >
         <div
           onClick={(e) => e.stopPropagation()}
-          className="w-full max-w-xl overflow-hidden rounded-2xl border border-[var(--glass-border)] bg-[var(--glass-strong)] shadow-[0_24px_64px_-16px_oklch(0_0_0/70%)] backdrop-blur-2xl backdrop-saturate-150"
+          className="w-full max-w-xl overflow-hidden rounded-2xl border border-[var(--glass-border)] bg-popover text-popover-foreground shadow-[0_24px_64px_-16px_oklch(0_0_0/70%)]"
         >
           {/* Command Input Header */}
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              if (parsedCommand) {
-                executeParsedCommand();
+              if (activeProposal) {
+                confirmProposal(activeProposal);
               } else if (searchMatches[0]) {
                 onOpenChange(false);
                 navigate({
@@ -364,6 +385,8 @@ export function CommandPalette({
                     ? { params: searchMatches[0].params }
                     : {}),
                 });
+              } else if (query.trim().length >= 3) {
+                void handleRunGeminiAsk();
               }
             }}
             className="flex items-center gap-2.5 border-b border-border/70 px-3.5 py-2.5"
@@ -372,16 +395,26 @@ export function CommandPalette({
             <input
               ref={inputRef}
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder='Type command ("$6.50 Onnik coffee", "task DBG banner") or search…'
-              className="h-10 min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setGeminiProposal(null);
+                setGeminiAsk(null);
+                setAiError(null);
+              }}
+              placeholder='Type command ("lunch $6.50", "Somerset invoice $1200") or ask…'
+              className="h-10 min-w-0 flex-1 bg-transparent text-base text-foreground placeholder:text-muted-foreground focus:outline-none sm:text-sm"
             />
             {query && (
               <button
                 type="button"
-                onClick={() => setQuery("")}
+                onClick={() => {
+                  setQuery("");
+                  setGeminiProposal(null);
+                  setGeminiAsk(null);
+                  setAiError(null);
+                }}
                 aria-label="Clear query"
-                className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -396,65 +429,93 @@ export function CommandPalette({
           </form>
 
           {/* Dynamic Command Body */}
-          <div className="max-h-[70vh] overflow-y-auto p-3 space-y-3">
-            {/* 1. Natural Language Quick-Log Match */}
-            {parsedCommand && (
-              <div className="rounded-xl border border-primary/45 bg-primary/12 p-3">
-                <div className="flex flex-wrap items-center justify-between gap-2.5">
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground">
-                      {parsedCommand.kind === "income" ? (
-                        <ArrowDownLeft className="h-4 w-4" />
-                      ) : parsedCommand.kind === "expense" ? (
-                        <ArrowUpRight className="h-4 w-4" />
-                      ) : (
-                        <Layers3 className="h-4 w-4" />
-                      )}
-                    </span>
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-primary">
-                        Instant Quick-Log
-                        {parsedCommand.kind === "expense" &&
-                        parsedCommand.matchedRule
-                          ? ` · Matched "${parsedCommand.matchedRule}"`
-                          : ""}
-                      </p>
-                      <p className="font-num truncate text-sm font-bold text-foreground">
-                        {parsedCommand.summary}
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={executeParsedCommand}
-                    className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-bold text-primary-foreground transition-transform active:scale-95"
-                  >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    <span>Save (Enter)</span>
-                  </button>
-                </div>
+          <div className="max-h-[min(68dvh,28rem)] space-y-3 overflow-y-auto p-3">
+            {aiError && (
+              <div className="rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                {aiError}
               </div>
             )}
 
-            {/* 2. Ask Central AI Live Answer */}
-            {aiAnswer && (
+            {/* 1. Natural Language Quick-Add Confirm Card */}
+            {activeProposal && (
+              <AiConfirmCard
+                proposal={activeProposal}
+                onConfirm={() => confirmProposal(activeProposal)}
+                onDismiss={() => {
+                  setGeminiProposal(null);
+                  setQuery("");
+                }}
+                confirmLabel="Confirm & Save"
+              />
+            )}
+
+            {/* Quiet Gemini parse action for ambiguous natural language */}
+            {query.trim().length >= 3 && !activeProposal && (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={aiBusy}
+                  onClick={() => void handleRunGeminiParse()}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-primary/35 bg-primary/10 px-3 text-xs font-semibold text-primary hover:bg-primary/15 disabled:opacity-50"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>{aiBusy ? "Parsing…" : "Parse with Gemini"}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={aiBusy}
+                  onClick={() => void handleRunGeminiAsk()}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-border bg-secondary px-3 text-xs font-medium text-foreground hover:border-primary/45 disabled:opacity-50"
+                >
+                  <BrainCircuit className="h-3.5 w-3.5 text-primary" />
+                  <span>Ask Gemini</span>
+                </button>
+              </div>
+            )}
+
+            {/* 2. Ask-Your-Data Read-Only Answer */}
+            {activeAsk && (
               <div className="rounded-xl border border-border bg-muted/45 p-3">
                 <div className="flex items-start gap-2.5">
                   <BrainCircuit className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
                   <div className="min-w-0 flex-1 space-y-2">
-                    <p className="text-xs font-semibold text-foreground leading-relaxed">
-                      {aiAnswer.answer}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[0.65rem] font-semibold uppercase tracking-wider text-primary">
+                        {activeAsk.source === "gemini"
+                          ? "Gemini · Verified Data"
+                          : "Instant Data Query"}
+                      </span>
+                      {activeAsk.toolsUsed.length > 0 && (
+                        <span className="text-[0.65rem] text-muted-foreground">
+                          · {activeAsk.toolsUsed.join(", ")}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs font-semibold leading-relaxed text-foreground">
+                      {activeAsk.answer}
                     </p>
-                    {aiAnswer.routeHint && (
+                    {activeAsk.facts.length > 0 && (
+                      <div className="grid grid-cols-3 gap-2 border-t border-border/50 pt-2">
+                        {activeAsk.facts.map((f) => (
+                          <div key={f.label} className="min-w-0">
+                            <p className="label-mono truncate">{f.label}</p>
+                            <p className="font-num truncate text-xs font-bold text-foreground">
+                              {f.value}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {activeAsk.routeHint && (
                       <button
                         type="button"
                         onClick={() => {
                           onOpenChange(false);
-                          navigate({ to: aiAnswer.routeHint!.to });
+                          navigate({ to: activeAsk.routeHint!.to });
                         }}
                         className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
                       >
-                        <span>{aiAnswer.routeHint.label}</span>
+                        <span>{activeAsk.routeHint.label}</span>
                         <ArrowRight className="h-3 w-3" />
                       </button>
                     )}
@@ -507,14 +568,14 @@ export function CommandPalette({
             {!query.trim() && (
               <>
                 <div>
-                  <p className="label-mono mb-1.5 px-1">Quick Capture</p>
+                  <p className="label-mono mb-1.5 px-1">Try Quick Add</p>
                   <div className="flex flex-wrap gap-1.5 px-1">
                     {EXAMPLE_COMMANDS.map((ex) => (
                       <button
                         key={ex}
                         type="button"
                         onClick={() => setQuery(ex)}
-                        className="font-num min-h-[34px] rounded-lg border border-border bg-secondary/80 px-2.5 text-xs text-muted-foreground transition-colors hover:border-primary/45 hover:text-foreground"
+                        className="font-num min-h-[38px] rounded-lg border border-border bg-secondary/80 px-2.5 text-xs text-muted-foreground transition-colors hover:border-primary/45 hover:text-foreground"
                       >
                         {ex}
                       </button>

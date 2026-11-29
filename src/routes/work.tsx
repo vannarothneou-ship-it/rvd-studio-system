@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { showUndoToast } from "@/lib/undo";
 import {
   ArrowRight,
   Briefcase,
@@ -62,6 +63,9 @@ const LazyWorkTasksCalendar = lazy(() =>
   })),
 );
 import { SwipeRow } from "@/components/rv/SwipeRow";
+import { SkeletonCard } from "@/components/rv/Skeletons";
+import { VirtualList } from "@/components/rv/VirtualList";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import {
   workProjectMeta,
   workTaskProjectName,
@@ -277,6 +281,7 @@ function WorkPage() {
 
   // Work tasks filters
   const [query, setQuery] = useState("");
+  const debouncedQuery = useDebouncedValue(query, 180);
   const [projectFilter, setProjectFilter] = useState<string>("All");
   const [statusFilter, setStatusFilter] = useState<"All" | WorkPipelineStage>(
     "All",
@@ -291,6 +296,7 @@ function WorkPage() {
   const [outType, setOutType] = useState<string>("All");
   const [outMediaOnly, setOutMediaOnly] = useState(false);
   const [outQuery, setOutQuery] = useState("");
+  const debouncedOutQuery = useDebouncedValue(outQuery, 180);
 
   // Drawers, case study studio & lightbox
   const [editingTask, setEditingTask] = useState<WorkTask | null>(null);
@@ -314,7 +320,7 @@ function WorkPage() {
   const output = useMemo(() => designOutputSummary(db), [db]);
 
   const filteredTasks = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = debouncedQuery.trim().toLowerCase();
     return [...workTasks]
       .filter((t) => {
         const proj = workTaskProjectName(t);
@@ -349,7 +355,7 @@ function WorkPage() {
     statusFilter,
     typeFilter,
     onlyWithMedia,
-    query,
+    debouncedQuery,
   ]);
 
   const tasksGroupedByProject = useMemo(() => {
@@ -373,7 +379,7 @@ function WorkPage() {
   }, [filteredTasks, projectNames, projectFilter]);
 
   const filteredShowcase = useMemo(() => {
-    const q = outQuery.trim().toLowerCase();
+    const q = debouncedOutQuery.trim().toLowerCase();
     return output.items.filter((it) => {
       if (outSource !== "all" && it.source !== outSource) return false;
       if (outStatus === "completed" && !it.completed) return false;
@@ -400,7 +406,7 @@ function WorkPage() {
     outProjectFilter,
     outType,
     outMediaOnly,
-    outQuery,
+    debouncedOutQuery,
   ]);
 
   const addWorkProjectName = (rawName: string) => {
@@ -498,6 +504,17 @@ function WorkPage() {
       status: nextStatus,
       completedDate: nextStatus === "Completed" ? today() : "",
     });
+    showUndoToast(
+      nextStatus === "Completed"
+        ? `Completed "${task.title || task.code}"`
+        : `Reopened "${task.title || task.code}"`,
+      () =>
+        setDB((d) => ({
+          ...d,
+          workTasks: upsert(d.workTasks ?? [], task),
+        })),
+      { variant: "success" },
+    );
   };
 
   const advanceTaskStage = (task: WorkTask) => {
@@ -510,17 +527,41 @@ function WorkPage() {
           ? task.completedDate || today()
           : task.completedDate,
     });
+    showUndoToast(
+      `"${task.title || task.code}" → ${nextStage}`,
+      () =>
+        setDB((d) => ({
+          ...d,
+          workTasks: upsert(d.workTasks ?? [], task),
+        })),
+      { variant: "success" },
+    );
   };
 
   const deleteTask = async (task: WorkTask) => {
-    for (const m of task.media ?? []) {
-      await deleteMediaBlob(m.id);
-    }
+    const removed = task;
     setDB((d) => ({
       ...d,
-      workTasks: (d.workTasks ?? []).filter((x) => x.id !== task.id),
+      workTasks: (d.workTasks ?? []).filter((x) => x.id !== removed.id),
     }));
-    toast.success(`Removed ${task.title || task.code}`);
+    if (removed.media?.length && typeof window !== "undefined") {
+      window.setTimeout(() => {
+        const stillExists = (getDB().workTasks ?? []).some(
+          (x) => x.id === removed.id,
+        );
+        if (!stillExists) {
+          for (const m of removed.media) {
+            void deleteMediaBlob(m.id);
+          }
+        }
+      }, 7000);
+    }
+    showUndoToast(`Removed ${removed.title || removed.code}`, () =>
+      setDB((d) => ({
+        ...d,
+        workTasks: upsert(d.workTasks ?? [], removed),
+      })),
+    );
   };
 
   const swipeDeleteTask = (task: WorkTask) => {
@@ -541,16 +582,12 @@ function WorkPage() {
         }
       }, 7000);
     }
-    toast(`Removed ${removed.title || removed.code}`, {
-      action: {
-        label: "Undo",
-        onClick: () =>
-          setDB((d) => ({
-            ...d,
-            workTasks: upsert(d.workTasks ?? [], removed),
-          })),
-      },
-    });
+    showUndoToast(`Removed ${removed.title || removed.code}`, () =>
+      setDB((d) => ({
+        ...d,
+        workTasks: upsert(d.workTasks ?? [], removed),
+      })),
+    );
   };
 
   const handleQuickAddTask = (e: React.FormEvent) => {
@@ -599,25 +636,44 @@ function WorkPage() {
   };
 
   const toggleItemFeatured = (item: ShowcaseWorkItem) => {
+    const prevFeatured = item.featured;
     if (item.source === "work") {
       setDB((d) => ({
         ...d,
         workTasks: (d.workTasks ?? []).map((t) =>
-          t.id === item.id ? { ...t, featured: !t.featured } : t,
+          t.id === item.id ? { ...t, featured: !prevFeatured } : t,
         ),
       }));
     } else {
       setDB((d) => ({
         ...d,
         projects: d.projects.map((p) =>
-          p.id === item.id ? { ...p, featured: !p.featured } : p,
+          p.id === item.id ? { ...p, featured: !prevFeatured } : p,
         ),
       }));
     }
-    toast.success(
-      item.featured
+    showUndoToast(
+      prevFeatured
         ? `Removed ${item.title} from Portfolio Highlights`
         : `Featured ${item.title} in Portfolio Summary`,
+      () => {
+        if (item.source === "work") {
+          setDB((d) => ({
+            ...d,
+            workTasks: (d.workTasks ?? []).map((t) =>
+              t.id === item.id ? { ...t, featured: prevFeatured } : t,
+            ),
+          }));
+        } else {
+          setDB((d) => ({
+            ...d,
+            projects: d.projects.map((p) =>
+              p.id === item.id ? { ...p, featured: prevFeatured } : p,
+            ),
+          }));
+        }
+      },
+      { variant: "success" },
     );
   };
 
@@ -1323,9 +1379,16 @@ function WorkPage() {
                   </div>
                 </div>
               ) : (
-                <ul className="divide-y divide-border">
-                  {filteredTasks.map((t) => renderTaskRow(t))}
-                </ul>
+                <VirtualList
+                  items={filteredTasks}
+                  getKey={(t) => t.id}
+                  estimateItemHeight={68}
+                  virtualizeThreshold={24}
+                  maxContainerHeight={620}
+                  className="divide-y divide-border"
+                  rawItems
+                  renderItem={(t) => renderTaskRow(t)}
+                />
               )}
             </Glass>
           )}
@@ -1333,13 +1396,7 @@ function WorkPage() {
       )}
 
       {tab === "summary" && (
-        <Suspense
-          fallback={
-            <Glass className="p-6 text-center text-xs text-muted-foreground">
-              Loading portfolio summary…
-            </Glass>
-          }
-        >
+        <Suspense fallback={<SkeletonCard lines={4} className="h-[320px]" />}>
           <LazyPortfolioSummaryView
             headline={
               db.settings.portfolioHeadline || "Visual & Brand Design Portfolio"
@@ -1768,11 +1825,9 @@ function WorkTaskDrawer({
   onPreviewMedia: (draft: WorkTask, m: DesignMedia) => void;
 }) {
   const [draft, setDraft] = useState<WorkTask | null>(task);
-  const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => {
     setDraft(task);
-    setConfirmDelete(false);
   }, [task]);
 
   if (!task || !draft) return null;
@@ -2063,34 +2118,14 @@ function WorkTaskDrawer({
 
         <div className="col-span-2 mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3">
           {isExisting ? (
-            confirmDelete ? (
-              <div className="flex items-center gap-2">
-                <Btn
-                  type="button"
-                  variant="danger"
-                  className="px-3 py-1.5 text-xs"
-                  onClick={() => void onDelete(draft)}
-                >
-                  Confirm delete
-                </Btn>
-                <Btn
-                  type="button"
-                  className="px-3 py-1.5 text-xs"
-                  onClick={() => setConfirmDelete(false)}
-                >
-                  Keep
-                </Btn>
-              </div>
-            ) : (
-              <Btn
-                type="button"
-                variant="danger"
-                onClick={() => setConfirmDelete(true)}
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                Delete
-              </Btn>
-            )
+            <Btn
+              type="button"
+              variant="danger"
+              onClick={() => void onDelete(draft)}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Delete
+            </Btn>
           ) : (
             <span />
           )}

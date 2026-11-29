@@ -63,12 +63,10 @@ export function QuickExpenseDrawer({
 }) {
   const [draft, setDraft] = useState<Expense | null>(item);
   const [amtText, setAmtText] = useState("");
-  const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => {
     setDraft(item);
     setAmtText(item && item.amount > 0 ? String(item.amount) : "");
-    setConfirmDelete(false);
   }, [item]);
 
   const itemId = item?.id ?? "";
@@ -316,7 +314,7 @@ export function QuickExpenseDrawer({
               type="date"
               value={draft.date}
               onChange={(e) => setDraft({ ...draft, date: e.target.value })}
-              className="font-num w-[7.8rem] bg-transparent text-sm outline-none sm:text-xs"
+              className="font-num w-[7.8rem] bg-transparent text-base outline-none sm:text-xs"
             />
           </label>
         </div>
@@ -365,7 +363,7 @@ export function QuickExpenseDrawer({
               onChange={(e) =>
                 setDraft({ ...draft, projectId: e.target.value })
               }
-              className="field h-11 rounded-2xl text-sm"
+              className="field h-11 rounded-2xl text-base sm:text-sm"
             >
               <option value="">General Studio Overhead</option>
               {projects.map((p) => (
@@ -412,6 +410,40 @@ export function QuickExpenseDrawer({
           </div>
         )}
 
+        {/* Recurring / Subscription toggle */}
+        <div className="flex items-center justify-between gap-2 rounded-2xl border border-border bg-muted/35 px-3 py-2">
+          <span className="text-xs font-medium text-muted-foreground">
+            Repeat
+          </span>
+          <div className="inline-flex flex-wrap items-center gap-1">
+            {(
+              [
+                { id: "none", label: "One-time" },
+                { id: "monthly", label: "Monthly" },
+                { id: "weekly", label: "Weekly" },
+                { id: "yearly", label: "Yearly" },
+              ] as const
+            ).map((opt) => {
+              const active = (draft.recurrence ?? "none") === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setDraft({ ...draft, recurrence: opt.id })}
+                  className={cn(
+                    "min-h-[34px] rounded-lg px-2.5 text-xs font-semibold transition-colors",
+                    active
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         {/* Optional Note */}
         <input
           type="text"
@@ -443,22 +475,13 @@ export function QuickExpenseDrawer({
             <button
               type="button"
               onClick={() => {
-                if (!confirmDelete) {
-                  setConfirmDelete(true);
-                  return;
-                }
                 onDelete(draft);
                 onClose();
               }}
-              className={cn(
-                "inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-2xl border text-xs font-semibold transition-colors",
-                confirmDelete
-                  ? "border-destructive bg-destructive text-destructive-foreground"
-                  : "border-destructive/35 text-destructive hover:bg-destructive/10",
-              )}
+              className="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-2xl border border-destructive/35 text-xs font-semibold text-destructive transition-colors hover:bg-destructive/10"
             >
               <Trash2 className="h-3.5 w-3.5" />
-              {confirmDelete ? "Tap again to delete" : "Delete Expense"}
+              Delete Expense
             </button>
           )}
         </div>
@@ -480,12 +503,10 @@ export function QuickIncomeDrawer({
 }) {
   const [draft, setDraft] = useState<PersonalIncome | null>(item);
   const [amtText, setAmtText] = useState("");
-  const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => {
     setDraft(item);
     setAmtText(item && item.amount > 0 ? String(item.amount) : "");
-    setConfirmDelete(false);
   }, [item]);
 
   const itemId = item?.id ?? "";
@@ -689,7 +710,7 @@ export function QuickIncomeDrawer({
               type="date"
               value={draft.date}
               onChange={(e) => setDraft({ ...draft, date: e.target.value })}
-              className="font-num w-[7.8rem] bg-transparent text-sm outline-none sm:text-xs"
+              className="font-num w-[7.8rem] bg-transparent text-base outline-none sm:text-xs"
             />
           </label>
         </div>
@@ -793,22 +814,13 @@ export function QuickIncomeDrawer({
             <button
               type="button"
               onClick={() => {
-                if (!confirmDelete) {
-                  setConfirmDelete(true);
-                  return;
-                }
                 onDelete(draft);
                 onClose();
               }}
-              className={cn(
-                "inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-2xl border text-xs font-semibold transition-colors",
-                confirmDelete
-                  ? "border-destructive bg-destructive text-destructive-foreground"
-                  : "border-destructive/35 text-destructive hover:bg-destructive/10",
-              )}
+              className="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-2xl border border-destructive/35 text-xs font-semibold text-destructive transition-colors hover:bg-destructive/10"
             >
               <Trash2 className="h-3.5 w-3.5" />
-              {confirmDelete ? "Tap again to delete" : "Delete Income"}
+              Delete Income
             </button>
           )}
         </div>
@@ -830,12 +842,10 @@ export function QuickStudioIncomeDrawer({
 }) {
   const [draft, setDraft] = useState<StudioIncome | null>(item);
   const [amtText, setAmtText] = useState("");
-  const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => {
     setDraft(item);
     setAmtText(item && item.amount > 0 ? String(item.amount) : "");
-    setConfirmDelete(false);
   }, [item]);
 
   if (!item || !draft) return null;
@@ -975,7 +985,7 @@ export function QuickStudioIncomeDrawer({
               type="date"
               value={draft.date}
               onChange={(e) => setDraft({ ...draft, date: e.target.value })}
-              className="font-num w-[7.8rem] bg-transparent text-sm outline-none sm:text-xs"
+              className="font-num w-[7.8rem] bg-transparent text-base outline-none sm:text-xs"
             />
           </label>
         </div>
@@ -1017,7 +1027,7 @@ export function QuickStudioIncomeDrawer({
           placeholder="Reference / slip number (optional)"
           value={draft.reference ?? ""}
           onChange={(e) => setDraft({ ...draft, reference: e.target.value })}
-          className="field h-11 rounded-2xl font-num text-sm"
+          className="field font-num h-11 rounded-2xl text-base sm:text-sm"
         />
 
         <div className="mt-1 space-y-2 border-t border-border/70 pt-3">
@@ -1041,22 +1051,13 @@ export function QuickStudioIncomeDrawer({
             <button
               type="button"
               onClick={() => {
-                if (!confirmDelete) {
-                  setConfirmDelete(true);
-                  return;
-                }
                 onDelete(draft);
                 onClose();
               }}
-              className={cn(
-                "inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-2xl border text-xs font-semibold transition-colors",
-                confirmDelete
-                  ? "border-destructive bg-destructive text-destructive-foreground"
-                  : "border-destructive/35 text-destructive hover:bg-destructive/10",
-              )}
+              className="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-2xl border border-destructive/35 text-xs font-semibold text-destructive transition-colors hover:bg-destructive/10"
             >
               <Trash2 className="h-3.5 w-3.5" />
-              {confirmDelete ? "Tap again to delete" : "Delete Income"}
+              Delete Income
             </button>
           )}
         </div>

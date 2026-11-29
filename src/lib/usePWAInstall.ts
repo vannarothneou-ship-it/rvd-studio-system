@@ -85,3 +85,83 @@ export function useOnlineStatus() {
 
   return isOnline;
 }
+
+export function useSWUpdate() {
+  const [waitingWorker, setWaitingWorker] = useState<ServiceWorker | null>(
+    null,
+  );
+  const [dismissed, setDismissed] = useState(false);
+
+  useEffect(() => {
+    if (
+      typeof window === "undefined" ||
+      !("serviceWorker" in navigator) ||
+      import.meta.env.DEV
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    let reloaded = false;
+    let activeReg: ServiceWorkerRegistration | undefined;
+    let onUpdateFound: (() => void) | undefined;
+
+    const onControllerChange = () => {
+      if (reloaded) return;
+      reloaded = true;
+      window.location.reload();
+    };
+
+    navigator.serviceWorker.addEventListener(
+      "controllerchange",
+      onControllerChange,
+    );
+
+    navigator.serviceWorker
+      .register("/sw.js")
+      .then((reg) => {
+        if (cancelled) return;
+        activeReg = reg;
+        if (reg.waiting && navigator.serviceWorker.controller) {
+          setWaitingWorker(reg.waiting);
+        }
+        onUpdateFound = () => {
+          const worker = reg.installing;
+          if (!worker) return;
+          worker.addEventListener("statechange", () => {
+            if (
+              worker.state === "installed" &&
+              navigator.serviceWorker.controller
+            ) {
+              setWaitingWorker(worker);
+              setDismissed(false);
+            }
+          });
+        };
+        reg.addEventListener("updatefound", onUpdateFound);
+      })
+      .catch(() => undefined);
+
+    return () => {
+      cancelled = true;
+      if (activeReg && onUpdateFound) {
+        activeReg.removeEventListener("updatefound", onUpdateFound);
+      }
+      navigator.serviceWorker.removeEventListener(
+        "controllerchange",
+        onControllerChange,
+      );
+    };
+  }, []);
+
+  const applyUpdate = () => {
+    if (!waitingWorker) return;
+    waitingWorker.postMessage({ type: "SKIP_WAITING" });
+  };
+
+  return {
+    updateAvailable: Boolean(waitingWorker) && !dismissed,
+    applyUpdate,
+    dismissUpdate: () => setDismissed(true),
+  };
+}

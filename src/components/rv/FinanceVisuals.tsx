@@ -862,7 +862,7 @@ export function CategoryInspectorDrawer({
                   aria-label="Comparison month"
                   value={compareMonth}
                   onChange={(e) => setCompareMonth(e.target.value)}
-                  className="field font-num h-8 py-1 text-xs"
+                  className="field font-num h-9 py-1 text-base sm:h-8 sm:text-xs"
                 />
               </div>
             )}

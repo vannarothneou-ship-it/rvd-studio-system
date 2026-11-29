@@ -123,7 +123,7 @@ export function MonthPicker({
   return (
     <div
       className={cn(
-        "inline-flex items-center rounded-xl border border-border bg-muted/85 p-0.5 backdrop-blur-md",
+        "inline-flex items-center rounded-xl border border-border bg-muted/85 p-0.5",
         className,
       )}
     >
@@ -169,7 +169,7 @@ export function MonthPicker({
               left: pos.left,
               width: 264,
             }}
-            className="z-[125] rounded-2xl border border-border bg-popover/95 p-3 text-popover-foreground shadow-2xl backdrop-blur-xl animate-in fade-in zoom-in-95"
+            className="z-[125] rounded-2xl border border-border bg-popover p-3 text-popover-foreground shadow-2xl animate-in fade-in zoom-in-95"
           >
             <div className="mb-2.5 flex items-center justify-between gap-2">
               <button

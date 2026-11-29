@@ -7,7 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { motion } from "motion/react";
+import { AnimatePresence, m, useReducedMotion } from "motion/react";
 import {
   ArrowLeft,
   Check,
@@ -16,14 +16,8 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import { MOTION_DURATIONS, MOTION_SPRINGS } from "@/lib/design-tokens";
 import { cn } from "@/lib/utils";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 
 export interface SlidingTabOption<T extends string> {
   id: T;
@@ -177,7 +171,7 @@ export function SlidingTabs<T extends string>({
             )}
           >
             {active && (
-              <motion.span
+              <m.span
                 layoutId={`rv-tab-pill-${groupId}`}
                 transition={{ type: "spring", stiffness: 500, damping: 36 }}
                 aria-hidden="true"
@@ -351,7 +345,7 @@ export function Modal({
           </h2>
           <button
             onClick={onClose}
-            className="grid h-9 w-9 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
+            className="grid h-11 w-11 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground sm:h-9 sm:w-9"
             aria-label="Close"
           >
             <X className="h-4 w-4" />
@@ -362,6 +356,106 @@ export function Modal({
     </div>
   );
   return <Portal>{overlay}</Portal>;
+}
+
+export function BottomSheet({
+  open,
+  onClose,
+  title,
+  subtitle,
+  headerRight,
+  children,
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  subtitle?: string | undefined;
+  headerRight?: ReactNode;
+  children: ReactNode;
+}) {
+  const reduced = useReducedMotion();
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
+  return (
+    <Portal>
+      <AnimatePresence>
+        {open && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={title}
+            className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4"
+          >
+            <m.button
+              type="button"
+              aria-label={`Close ${title}`}
+              onClick={onClose}
+              initial={reduced ? false : { opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: reduced ? 0 : MOTION_DURATIONS.fastSec }}
+              className="fixed inset-0 bg-black/65 backdrop-blur-xs"
+            />
+            <m.div
+              onClick={(e) => e.stopPropagation()}
+              initial={reduced ? false : { opacity: 0, y: 36 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={reduced ? { opacity: 0 } : { opacity: 0, y: 28 }}
+              transition={reduced ? { duration: 0.01 } : MOTION_SPRINGS.sheet}
+              drag={reduced ? false : "y"}
+              dragConstraints={{ top: 0, bottom: 0 }}
+              dragElastic={{ top: 0, bottom: 0.45 }}
+              onDragEnd={(_, info) => {
+                if (info.offset.y > 90 || info.velocity.y > 550) {
+                  onClose();
+                }
+              }}
+              className="relative z-10 flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-3xl border border-[var(--glass-border)] bg-popover shadow-2xl sm:max-w-lg sm:rounded-2xl"
+            >
+              <div className="mx-auto mt-2.5 h-1.5 w-11 shrink-0 touch-none rounded-full bg-border sm:hidden" />
+              <div className="flex items-center justify-between gap-2 border-b border-border/70 px-4 py-3 sm:px-5">
+                <div className="min-w-0">
+                  {subtitle ? (
+                    <span className="label-mono block truncate">
+                      {subtitle}
+                    </span>
+                  ) : null}
+                  <h2 className="truncate font-display text-lg font-bold tracking-tight text-foreground">
+                    {title}
+                  </h2>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {headerRight}
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    aria-label="Close"
+                    className="grid h-11 w-11 place-items-center rounded-xl text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:h-9 sm:w-9"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+              <div
+                onPointerDown={(e) => e.stopPropagation()}
+                className="flex-1 overflow-y-auto px-4 py-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:px-5"
+              >
+                {children}
+              </div>
+            </m.div>
+          </div>
+        )}
+      </AnimatePresence>
+    </Portal>
+  );
 }
 
 export function SlideDrawer({
@@ -383,77 +477,96 @@ export function SlideDrawer({
   widthClass?: string | undefined;
   children: ReactNode;
 }) {
+  const reduced = useReducedMotion();
+
   useEffect(() => {
     if (!open) return;
     const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, [open, onClose]);
-  if (!open) return null;
-  const overlay = (
-    <div
-      className={cn(
-        "fixed inset-0 z-50 flex items-end sm:items-stretch",
-        side === "left" ? "sm:justify-start" : "sm:justify-end",
-      )}
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-    >
-      <button
-        type="button"
-        aria-label={`Close ${title}`}
-        onClick={onClose}
-        className="backdrop-in fixed inset-0 bg-black/65 backdrop-blur-[2px]"
-      />
-      <aside
-        className={cn(
-          "drawer-in relative z-10 mt-[env(safe-area-inset-top)] flex h-[calc(100dvh-env(safe-area-inset-top)-0.75rem)] w-full flex-col rounded-t-2xl border-t border-border bg-popover shadow-2xl sm:mt-0 sm:h-full sm:max-h-none sm:rounded-none sm:border-t-0 sm:pt-[env(safe-area-inset-top)]",
-          widthClass,
-          side === "left"
-            ? "sm:border-r sm:border-border"
-            : "sm:border-l sm:border-border",
+
+  const xOffset = side === "left" ? -32 : 32;
+
+  return (
+    <Portal>
+      <AnimatePresence>
+        {open && (
+          <div
+            className={cn(
+              "fixed inset-0 z-50 flex items-end sm:items-stretch",
+              side === "left" ? "sm:justify-start" : "sm:justify-end",
+            )}
+            role="dialog"
+            aria-modal="true"
+            aria-label={title}
+          >
+            <m.button
+              type="button"
+              aria-label={`Close ${title}`}
+              onClick={onClose}
+              initial={reduced ? false : { opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: reduced ? 0 : MOTION_DURATIONS.fastSec }}
+              className="fixed inset-0 bg-black/65 backdrop-blur-[2px]"
+            />
+            <m.aside
+              initial={reduced ? false : { opacity: 0, x: xOffset }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={reduced ? { opacity: 0 } : { opacity: 0, x: xOffset }}
+              transition={reduced ? { duration: 0.01 } : MOTION_SPRINGS.sheet}
+              className={cn(
+                "relative z-10 mt-[env(safe-area-inset-top)] flex h-[calc(100dvh-env(safe-area-inset-top)-0.75rem)] w-full flex-col rounded-t-2xl border-t border-border bg-popover shadow-2xl sm:mt-0 sm:h-full sm:max-h-none sm:rounded-none sm:border-t-0 sm:pt-[env(safe-area-inset-top)]",
+                widthClass,
+                side === "left"
+                  ? "sm:border-r sm:border-border"
+                  : "sm:border-l sm:border-border",
+              )}
+            >
+              <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-border sm:hidden" />
+              <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3 sm:px-5 sm:py-4">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    aria-label="Back"
+                    className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-border bg-secondary text-foreground transition-transform active:scale-95 sm:hidden"
+                  >
+                    <ArrowLeft className="h-4 w-4" />
+                  </button>
+                  <div className="min-w-0">
+                    {subtitle ? (
+                      <span className="label-mono block truncate">
+                        {subtitle}
+                      </span>
+                    ) : null}
+                    <h2 className="truncate font-display text-lg font-bold tracking-tight sm:text-xl">
+                      {title}
+                    </h2>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {headerAction}
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    aria-label="Close"
+                    className="hidden h-9 w-9 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:grid"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+              <div className="flex-1 overflow-y-auto px-4 py-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:px-5 sm:py-5">
+                {children}
+              </div>
+            </m.aside>
+          </div>
         )}
-      >
-        <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-border sm:hidden" />
-        <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3 sm:px-5 sm:py-4">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Back"
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-border bg-secondary text-foreground transition-transform active:scale-95 sm:hidden"
-            >
-              <ArrowLeft className="h-4 w-4" />
-            </button>
-            <div className="min-w-0">
-              {subtitle ? (
-                <span className="label-mono block truncate">{subtitle}</span>
-              ) : null}
-              <h2 className="truncate font-display text-lg font-bold tracking-tight sm:text-xl">
-                {title}
-              </h2>
-            </div>
-          </div>
-          <div className="flex shrink-0 items-center gap-1.5">
-            {headerAction}
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close"
-              className="hidden h-9 w-9 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:grid"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-        <div className="flex-1 overflow-y-auto px-4 py-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:px-5 sm:py-5">
-          {children}
-        </div>
-      </aside>
-    </div>
+      </AnimatePresence>
+    </Portal>
   );
-  return <Portal>{overlay}</Portal>;
 }
 
 export function F({
@@ -523,7 +636,7 @@ export function Sel({
   }, [normalized, query]);
 
   useEffect(() => {
-    if (!open || !shouldSearch) return;
+    if (!open) return;
     const syncRect = () => {
       const el = triggerRef.current;
       if (!el) return;
@@ -534,14 +647,16 @@ export function Sel({
         top: openUp ? r.top - 6 : r.bottom + 6,
         left: Math.max(
           8,
-          Math.min(r.left, window.innerWidth - Math.max(r.width, 240) - 8),
+          Math.min(r.left, window.innerWidth - Math.max(r.width, 220) - 8),
         ),
-        width: Math.max(r.width, 230),
+        width: Math.max(r.width, shouldSearch ? 230 : 184),
         openUp,
       });
     };
     syncRect();
-    const id = requestAnimationFrame(() => searchRef.current?.focus());
+    const id = shouldSearch
+      ? requestAnimationFrame(() => searchRef.current?.focus())
+      : 0;
     const onDown = (e: MouseEvent) => {
       const target = e.target as Node;
       if (
@@ -560,7 +675,7 @@ export function Sel({
     document.addEventListener("mousedown", onDown);
     window.addEventListener("keydown", onKey);
     return () => {
-      cancelAnimationFrame(id);
+      if (id) cancelAnimationFrame(id);
       window.removeEventListener("resize", syncRect);
       window.removeEventListener("scroll", syncRect, true);
       document.removeEventListener("mousedown", onDown);
@@ -568,59 +683,59 @@ export function Sel({
     };
   }, [open, shouldSearch]);
 
-  if (shouldSearch) {
-    const SelectedIcon = selectedOpt?.icon;
-    return (
-      <>
-        <button
-          ref={triggerRef}
-          type="button"
-          onClick={() => {
-            setQuery("");
-            setOpen((o) => !o);
-          }}
-          aria-expanded={open}
-          className={cn(
-            "field flex h-auto min-h-10 w-full min-w-0 cursor-pointer items-center justify-between gap-2 text-left text-foreground",
-            className,
+  const SelectedIcon = selectedOpt?.icon;
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        role="combobox"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => {
+          setQuery("");
+          setOpen((o) => !o);
+        }}
+        className={cn(
+          "field flex h-auto min-h-10 w-full min-w-0 cursor-pointer items-center justify-between gap-2 text-left text-foreground",
+          className,
+        )}
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          {SelectedIcon && (
+            <SelectedIcon className="h-3.5 w-3.5 shrink-0 text-primary" />
           )}
-        >
-          <span className="flex min-w-0 items-center gap-2">
-            {SelectedIcon && (
-              <SelectedIcon className="h-3.5 w-3.5 shrink-0 text-primary" />
-            )}
-            <span
-              className={cn(
-                "truncate",
-                !selectedOpt && "text-muted-foreground",
-              )}
-            >
-              {selectedOpt?.label ?? placeholder ?? "Choose…"}
-            </span>
+          <span
+            className={cn("truncate", !selectedOpt && "text-muted-foreground")}
+          >
+            {selectedOpt?.label ?? placeholder ?? "Choose…"}
           </span>
-          <ChevronDown
-            className={cn(
-              "h-4 w-4 shrink-0 opacity-60 transition-transform",
-              open && "rotate-180",
-            )}
-          />
-        </button>
+        </span>
+        <ChevronDown
+          className={cn(
+            "h-4 w-4 shrink-0 opacity-60 transition-transform",
+            open && "rotate-180",
+          )}
+        />
+      </button>
 
-        {open &&
-          rect &&
-          typeof document !== "undefined" &&
-          createPortal(
-            <div
-              ref={panelRef}
-              style={{
-                position: "fixed",
-                top: rect.openUp ? undefined : rect.top,
-                bottom: rect.openUp ? window.innerHeight - rect.top : undefined,
-                left: rect.left,
-                width: Math.min(rect.width, window.innerWidth - 16),
-              }}
-              className="z-[120] overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-2xl animate-in fade-in zoom-in-95"
-            >
+      {open &&
+        rect &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            ref={panelRef}
+            role="listbox"
+            style={{
+              position: "fixed",
+              top: rect.openUp ? undefined : rect.top,
+              bottom: rect.openUp ? window.innerHeight - rect.top : undefined,
+              left: rect.left,
+              width: Math.min(rect.width, window.innerWidth - 16),
+            }}
+            className="z-[120] overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-2xl animate-in fade-in zoom-in-95"
+          >
+            {shouldSearch && (
               <div className="border-b border-border/70 p-2">
                 <div className="relative">
                   <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -643,118 +758,78 @@ export function Sel({
                   )}
                 </div>
               </div>
-              <div className="max-h-60 overflow-y-auto p-1.5">
-                {(placeholder !== undefined || !value) && !query && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onChange("");
-                      setOpen(false);
-                    }}
-                    className={cn(
-                      "flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors",
-                      !value
-                        ? "bg-primary/15 font-medium text-primary"
-                        : "text-muted-foreground hover:bg-accent hover:text-foreground",
-                    )}
-                  >
-                    <span>{placeholder ?? "Choose…"}</span>
-                    {!value && <Check className="h-3.5 w-3.5 shrink-0" />}
-                  </button>
-                )}
-                {filtered.length === 0 ? (
-                  <p className="py-4 text-center text-xs text-muted-foreground">
-                    No matching options
-                  </p>
-                ) : (
-                  filtered.map((opt) => {
-                    const active = opt.value === value;
-                    const OptIcon = opt.icon;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        onClick={() => {
-                          onChange(opt.value);
-                          setOpen(false);
-                        }}
-                        className={cn(
-                          "flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors",
-                          active
-                            ? "bg-primary font-medium text-primary-foreground"
-                            : "text-popover-foreground hover:bg-accent",
+            )}
+            <div className="max-h-72 overflow-y-auto p-1.5">
+              {(placeholder !== undefined || !value) && !query && (
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={!value}
+                  onClick={() => {
+                    onChange("");
+                    setOpen(false);
+                  }}
+                  className={cn(
+                    "flex min-h-[38px] w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors",
+                    !value
+                      ? "bg-primary/15 font-medium text-primary"
+                      : "text-muted-foreground hover:bg-accent hover:text-foreground",
+                  )}
+                >
+                  <span>{placeholder ?? "Choose…"}</span>
+                  {!value && <Check className="h-3.5 w-3.5 shrink-0" />}
+                </button>
+              )}
+              {filtered.length === 0 ? (
+                <p className="py-4 text-center text-xs text-muted-foreground">
+                  No matching options
+                </p>
+              ) : (
+                filtered.map((opt) => {
+                  const active = opt.value === value;
+                  const OptIcon = opt.icon;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="option"
+                      aria-selected={active}
+                      onClick={() => {
+                        onChange(opt.value);
+                        setOpen(false);
+                      }}
+                      className={cn(
+                        "flex min-h-[38px] w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors",
+                        active
+                          ? "bg-primary font-medium text-primary-foreground"
+                          : "text-popover-foreground hover:bg-accent",
+                      )}
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        {OptIcon && (
+                          <OptIcon
+                            className={cn(
+                              "h-3.5 w-3.5 shrink-0",
+                              active
+                                ? "text-primary-foreground"
+                                : "text-primary",
+                            )}
+                          />
                         )}
-                      >
-                        <span className="flex min-w-0 items-center gap-2">
-                          {OptIcon && (
-                            <OptIcon
-                              className={cn(
-                                "h-3.5 w-3.5 shrink-0",
-                                active
-                                  ? "text-primary-foreground"
-                                  : "text-primary",
-                              )}
-                            />
-                          )}
-                          <span className="break-words leading-snug">
-                            {opt.label}
-                          </span>
+                        <span className="break-words leading-snug">
+                          {opt.label}
                         </span>
-                        {active && <Check className="h-3.5 w-3.5 shrink-0" />}
-                      </button>
-                    );
-                  })
-                )}
-              </div>
-            </div>,
-            document.body,
-          )}
-      </>
-    );
-  }
-
-  return (
-    <Select
-      value={value || "__none__"}
-      onValueChange={(v) => onChange(v === "__none__" ? "" : v)}
-    >
-      <SelectTrigger
-        className={cn(
-          "field h-auto min-h-10 w-full min-w-0 justify-between gap-2 text-left text-foreground",
-          className,
+                      </span>
+                      {active && <Check className="h-3.5 w-3.5 shrink-0" />}
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>,
+          document.body,
         )}
-      >
-        <SelectValue placeholder={placeholder} />
-      </SelectTrigger>
-      <SelectContent
-        position="popper"
-        className="z-[100] max-h-72 max-w-[calc(100vw-1.5rem)] min-w-[max(var(--radix-select-trigger-width),12rem)] border border-border bg-popover text-popover-foreground shadow-2xl"
-      >
-        {(placeholder !== undefined || !value) && (
-          <SelectItem
-            value="__none__"
-            className="min-h-10 cursor-pointer whitespace-normal py-2 leading-snug text-popover-foreground focus:bg-primary focus:text-primary-foreground data-[highlighted]:bg-primary data-[highlighted]:text-primary-foreground"
-          >
-            {placeholder ?? "Choose…"}
-          </SelectItem>
-        )}
-        {normalized.map((o) => {
-          const OptIcon = o.icon;
-          return (
-            <SelectItem
-              key={o.value}
-              value={o.value}
-              className="min-h-10 cursor-pointer whitespace-normal py-2 leading-snug text-popover-foreground focus:bg-primary focus:text-primary-foreground data-[highlighted]:bg-primary data-[highlighted]:text-primary-foreground"
-            >
-              <span className="inline-flex items-center gap-2">
-                {OptIcon && <OptIcon className="h-3.5 w-3.5 shrink-0" />}
-                <span>{o.label}</span>
-              </span>
-            </SelectItem>
-          );
-        })}
-      </SelectContent>
-    </Select>
+    </>
   );
 }
 

@@ -1,4 +1,12 @@
 import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
+import {
+  looksLikeJunkMerchant,
+  validateScannedReceipt,
+  type ReceiptLineItem,
+  type ReceiptLowConfidenceField,
+} from "@/lib/receipt-validation";
+
+export type { ReceiptLineItem, ReceiptLowConfidenceField };
 
 export const SCANNER_MODEL = "gemini-4-hydrogen";
 
@@ -20,6 +28,12 @@ export interface ScannedReceiptResult {
   change?: number;
   depositedAmount?: number;
   receivedAmount?: number;
+  lineItems?: ReceiptLineItem[] | undefined;
+  lowConfidenceFields?: ReceiptLowConfidenceField[] | undefined;
+  validationWarnings?: string[] | undefined;
+  retakeRequired?: boolean | undefined;
+  retakeReason?: string | undefined;
+  mathVerified?: boolean | undefined;
   ambiguous?: boolean;
   ambiguityReason?: string;
   engine?: "gemini" | "local-ocr";
@@ -124,6 +138,29 @@ const RESPONSE_SCHEMA = {
       description:
         "Printed Receive/Received Amount on bank/remittance slips if shown, else 0.",
     },
+    lineItems: {
+      type: Type.ARRAY,
+      description:
+        "Visible purchased line items when legible. Return empty array if none are readable.",
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          description: {
+            type: Type.STRING,
+            description: "Item name or short description.",
+          },
+          qty: {
+            type: Type.NUMBER,
+            description: "Item quantity (default 1).",
+          },
+          price: {
+            type: Type.NUMBER,
+            description: "Line extended price in the receipt primary currency.",
+          },
+        },
+        required: ["description", "qty", "price"],
+      },
+    },
     ambiguous: {
       type: Type.BOOLEAN,
       description:
@@ -134,6 +171,22 @@ const RESPONSE_SCHEMA = {
       description:
         "Short explanation when ambiguous is true (e.g. 'Total digits partially cropped' or 'Multiple totals shown'). Empty string otherwise.",
     },
+    retakeRequired: {
+      type: Type.BOOLEAN,
+      description:
+        "True ONLY when the image is too blurry, out of focus, glary, or obscured to read the transaction reliably — ask for a retake instead of guessing.",
+    },
+    retakeReason: {
+      type: Type.STRING,
+      description:
+        "Brief retake instruction when retakeRequired is true (e.g. 'Image is blurry around the total — please retake a steady photo'). Empty string otherwise.",
+    },
+    lowConfidenceFields: {
+      type: Type.ARRAY,
+      description:
+        "List of uncertain field names from: 'amount', 'merchant', 'date', 'currency', 'method', 'tax'.",
+      items: { type: Type.STRING },
+    },
     date: {
       type: Type.STRING,
       description:
@@ -142,7 +195,7 @@ const RESPONSE_SCHEMA = {
     merchantOrPayer: {
       type: Type.STRING,
       description:
-        "Short vendor, store, recipient, or sender/client name (e.g. 'Brown Coffee', 'Adobe', 'ACLEDA Client').",
+        "Short vendor, store, recipient, or sender/client name (e.g. 'Brown Coffee', 'Lucky Supermarket', 'Adobe'). Never return POS UI labels like 'POS Terminal', 'Cashier', or 'Tax Invoice'.",
     },
     description: {
       type: Type.STRING,
@@ -166,7 +219,8 @@ const RESPONSE_SCHEMA = {
     },
     confidence: {
       type: Type.STRING,
-      description: "'high', 'medium', or 'low'. Use 'low' if ambiguous.",
+      description:
+        "'high', 'medium', or 'low'. Use 'low' if ambiguous or retakeRequired is true.",
     },
     notes: {
       type: Type.STRING,
@@ -186,6 +240,8 @@ const RESPONSE_SCHEMA = {
     "category",
     "reference",
     "confidence",
+    "lowConfidenceFields",
+    "retakeRequired",
     "notes",
   ],
 };
@@ -326,25 +382,28 @@ export async function scanReceiptWithGemini({
     },
   });
 
-  const systemInstruction = `You extract structured bookkeeping transactions from Cambodian and international receipts, POS slips, handwritten notes, bank transfer screenshots (ABA, ACLEDA, Wing, Bakong KHQR), and studio vendor/client slips in Khmer and English.
+  const systemInstruction = `You extract structured bookkeeping transactions from Cambodian and international receipts, thermal slips, supermarket POS monitor photos, handwritten notes, bank transfer screenshots (ABA, ACLEDA, Wing, Bakong KHQR), and studio vendor/client slips in Khmer and English.
 
 Rules:
-1. Extract the confirmed FINAL TOTAL paid or received as numeric \`amount\` and pick \`currency\` ('USD' or 'KHR'). If dual-currency USD and KHR both appear, prefer USD as primary \`amount\`. Do NOT treat exchange rate lines (e.g. "1 USD = 4,060 KHR"), account numbers, or partial/cut-off digits as the total.
-2. Explicitly separate \`subtotal\`, \`tax\`, \`change\`, \`depositedAmount\`, and \`receivedAmount\` into their own fields when printed. Never mistake Cash Change, VAT, or Subtotal for the final total paid unless no grand total line exists.
-3. If the total amount is blurry, partially cropped (e.g. "$12."), or shows conflicting totals that do not reconcile, set \`ambiguous\`=true, \`confidence\`='low', explain in \`ambiguityReason\`, and do NOT guess cropped digits.
-4. Determine \`txType\`: 'income' ONLY if the slip clearly shows money RECEIVED / credited / incoming transfer ("Transfer Received", "You received", "Deposited amount", "Receive amount", "+$..."); otherwise 'expense'.
-5. Workspace \`account\`: Default workspace is '${defaultAccount}'. Keep '${defaultAccount}' unless the slip unmistakably belongs to the other workspace:
+1. Extract the confirmed FINAL TOTAL paid or received as numeric \`amount\` and pick \`currency\` ('USD' or 'KHR'). If dual-currency USD and KHR both appear, prefer USD as primary \`amount\`. Do NOT treat exchange rate lines (e.g. "1 USD = 4,060 KHR"), account numbers, barcodes, or partial/cut-off digits as the total.
+2. Punctuation & POS screens:
+   - Never misread a colon separator before a digit (e.g. "$:7", "Total :7", "Amount :7.00") as leading digit "1" ("17"). Read ":7" as 7.
+   - On supermarket/retail POS screen photos, read the highlighted GRAND TOTAL / TOTAL / AMOUNT DUE box (treat ":" or "," between dollars and 2 cents like "$39:10" or "39,10 USD" as 39.10). Ignore POS UI buttons/chrome ("POS Terminal", "Register", "Cashier", "F1-F12", "Qty Item Price") when naming \`merchantOrPayer\`.
+3. Explicitly separate \`subtotal\`, \`tax\`, \`change\`, \`depositedAmount\`, \`receivedAmount\`, and visible \`lineItems\` into their own fields. Never mistake Cash Change, VAT, or Subtotal for the final total paid when a final grand total exists.
+4. Blurry or unreadable images: If the image is blurry, out of focus, dark, or obscured so the total cannot be read reliably, set \`retakeRequired\`=true, \`amount\`=0, \`confidence\`='low', and write a clear \`retakeReason\`. NEVER guess blurred or cut-off digits. If any individual field is uncertain, add its key ('amount' | 'merchant' | 'date' | 'currency' | 'method' | 'tax') to \`lowConfidenceFields\`.
+5. Determine \`txType\`: 'income' ONLY if the slip clearly shows money RECEIVED / credited / incoming transfer ("Transfer Received", "You received", "Deposited amount", "Receive amount", "+$..."); otherwise 'expense'.
+6. Workspace \`account\`: Default workspace is '${defaultAccount}'. Keep '${defaultAccount}' unless the slip unmistakably belongs to the other workspace:
    - 'Studio' for graphic design software/subscriptions (Adobe, Figma, Framer), fonts/licenses, commercial printing, signage/acrylic fabrication, studio equipment/freelancers, or studio client invoice/retainer payments.
    - 'Personal' for groceries, coffee/dining, personal fuel/car maintenance, medical, kids, home utilities, or family remittances.
    Never reclassify an incoming Studio client payment as Personal income.
-6. Pick \`category\` strictly from:
+7. Pick \`category\` strictly from:
    - If account='Personal' and txType='expense': ${EXPENSE_PERSONAL.join(", ")}
    - If account='Studio' and txType='expense': ${EXPENSE_STUDIO.join(", ")}
    - If account='Personal' and txType='income': ${INCOME_SOURCES.join(", ")}
    - If account='Studio' and txType='income': ${STUDIO_INCOME_SOURCES.join(", ")}
-7. Detect \`method\` strictly as 'Debit' or 'Credit'. Pick 'Credit' only when a credit card is clearly indicated; otherwise pick 'Debit'.
-8. Format \`date\` as YYYY-MM-DD. If no complete date is printed, use '${todayIso}'.
-9. Keep \`description\` crisp and human-readable (max 60 chars).`;
+8. Detect \`method\` strictly as 'Debit' or 'Credit'. Pick 'Credit' only when a credit card is clearly indicated; otherwise pick 'Debit'.
+9. Format \`date\` as YYYY-MM-DD. If no complete date is printed, use '${todayIso}' and include 'date' in \`lowConfidenceFields\`.
+10. Keep \`description\` crisp and human-readable (max 60 chars).`;
 
   let lastError: unknown;
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -388,17 +447,17 @@ Rules:
             : "Personal";
       const currency: "USD" | "KHR" =
         parsed["currency"] === "KHR" ? "KHR" : "USD";
+      const retakeRequired = parsed["retakeRequired"] === true;
+      const retakeReason = String(parsed["retakeReason"] ?? "").trim();
       const rawAmount = Number(parsed["amount"]);
       const amount =
-        Number.isFinite(rawAmount) && rawAmount > 0
+        !retakeRequired && Number.isFinite(rawAmount) && rawAmount > 0
           ? currency === "KHR"
             ? Math.round(rawAmount)
             : Math.round(rawAmount * 100) / 100
           : 0;
-      const ambiguous = parsed["ambiguous"] === true || amount <= 0;
-      const ambiguityReason = String(parsed["ambiguityReason"] ?? "").trim();
       const rawConfidence = parsed["confidence"];
-      let confidence: ScannedReceiptResult["confidence"] =
+      const initialConfidence: ScannedReceiptResult["confidence"] =
         rawConfidence === "high" ||
         rawConfidence === "medium" ||
         rawConfidence === "low"
@@ -406,12 +465,6 @@ Rules:
           : amount > 0
             ? "medium"
             : "low";
-      if (ambiguous && confidence === "high") {
-        confidence = "medium";
-      }
-      if (amount <= 0) {
-        confidence = "low";
-      }
 
       const subtotal = sanitizeOptionalPositive(parsed["subtotal"], currency);
       const tax = sanitizeOptionalPositive(parsed["tax"], currency);
@@ -425,34 +478,114 @@ Rules:
         currency,
       );
 
+      const lineItems: ReceiptLineItem[] = Array.isArray(parsed["lineItems"])
+        ? parsed["lineItems"]
+            .map((item) => {
+              if (typeof item !== "object" || item === null) return null;
+              const rec = item as Record<string, unknown>;
+              const desc = String(rec["description"] ?? "").trim();
+              const qtyNum = Number(rec["qty"]);
+              const priceNum = Number(rec["price"]);
+              if (!Number.isFinite(priceNum) || priceNum <= 0) return null;
+              return {
+                description: desc || "Item",
+                qty: Number.isFinite(qtyNum) && qtyNum > 0 ? qtyNum : 1,
+                price:
+                  currency === "KHR"
+                    ? Math.round(priceNum)
+                    : Math.round(priceNum * 100) / 100,
+              };
+            })
+            .filter((x): x is ReceiptLineItem => x !== null)
+        : [];
+
+      const allowedLowFields = new Set<ReceiptLowConfidenceField>([
+        "amount",
+        "merchant",
+        "date",
+        "currency",
+        "method",
+        "tax",
+      ]);
+      const rawLowFields = Array.isArray(parsed["lowConfidenceFields"])
+        ? parsed["lowConfidenceFields"]
+            .map((f) => String(f).trim() as ReceiptLowConfidenceField)
+            .filter((f) => allowedLowFields.has(f))
+        : [];
+
+      const rawDate = String(parsed["date"] ?? "").trim();
+      const hasParsedDate = /\b(20\d{2}-\d{2}-\d{2})\b/.test(rawDate);
+      const safeDate = sanitizeDate(rawDate, todayIso);
+      const rawMerchant = String(parsed["merchantOrPayer"] ?? "").trim();
+      const merchantOrPayer =
+        rawMerchant && !looksLikeJunkMerchant(rawMerchant)
+          ? rawMerchant
+          : "Scanned Receipt";
+      const method = sanitizeMethod(String(parsed["method"] ?? ""));
+
+      const validation = validateScannedReceipt(
+        {
+          amount,
+          currency,
+          date: safeDate,
+          dateDetected: hasParsedDate,
+          merchantOrPayer,
+          method,
+          tax,
+          subtotal,
+          lineItems,
+          confidence: initialConfidence,
+          ambiguous:
+            parsed["ambiguous"] === true || retakeRequired || amount <= 0,
+          ambiguityReason:
+            retakeReason || String(parsed["ambiguityReason"] ?? "").trim(),
+          lowConfidenceFields: rawLowFields,
+          retakeRequired,
+          retakeReason,
+        },
+        todayIso,
+      );
+
       return {
         txType,
         account,
         amount,
         currency,
-        date: sanitizeDate(String(parsed["date"] ?? ""), todayIso),
-        merchantOrPayer:
-          String(parsed["merchantOrPayer"] ?? "").trim() || "Scanned Receipt",
+        date: safeDate,
+        merchantOrPayer,
         description:
           String(parsed["description"] ?? "").trim() ||
-          String(parsed["merchantOrPayer"] ?? "").trim() ||
-          "Scanned transaction",
-        method: sanitizeMethod(String(parsed["method"] ?? "")),
+          (merchantOrPayer !== "Scanned Receipt"
+            ? merchantOrPayer
+            : "Scanned transaction"),
+        method,
         category: sanitizeCategory(
           txType,
           account,
           String(parsed["category"] ?? ""),
         ),
         reference: String(parsed["reference"] ?? "").trim(),
-        confidence,
+        confidence: validation.confidence,
         notes: String(parsed["notes"] ?? "").trim(),
         ...(subtotal !== undefined ? { subtotal } : {}),
         ...(tax !== undefined ? { tax } : {}),
         ...(change !== undefined ? { change } : {}),
         ...(depositedAmount !== undefined ? { depositedAmount } : {}),
         ...(receivedAmount !== undefined ? { receivedAmount } : {}),
-        ...(ambiguous ? { ambiguous: true } : {}),
-        ...(ambiguityReason ? { ambiguityReason } : {}),
+        ...(lineItems.length > 0 ? { lineItems } : {}),
+        ...(validation.lowConfidenceFields.length > 0
+          ? { lowConfidenceFields: validation.lowConfidenceFields }
+          : {}),
+        ...(validation.validationWarnings.length > 0
+          ? { validationWarnings: validation.validationWarnings }
+          : {}),
+        ...(validation.mathVerified ? { mathVerified: true } : {}),
+        ...(retakeRequired ? { retakeRequired: true } : {}),
+        ...(retakeReason ? { retakeReason } : {}),
+        ...(validation.ambiguous ? { ambiguous: true } : {}),
+        ...(validation.ambiguityReason
+          ? { ambiguityReason: validation.ambiguityReason }
+          : {}),
         engine: "gemini",
       };
     } catch (err) {

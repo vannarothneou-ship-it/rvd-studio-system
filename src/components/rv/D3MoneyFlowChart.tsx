@@ -16,6 +16,7 @@ import {
   type MoneyFlowTimelinePoint,
 } from "@/lib/money-flow";
 import type { Account } from "@/lib/store";
+import { useUIStore } from "@/lib/ui-store";
 import { cn } from "@/lib/utils";
 
 export interface D3PieDatum {
@@ -63,6 +64,7 @@ export function D3MoneyFlowChart({
   formatCompact,
   onSelectCategory,
   onHoverId,
+  masked = false,
 }: {
   chartType: "pie" | "bar" | "line";
   range: MoneyFlowRange;
@@ -75,7 +77,10 @@ export function D3MoneyFlowChart({
   formatCompact: (n: number) => string;
   onSelectCategory?: ((account: Account, category: string) => void) | undefined;
   onHoverId?: ((id: string | null) => void) | undefined;
+  masked?: boolean | undefined;
 }) {
+  const globalPrivacy = useUIStore((s) => s.privacyHidden);
+  const isMasked = masked || globalPrivacy;
   const containerRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const prevArcsRef = useRef<Map<string, d3.PieArcDatum<D3PieDatum>>>(
@@ -354,7 +359,7 @@ export function D3MoneyFlowChart({
       .attr("text-anchor", "end")
       .attr("fill", "var(--muted-foreground)")
       .attr("font-size", 10.5)
-      .text((t) => (t === 0 ? "$0" : formatCompact(t)));
+      .text((t) => (isMasked ? "••••" : t === 0 ? "$0" : formatCompact(t)));
 
     // Gradient definitions
     const spendGrad = defs
@@ -690,6 +695,7 @@ export function D3MoneyFlowChart({
     totalSpend,
     formatMoney,
     formatCompact,
+    isMasked,
     onSelectCategory,
     setActive,
     CHART_W,
@@ -738,7 +744,7 @@ export function D3MoneyFlowChart({
       <div
         ref={containerRef}
         data-no-swipe
-        className="relative w-full overflow-hidden rounded-xl border border-[var(--glass-border)] bg-muted/35 p-2 backdrop-blur-md sm:p-3"
+        className="relative w-full overflow-hidden rounded-xl border border-[var(--glass-border)] bg-muted/35 p-2 sm:p-3"
       >
         {/* Center Overlay inside D3 Donut for clean icon + figure readout */}
         {chartType === "pie" && (
@@ -773,7 +779,7 @@ export function D3MoneyFlowChart({
         {tooltip && (
           <div
             style={{ left: tooltip.x, top: tooltip.y }}
-            className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-[112%] rounded-xl border border-[var(--glass-border)] bg-popover px-3 py-2 text-xs shadow-xl backdrop-blur-2xl backdrop-saturate-150 transition-[left,top] duration-75"
+            className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-[112%] rounded-xl border border-[var(--glass-border)] bg-popover px-3 py-2 text-xs shadow-xl transition-[left,top] duration-75"
           >
             <div className="flex items-center gap-1.5 font-semibold text-foreground">
               <TooltipCatIcon
@@ -801,6 +807,19 @@ export function D3MoneyFlowChart({
             )}
           </div>
         )}
+
+        {/* Touch-friendly inline readout for Bar / Line selection on mobile */}
+        {chartType !== "pie" && tooltip && (
+          <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-background/70 px-2.5 py-1.5 text-xs sm:hidden">
+            <span className="font-semibold text-foreground">
+              {tooltip.title}
+            </span>
+            <span className="font-num font-semibold text-primary">
+              {isMasked ? "••••" : tooltip.primary}
+              {tooltip.secondary && !isMasked ? ` · ${tooltip.secondary}` : ""}
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Interactive Icon Strip (replaces dense text lists under Pie / Bar / Line) */}
@@ -818,7 +837,11 @@ export function D3MoneyFlowChart({
               <button
                 key={entry.id}
                 type="button"
-                title={`${shortFlowLabel(entry.label)} · ${formatMoney(entry.value)} (${pct}%)`}
+                title={
+                  isMasked
+                    ? `${shortFlowLabel(entry.label)} · •••• (${pct}%)`
+                    : `${shortFlowLabel(entry.label)} · ${formatMoney(entry.value)} (${pct}%)`
+                }
                 onMouseEnter={() => {
                   setActiveSliceId(entry.id);
                   onHoverId?.(entry.id);
@@ -827,13 +850,18 @@ export function D3MoneyFlowChart({
                   setActiveSliceId(null);
                   onHoverId?.(null);
                 }}
-                onClick={() =>
-                  entry.account &&
-                  entry.category &&
-                  onSelectCategory?.(entry.account, entry.category)
-                }
+                onClick={() => {
+                  if (activeSliceId !== entry.id) {
+                    setActiveSliceId(entry.id);
+                    onHoverId?.(entry.id);
+                    return;
+                  }
+                  if (entry.account && entry.category && onSelectCategory) {
+                    onSelectCategory(entry.account, entry.category);
+                  }
+                }}
                 className={cn(
-                  "inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs transition-colors active:scale-95",
+                  "inline-flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs transition-colors active:scale-95 sm:min-h-[34px] sm:py-1",
                   active
                     ? "border-primary bg-primary/15 text-foreground"
                     : "border-border bg-muted/40 text-foreground hover:border-primary/45",

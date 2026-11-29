@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
   AlertTriangle,
+  Bell,
   Database,
   Download,
   Eye,
@@ -10,35 +11,51 @@ import {
   Info,
   Plus,
   RotateCcw,
+  Send,
+  Smartphone,
   Trash2,
   Upload,
 } from "lucide-react";
 import { Btn, F, Glass, PageHeader, Stat } from "@/components/rv/ui";
 import { EditModal, nextCode, upsert, type Field } from "@/components/rv/Crud";
+import { KHQRCard } from "@/components/rv/KHQRCard";
 import {
-  exportMediaBlobs,
   formatBytes,
   getStorageHealth,
   purgeOrphanedMediaBlobs,
-  restoreMediaBlobs,
   type StorageHealthReport,
 } from "@/lib/media-store";
+import { LEDGER_QUERY_KEYS, useBackupStatusQuery } from "@/lib/ledger-queries";
+import {
+  collectDueNotificationAlerts,
+  dispatchBrowserNotification,
+  fetchTelegramServerStatus,
+  getWebNotificationSupport,
+  requestWebNotificationPermission,
+  sendTelegramAlert,
+} from "@/lib/notifications";
+import { usePWAInstall } from "@/lib/usePWAInstall";
+import {
+  dismissBackupNudgeFor24h,
+  isBackupNudgeDismissedRecently,
+  ledgerRepository,
+} from "@/lib/repository";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   PILLARS,
   PRICING_UNITS,
   SCHEMA_VERSION,
   collectReferencedMediaIds,
   fileToDataUrl,
-  flushDB,
   getDB,
   hasPreRestoreSnapshot,
-  migrateAndValidateDB,
   money,
   resetDBAsync,
   restorePreRestoreSnapshot,
   retryPersistDB,
   safeKhrRate,
   savePreRestoreSnapshot,
+  serviceDeleteBlocker,
   setDB,
   uid,
   useDB,
@@ -46,6 +63,7 @@ import {
   type Service,
   type Settings,
 } from "@/lib/store";
+import { showUndoToast } from "@/lib/undo";
 
 export const Route = createFileRoute("/settings")({
   head: () => ({
@@ -79,17 +97,14 @@ const sfields: Field<Service>[] = [
   { k: "scope", label: "Scope (one per line)", type: "textarea" },
 ];
 
-const BACKUP_UI_PREF_KEYS = [
-  "rv-bento-layouts-v1",
-  "rv-custom-tabs-v1",
-  "rv-project-boards-v1",
-  "rv-hide-bal",
-  "rv-theme",
-] as const;
-
 function Page() {
   const db = useDB((d) => d);
   const s = db.settings;
+  const queryClient = useQueryClient();
+  const { data: backupStatus } = useBackupStatusQuery();
+  const [nudgeDismissed, setNudgeDismissed] = useState(() =>
+    isBackupNudgeDismissedRecently(),
+  );
   const persistStatus = usePersistStatus();
   const [svc, setSvc] = useState<Service | null>(null);
   const [showAllServices, setShowAllServices] = useState(false);
@@ -102,9 +117,23 @@ function Page() {
   );
   const [confirmReset, setConfirmReset] = useState(false);
   const [rateDraft, setRateDraft] = useState(() => String(s.khrRate));
+  const { isIOS, isInstalled } = usePWAInstall();
+  const [webNotifSupport, setWebNotifSupport] = useState(() =>
+    getWebNotificationSupport(),
+  );
+  const [tgServerStatus, setTgServerStatus] = useState<{
+    configured: boolean;
+    hasDefaultChatId: boolean;
+  } | null>(null);
+  const [tgSending, setTgSending] = useState(false);
+
   useEffect(() => {
     setRateDraft(String(s.khrRate));
   }, [s.khrRate]);
+
+  useEffect(() => {
+    void fetchTelegramServerStatus().then(setTgServerStatus);
+  }, []);
 
   const refreshHealth = useCallback(async () => {
     const report = await getStorageHealth(collectReferencedMediaIds(getDB()));
@@ -117,11 +146,83 @@ function Page() {
 
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) =>
     setDB((d) => ({ ...d, settings: { ...d.settings, [k]: v } }));
+
+  const notif = s.notifications ?? {
+    inAppPopups: true,
+    webPushEnabled: false,
+    telegramEnabled: false,
+    telegramChatId: "",
+  };
+
+  const updateNotif = (
+    patch: Partial<NonNullable<Settings["notifications"]>>,
+  ) => {
+    set("notifications", {
+      inAppPopups: notif.inAppPopups ?? true,
+      webPushEnabled: notif.webPushEnabled ?? false,
+      telegramEnabled: notif.telegramEnabled ?? false,
+      telegramChatId: notif.telegramChatId ?? "",
+      ...patch,
+    });
+  };
+
+  const handleEnableWebPush = async () => {
+    const perm = await requestWebNotificationPermission();
+    setWebNotifSupport(getWebNotificationSupport());
+    if (perm === "granted") {
+      updateNotif({ webPushEnabled: true });
+      await dispatchBrowserNotification(
+        "RothVan Ledger notifications enabled",
+        "You will receive alerts for due invoices, milestones, and car ODO reminders.",
+        "/calendar",
+      );
+      toast.success("Browser notifications enabled.");
+    } else if (perm === "denied") {
+      toast.error(
+        "Notifications are blocked in browser settings for this site.",
+      );
+    } else if (perm === "unsupported") {
+      toast.info(
+        "Browser notifications are unavailable here. On iPhone, add the app to your Home Screen first.",
+      );
+    }
+  };
+
+  const handleSendTelegramTest = async (withDueItems: boolean) => {
+    setTgSending(true);
+    try {
+      const dueItems = withDueItems
+        ? collectDueNotificationAlerts(db).slice(0, 6)
+        : [];
+      const res = await sendTelegramAlert({
+        title: withDueItems
+          ? "RothVan Due & Upcoming Summary"
+          : "RothVan Telegram Test",
+        message: withDueItems
+          ? dueItems.length > 0
+            ? `${dueItems.length} active reminder${dueItems.length === 1 ? "" : "s"} / invoice due item${dueItems.length === 1 ? "" : "s"} right now.`
+            : "All clear today — no overdue invoices or due reminders."
+          : "Telegram reminders from RothVan Studio Ledger are connected.",
+        chatId: notif.telegramChatId,
+        severity: dueItems.some((a) => a.severity === "urgent")
+          ? "urgent"
+          : "info",
+        items: dueItems.map((a) => ({ label: a.title, detail: a.detail })),
+      });
+      if (res.ok) {
+        toast.success("Sent alert to Telegram.");
+      } else {
+        toast.error(res.error || "Could not send Telegram alert.");
+      }
+    } finally {
+      setTgSending(false);
+    }
+  };
   const txt = (k: keyof Settings, label: string, wide = false) => (
     <F label={label} className={wide ? "sm:col-span-2" : ""}>
       <input
         className="field"
-        value={String(s[k])}
+        value={String(s[k] ?? "")}
         onChange={(e) => set(k, e.target.value as never)}
       />
     </F>
@@ -170,25 +271,9 @@ function Page() {
   );
   const exportData = async () => {
     try {
-      const snapshot = getDB();
-      const mediaIds = Array.from(collectReferencedMediaIds(snapshot));
-      const mediaBlobs = await exportMediaBlobs(mediaIds);
-      const uiPrefs: Record<string, string> = {};
-      for (const k of BACKUP_UI_PREF_KEYS) {
-        const val = localStorage.getItem(k);
-        if (val !== null) uiPrefs[k] = val;
-      }
-      const backup = {
-        ...snapshot,
-        _backup: {
-          format: "rothvan-studio",
-          version: SCHEMA_VERSION,
-          exportedAt: new Date().toISOString(),
-        },
-        mediaBlobs,
-        uiPrefs,
-      };
-      const blob = new Blob([JSON.stringify(backup)], {
+      const { payload, attachmentCount, missingAttachments } =
+        await ledgerRepository.exportBackupPayload();
+      const blob = new Blob([JSON.stringify(payload)], {
         type: "application/json",
       });
       const url = URL.createObjectURL(blob);
@@ -197,8 +282,9 @@ function Page() {
       a.download = `rothvan-backup-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      const attachmentCount = Object.keys(mediaBlobs).length;
-      const missingAttachments = new Set(mediaIds).size - attachmentCount;
+      await queryClient.invalidateQueries({
+        queryKey: LEDGER_QUERY_KEYS.backupStatus,
+      });
       toast.success(
         `Backup downloaded with ${attachmentCount} original attachments.`,
       );
@@ -215,80 +301,22 @@ function Page() {
   const importData = async (f: File) => {
     try {
       const parsed: unknown = JSON.parse(await f.text());
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-        throw new Error("Invalid backup file");
-      }
-      type BackupShape = {
-        settings?: unknown;
-        mediaBlobs?: unknown;
-        uiPrefs?: unknown;
-        clients?: unknown;
-        services?: unknown;
-        projects?: unknown;
-        invoices?: unknown;
-        payments?: unknown;
-        expenses?: unknown;
-        goals?: unknown;
-      };
-      const p = parsed as BackupShape & Record<string, unknown>;
-      const isObject = (value: unknown): value is Record<string, unknown> =>
-        Boolean(value) && typeof value === "object" && !Array.isArray(value);
-      const requiredArrays = [
-        "clients",
-        "services",
-        "projects",
-        "invoices",
-        "payments",
-        "expenses",
-        "goals",
-      ];
-      if (
-        !isObject(p.settings) ||
-        requiredArrays.some((key) => !Array.isArray(p[key]))
-      ) {
-        throw new Error("Incomplete backup file");
-      }
-      if (p.mediaBlobs !== undefined && !isObject(p.mediaBlobs)) {
-        throw new Error("Invalid attachment data");
-      }
-
-      // Save rollback snapshot before overwriting local database
       const snapshotSaved = savePreRestoreSnapshot();
       setCanUndoRestore(snapshotSaved || hasPreRestoreSnapshot());
 
-      const validated = migrateAndValidateDB(p);
-      const backupMediaCount = isObject(p.mediaBlobs)
-        ? Object.keys(p.mediaBlobs).length
-        : 0;
-      const restoredMedia = isObject(p.mediaBlobs)
-        ? await restoreMediaBlobs(p.mediaBlobs)
-        : 0;
+      const {
+        db: restoredDb,
+        restoredMedia,
+        backupMediaCount,
+      } = await ledgerRepository.importBackupPayload(parsed);
 
-      if (isObject(p.uiPrefs)) {
-        for (const k of BACKUP_UI_PREF_KEYS) {
-          const val = p.uiPrefs[k];
-          if (typeof val === "string") {
-            try {
-              localStorage.setItem(k, val);
-            } catch {
-              /* ignore non-critical UI pref storage error */
-            }
-          }
-        }
-      }
-
-      setDB(() => validated);
-      const flushed = flushDB();
+      await queryClient.invalidateQueries({
+        queryKey: LEDGER_QUERY_KEYS.root,
+      });
       void refreshHealth();
-      if (!flushed) {
-        toast.warning(
-          "Backup loaded in memory, but browser localStorage quota prevented immediate disk save. Clean unused attachments or export smaller media.",
-        );
-      } else {
-        toast.success(
-          `Backup restored (v${validated.schemaVersion ?? SCHEMA_VERSION}). ${restoredMedia} original attachments recovered.`,
-        );
-      }
+      toast.success(
+        `Backup restored (v${restoredDb.schemaVersion ?? SCHEMA_VERSION}). ${restoredMedia} original attachments recovered.`,
+      );
       if (restoredMedia < backupMediaCount) {
         toast.warning(
           `${backupMediaCount - restoredMedia} attachments could not be restored in this browser.`,
@@ -383,15 +411,47 @@ function Page() {
           </div>
         </div>
 
+        {backupStatus?.needsBackupNudge && !nudgeDismissed && (
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2.5 text-xs">
+            <div className="flex min-w-0 items-center gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-warning" />
+              <span className="font-medium text-foreground">
+                {backupStatus.lastBackupAt
+                  ? `Last backup was ${backupStatus.daysSinceBackup} days ago.`
+                  : "No JSON backup downloaded yet."}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={exportData}
+                className="font-semibold text-primary hover:underline"
+              >
+                Download now
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  dismissBackupNudgeFor24h();
+                  setNudgeDismissed(true);
+                }}
+                className="text-muted-foreground hover:text-foreground"
+              >
+                Dismiss 24h
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="mb-3 flex items-start gap-2.5 rounded-xl border border-primary/20 bg-primary/5 p-3 text-xs leading-relaxed text-muted-foreground">
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
           <p>
             <strong className="font-semibold text-foreground">
-              Local browser storage.
+              IndexedDB repository + local storage.
             </strong>{" "}
-            Your records are saved in this browser on this device. They do not
-            automatically sync to another device or another user. Download a
-            backup before clearing browser data or moving to a new device.
+            Your records persist across 16 IndexedDB stores on this device.
+            Download a JSON backup before clearing browser data or moving to a
+            new device.
           </p>
         </div>
 
@@ -413,7 +473,8 @@ function Page() {
         <div className="mb-3 rounded-2xl border border-border/70 bg-muted/25 p-3 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-semibold text-foreground">
-              Storage Health · Schema v{db.schemaVersion ?? SCHEMA_VERSION}
+              Storage Health · Dexie Schema v
+              {db.schemaVersion ?? SCHEMA_VERSION}
             </span>
             <div className="flex flex-wrap items-center gap-2">
               {storageHealth && storageHealth.idbOrphanBlobs > 0 && (
@@ -440,6 +501,13 @@ function Page() {
             </div>
           </div>
           <div className="font-num mt-2 flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
+            <span>
+              Last backup:{" "}
+              {backupStatus?.lastBackupAt
+                ? backupStatus.lastBackupAt.slice(0, 10)
+                : "Never"}
+            </span>
+            <span>Activity log: {(db.activityLog ?? []).length} entries</span>
             <span>
               localStorage:{" "}
               {storageHealth
@@ -534,6 +602,173 @@ function Page() {
         </div>
       </Glass>
 
+      <Glass className="mb-4 min-w-0">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-primary/35 bg-primary/15 text-primary">
+              <Bell className="h-4 w-4" />
+            </span>
+            <div className="min-w-0">
+              <h2 className="truncate font-display text-lg font-bold">
+                Notifications &amp; Reminders
+              </h2>
+              <p className="truncate text-xs text-muted-foreground">
+                In-app pop-ups, Web Push alerts, and optional Telegram bot
+                reminders
+              </p>
+            </div>
+          </div>
+          <span className="rounded-xl border border-border bg-secondary px-2.5 py-1 text-[0.7rem] font-medium text-muted-foreground">
+            Web Push:{" "}
+            <strong className="text-foreground">
+              {webNotifSupport.permission}
+            </strong>
+          </span>
+        </div>
+
+        {(isIOS || !isInstalled) && (
+          <div className="mb-3 flex items-start gap-2.5 rounded-xl border border-primary/25 bg-primary/8 p-3 text-xs leading-relaxed text-foreground">
+            <Smartphone className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+            <p>
+              <strong>iPhone push hint:</strong> Push notifications on iPhone
+              (iOS 16.4+) only work after tapping{" "}
+              <strong>Share → Add to Home Screen</strong> and opening the
+              installed app. In-app pop-ups and Telegram reminders always work.
+            </p>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <div className="space-y-2.5 rounded-2xl border border-border/75 bg-muted/25 p-3.5">
+            <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-semibold text-foreground">
+                  In-app due pop-ups
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Always alert inside the app for due invoices, milestones &amp;
+                  car ODO
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={notif.inAppPopups !== false}
+                onChange={(e) => updateNotif({ inAppPopups: e.target.checked })}
+                className="h-5 w-5 accent-primary"
+              />
+            </label>
+
+            <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-3 border-t border-border/60 pt-2.5">
+              <div>
+                <p className="text-sm font-semibold text-foreground">
+                  Web Push / OS alerts
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Send native notifications when granted
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={Boolean(notif.webPushEnabled)}
+                onChange={(e) =>
+                  updateNotif({ webPushEnabled: e.target.checked })
+                }
+                className="h-5 w-5 accent-primary"
+              />
+            </label>
+
+            <div className="flex flex-wrap gap-2 pt-1">
+              <Btn
+                type="button"
+                onClick={() => void handleEnableWebPush()}
+                className="min-h-[44px] px-3.5 text-xs"
+              >
+                <Bell className="h-3.5 w-3.5 text-primary" />
+                {webNotifSupport.permission === "granted"
+                  ? "Send test browser pop-up"
+                  : "Enable browser alerts"}
+              </Btn>
+            </div>
+          </div>
+
+          <div className="space-y-2.5 rounded-2xl border border-border/75 bg-muted/25 p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <label className="flex min-h-[44px] flex-1 cursor-pointer items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold text-foreground">
+                    Telegram bot reminders
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Bot token stays strictly server-side
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={Boolean(notif.telegramEnabled)}
+                  onChange={(e) =>
+                    updateNotif({ telegramEnabled: e.target.checked })
+                  }
+                  className="h-5 w-5 accent-primary"
+                />
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-[0.72rem]">
+              <span
+                className={
+                  tgServerStatus?.configured
+                    ? "rounded-lg border border-positive/35 bg-positive/12 px-2 py-0.5 font-medium text-positive"
+                    : "rounded-lg border border-warning/35 bg-warning/12 px-2 py-0.5 font-medium text-warning"
+                }
+              >
+                {tgServerStatus === null
+                  ? "Checking server config…"
+                  : tgServerStatus.configured
+                    ? "Server TELEGRAM_BOT_TOKEN configured"
+                    : "Server TELEGRAM_BOT_TOKEN not set"}
+              </span>
+            </div>
+
+            <F label="Telegram Chat ID (non-secret)">
+              <input
+                className="field"
+                placeholder={
+                  tgServerStatus?.hasDefaultChatId
+                    ? "Optional override (uses server TELEGRAM_CHAT_ID)"
+                    : "e.g. 123456789"
+                }
+                value={notif.telegramChatId ?? ""}
+                onChange={(e) =>
+                  updateNotif({ telegramChatId: e.target.value })
+                }
+              />
+            </F>
+
+            <div className="flex flex-wrap gap-2">
+              <Btn
+                type="button"
+                disabled={tgSending}
+                onClick={() => void handleSendTelegramTest(false)}
+                className="min-h-[44px] px-3 text-xs"
+              >
+                <Send className="h-3.5 w-3.5 text-primary" />
+                {tgSending ? "Sending…" : "Send test alert"}
+              </Btn>
+              <Btn
+                type="button"
+                variant="gold"
+                disabled={tgSending}
+                onClick={() => void handleSendTelegramTest(true)}
+                className="min-h-[44px] px-3 text-xs"
+              >
+                <Bell className="h-3.5 w-3.5" />
+                Send due summary
+              </Btn>
+            </div>
+          </div>
+        </div>
+      </Glass>
+
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Glass className="min-w-0">
           <h2 className="mb-4 font-display text-lg font-bold">Business</h2>
@@ -612,8 +847,46 @@ function Page() {
             </F>
             {txt("signatoryName", "Signatory name")}
             {txt("signatoryTitle", "Signatory title")}
-            {img("khqr", "KHQR code")}
+            <F label="Bakong KHQR Account ID" className="sm:col-span-2">
+              <input
+                className="field"
+                placeholder="e.g. rothvan@acleda or vannaroth@wing"
+                value={s.bakongAccountId ?? ""}
+                onChange={(e) => set("bakongAccountId", e.target.value)}
+              />
+              <p className="mt-1 text-[0.7rem] text-muted-foreground">
+                Generates official EMVCo dynamic KHQR codes with invoice amount
+                &amp; bill number on every invoice.
+              </p>
+            </F>
+            {txt("bakongMerchantName", "KHQR merchant name")}
+            {txt("bakongCity", "KHQR city")}
+            {img("khqr", "KHQR fallback image")}
             {img("signature", "Signature")}
+            {s.bakongAccountId?.trim() && (
+              <div className="sm:col-span-2 flex items-center justify-between gap-4 rounded-xl border border-border bg-muted/40 p-3">
+                <div className="min-w-0">
+                  <p className="label-mono">Live KHQR preview</p>
+                  <p className="text-xs font-medium text-foreground">
+                    {s.bakongAccountId}
+                  </p>
+                  <p className="text-[0.7rem] text-muted-foreground">
+                    {s.bakongMerchantName || s.abaName || s.businessName} ·{" "}
+                    {s.bakongCity || "Phnom Penh"}
+                  </p>
+                </div>
+                <KHQRCard
+                  compact
+                  bakongAccountId={s.bakongAccountId}
+                  merchantName={
+                    s.bakongMerchantName || s.abaName || s.businessName
+                  }
+                  merchantCity={s.bakongCity || "Phnom Penh"}
+                  currency="USD"
+                  fallbackImage={s.khqr}
+                />
+              </div>
+            )}
           </div>
         </Glass>
       </div>
@@ -794,11 +1067,27 @@ function Page() {
         }
         onDelete={
           db.services.some((x) => x.id === svc?.id)
-            ? (v) =>
+            ? (v) => {
+                const blocker = serviceDeleteBlocker(db, v.id);
+                if (blocker) {
+                  toast.error(blocker);
+                  return false;
+                }
+                const removed = db.services.find((x) => x.id === v.id) ?? v;
                 setDB((d) => ({
                   ...d,
-                  services: d.services.filter((x) => x.id !== v.id),
-                }))
+                  services: d.services.filter((x) => x.id !== removed.id),
+                }));
+                showUndoToast(
+                  `Deleted service "${removed.name || removed.code || "service"}"`,
+                  () =>
+                    setDB((d) => ({
+                      ...d,
+                      services: upsert(d.services, removed),
+                    })),
+                );
+                return true;
+              }
             : undefined
         }
       />

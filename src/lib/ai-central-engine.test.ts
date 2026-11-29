@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   askCentralDB,
   computeCentralIntelligence,
+  getTodayActionQueue,
   parseQuickCommand,
   simulateCashScenario,
 } from "./ai-central-engine";
@@ -262,5 +263,37 @@ describe("ai-central-engine", () => {
       expect(taskCmd.data.artworkCount).toBe(3);
       expect(taskCmd.data.dueDate).toBe("2026-11-20");
     }
+  });
+
+  it("surfaces due calendar milestones and car ODO alerts in Today Action Queue", () => {
+    const db = makeTestDb();
+    db.events = [
+      {
+        id: "ev-q-1",
+        title: "Packaging Sign-Off",
+        date: "2026-11-20",
+        allDay: true,
+        scope: "Studio",
+        kind: "milestone",
+        recurrence: "none",
+        notifyDaysBefore: 2,
+        notes: "",
+      },
+    ];
+    db.reminders = [
+      {
+        ...db.reminders![0]!,
+        currentOdoKm: 148200,
+      },
+    ];
+
+    const queue = getTodayActionQueue(db, "2026-11-19");
+    const evItem = queue.find((item) => item.kind === "event");
+    expect(evItem).toBeDefined();
+    expect(evItem?.title).toBe("Packaging Sign-Off");
+
+    const rmItem = queue.find((item) => item.kind === "reminder");
+    expect(rmItem).toBeDefined();
+    expect(rmItem?.subtitle).toContain("300 km left");
   });
 });

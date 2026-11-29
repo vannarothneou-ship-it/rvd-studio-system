@@ -44,10 +44,8 @@ export function EditModal<T extends { id: string }>({
   footerExtra?: (v: T, patch: (p: Partial<T>) => void) => ReactNode;
 }) {
   const [v, setV] = useState<T | null>(item);
-  const [confirmDelete, setConfirmDelete] = useState(false);
   useEffect(() => {
     setV(item);
-    setConfirmDelete(false);
   }, [item]);
 
   if (!item || !v) return null;
@@ -212,32 +210,16 @@ export function EditModal<T extends { id: string }>({
       ) : null}
       <div className="col-span-2 mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3">
         {onDelete ? (
-          confirmDelete ? (
-            <div className="flex items-center gap-2">
-              <Btn
-                type="button"
-                variant="danger"
-                onClick={() => {
-                  setConfirmDelete(false);
-                  const deleted = onDelete(v);
-                  if (deleted !== false) onClose();
-                }}
-              >
-                Confirm delete?
-              </Btn>
-              <Btn type="button" onClick={() => setConfirmDelete(false)}>
-                Keep
-              </Btn>
-            </div>
-          ) : (
-            <Btn
-              type="button"
-              variant="danger"
-              onClick={() => setConfirmDelete(true)}
-            >
-              Delete
-            </Btn>
-          )
+          <Btn
+            type="button"
+            variant="danger"
+            onClick={() => {
+              const deleted = onDelete(v);
+              if (deleted !== false) onClose();
+            }}
+          >
+            Delete
+          </Btn>
         ) : (
           <span />
         )}

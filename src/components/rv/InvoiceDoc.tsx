@@ -1,6 +1,7 @@
 import {
   documentKind,
   invoiceTotals,
+  invoiceView,
   longDate,
   money,
   type DB,
@@ -8,12 +9,14 @@ import {
 } from "@/lib/store";
 import { AgreementDoc } from "./AgreementDoc";
 import { DocumentSignatures } from "./DocumentSignatures";
+import { KHQRCard } from "./KHQRCard";
 
 export function InvoiceDoc({ inv, db }: { inv: Invoice; db: DB }) {
   const s = db.settings;
   const c = db.clients.find((x) => x.id === inv.clientId);
   const p = db.projects.find((x) => x.id === inv.projectId);
   const t = invoiceTotals(inv);
+  const v = invoiceView(inv, db);
   const cur = inv.currency;
   const kind = documentKind(inv);
   const delivery = kind === "Delivery note";
@@ -304,18 +307,29 @@ export function InvoiceDoc({ inv, db }: { inv: Invoice; db: DB }) {
                   </div>
                 </div>
                 <div className="shrink-0 text-center">
-                  {s.khqr ? (
-                    <img
-                      src={s.khqr}
-                      alt="KHQR"
-                      className="h-[34mm] w-[34mm] object-contain"
-                    />
-                  ) : (
-                    <div className="grid h-[34mm] w-[34mm] place-items-center rounded border border-dashed border-[#bbb] text-[7pt] grey">
-                      KHQR
+                  <KHQRCard
+                    paper
+                    bakongAccountId={s.bakongAccountId}
+                    merchantName={
+                      s.bakongMerchantName || s.abaName || s.businessName
+                    }
+                    merchantCity={s.bakongCity || "Phnom Penh"}
+                    currency={inv.currency}
+                    amount={
+                      kind === "Invoice"
+                        ? v.balance > 0.005
+                          ? v.balance
+                          : v.total
+                        : undefined
+                    }
+                    billNumber={kind === "Invoice" ? inv.no : undefined}
+                    fallbackImage={s.khqr}
+                  />
+                  {s.bakongAccountId && (
+                    <div className="mt-1 text-[7pt] grey">
+                      {s.bakongAccountId}
                     </div>
                   )}
-                  <div className="mt-1 text-[7pt] grey">RothVan by V.Neou</div>
                 </div>
               </div>
               <div className="flex-1" />

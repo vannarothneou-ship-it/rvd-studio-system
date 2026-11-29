@@ -32,7 +32,7 @@ describe("BackToTop and scroll helpers", () => {
     vi.restoreAllMocks();
   });
 
-  it("stays hidden under 600 px and appears once scrolled past threshold with 44 px target", () => {
+  it("stays hidden under 400 px and appears once scrolled past threshold with 44 px target", () => {
     render(<BackToTop />);
     expect(screen.queryByRole("button", { name: "Back to top" })).toBeNull();
 
@@ -40,7 +40,7 @@ describe("BackToTop and scroll helpers", () => {
       Object.defineProperty(window, "scrollY", {
         writable: true,
         configurable: true,
-        value: 599,
+        value: 399,
       });
       fireEvent.scroll(window);
     });
@@ -50,7 +50,7 @@ describe("BackToTop and scroll helpers", () => {
       Object.defineProperty(window, "scrollY", {
         writable: true,
         configurable: true,
-        value: 600,
+        value: 400,
       });
       fireEvent.scroll(window);
     });

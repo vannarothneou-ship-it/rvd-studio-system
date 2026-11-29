@@ -9,3 +9,4 @@ coverage/
 
 # Generated framework and deployment output
 .output/
+.wrangler/

@@ -8,8 +8,8 @@ import {
   useDB,
   workspaceBalances,
 } from "@/lib/store";
-import { useState } from "react";
 import { cn } from "@/lib/utils";
+import { useUIStore } from "@/lib/ui-store";
 import type { WorkspaceMode } from "@/components/rv/WorkspaceSwitcher";
 
 export function WorkspaceBalanceCard({
@@ -18,7 +18,9 @@ export function WorkspaceBalanceCard({
   workspace: WorkspaceMode | "studio";
 }) {
   const db = useDB((d) => d);
-  const [showAmounts, setShowAmounts] = useState(true);
+  const privacyHidden = useUIStore((s) => s.privacyHidden);
+  const togglePrivacyHidden = useUIStore((s) => s.togglePrivacyHidden);
+  const showAmounts = !privacyHidden;
   const displayMoney = (value: number, compact = false) =>
     showAmounts ? (compact ? compactMoney(value) : money(value)) : "••••";
   const bal = workspaceBalances(db);
@@ -92,7 +94,7 @@ export function WorkspaceBalanceCard({
             </span>
             <button
               type="button"
-              onClick={() => setShowAmounts((value) => !value)}
+              onClick={togglePrivacyHidden}
               aria-label={
                 showAmounts ? "Hide balance amounts" : "Show balance amounts"
               }
@@ -168,7 +170,7 @@ export function WorkspaceBalanceCard({
           </span>
           <button
             type="button"
-            onClick={() => setShowAmounts((value) => !value)}
+            onClick={togglePrivacyHidden}
             aria-label={
               showAmounts ? "Hide balance amounts" : "Show balance amounts"
             }

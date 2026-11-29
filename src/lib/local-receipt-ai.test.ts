@@ -486,4 +486,12 @@ ol  SJ023994 444 | 015 999 233   អេសុលដា ស`;
     expect(res.amount).toBe(850);
     expect(["Client Payment", "Retainer"]).toContain(res.category);
   });
+
+  it("loads uncompressed traineddata models lazily from /tessdata", async () => {
+    const { getReceiptOcrWorkerOptions } = await import("./local-receipt-ai");
+    expect(getReceiptOcrWorkerOptions()).toEqual({
+      langPath: "/tessdata",
+      gzip: false,
+    });
+  });
 });

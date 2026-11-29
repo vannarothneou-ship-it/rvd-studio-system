@@ -8,6 +8,7 @@ import {
 import { buildPdfFromJpegs } from "@/lib/case-study-export";
 import {
   PILLARS,
+  SCHEMA_VERSION,
   autoBuildCaseStudy,
   cardSpendSeries,
   caseStudyKey,
@@ -35,6 +36,7 @@ import {
   getProjectHealth,
   goalAccount,
   groupLedgerRowsByMonth,
+  invoiceDeleteBlocker,
   invoiceStatus,
   invoiceTotals,
   invoiceView,
@@ -49,6 +51,7 @@ import {
   periodBreakdownBars,
   projectDeleteBlocker,
   recordToUSD,
+  restorePayment,
   safeKhrRate,
   serviceDeleteBlocker,
   personalCategoryTotals,
@@ -149,6 +152,41 @@ describe("relationship-safe deletion", () => {
       "commercial document",
     );
     expect(serviceDeleteBlocker(db, "unlinked-service")).toBeNull();
+  });
+
+  it("blocks invoice deletion while payments are recorded and restores payment snapshots cleanly", () => {
+    const db = getDB();
+    const targetInv = db.invoices.find(
+      (i) => isInvoice(i) && db.payments.some((p) => p.invoiceId === i.id),
+    );
+    expect(targetInv).toBeDefined();
+    if (!targetInv) return;
+
+    const blocker = invoiceDeleteBlocker(db, targetInv.id);
+    expect(blocker).toContain("recorded payment");
+
+    const paymentToDelete = db.payments.find(
+      (p) => p.invoiceId === targetInv.id,
+    )!;
+    const withoutOne = deletePayment(db, paymentToDelete.id);
+    expect(withoutOne.payments.some((p) => p.id === paymentToDelete.id)).toBe(
+      false,
+    );
+
+    const restored = restorePayment(withoutOne, paymentToDelete);
+    expect(restored.payments.some((p) => p.id === paymentToDelete.id)).toBe(
+      true,
+    );
+    expect(invoiceView(targetInv, restored).paid).toBeCloseTo(
+      invoiceView(targetInv, db).paid,
+      2,
+    );
+
+    const noPaysDb = {
+      ...db,
+      payments: db.payments.filter((p) => p.invoiceId !== targetInv.id),
+    };
+    expect(invoiceDeleteBlocker(noPaysDb, targetInv.id)).toBeNull();
   });
 });
 
@@ -1222,7 +1260,7 @@ describe("Phase 1 FX immutability, financial separation, migration & persistence
       },
     };
     const migrated = migrateAndValidateDB(legacyPayload);
-    expect(migrated.schemaVersion).toBe(4);
+    expect(migrated.schemaVersion).toBe(SCHEMA_VERSION);
     expect(migrated.clients).toHaveLength(1);
     expect(safeKhrRate(migrated.settings.khrRate)).toBe(4100);
     expect(migrated.settings.khrRate).toBe(4100);

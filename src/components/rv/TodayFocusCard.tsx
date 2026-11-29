@@ -1,10 +1,12 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
+import { UNDO_DURATION_MS, showUndoToast } from "@/lib/undo";
 import {
   ArrowRight,
   Bell,
   Briefcase,
+  CalendarDays,
   Check,
   CheckCircle2,
   Circle,
@@ -73,12 +75,11 @@ export function TodayFocusCard({
     };
     try {
       setDB((d) => recordPayment(d, payment));
-      toast.success(`Paid ${item.title} (${item.metric})`, {
-        action: {
-          label: "Undo",
-          onClick: () => setDB((d) => deletePayment(d, payment.id)),
-        },
-      });
+      showUndoToast(
+        `Paid ${item.title} (${item.metric})`,
+        () => setDB((d) => deletePayment(d, payment.id)),
+        { variant: "success" },
+      );
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "Could not record payment",
@@ -103,6 +104,7 @@ export function TodayFocusCard({
     );
     setDB((d) => saveDocument(d, converted));
     toast.success(`Created ${converted.no} from ${source.no}`, {
+      duration: UNDO_DURATION_MS,
       action: {
         label: "Open",
         onClick: () =>
@@ -140,18 +142,17 @@ export function TodayFocusCard({
         t.id === task.id ? nextTask : t,
       ),
     }));
-    toast.success(`Completed ${task.title || task.code}`, {
-      action: {
-        label: "Undo",
-        onClick: () =>
-          setDB((d) => ({
-            ...d,
-            workTasks: (d.workTasks ?? []).map((t) =>
-              t.id === prevTask.id ? prevTask : t,
-            ),
-          })),
-      },
-    });
+    showUndoToast(
+      `Completed ${task.title || task.code}`,
+      () =>
+        setDB((d) => ({
+          ...d,
+          workTasks: (d.workTasks ?? []).map((t) =>
+            t.id === prevTask.id ? prevTask : t,
+          ),
+        })),
+      { variant: "success" },
+    );
   };
 
   const handleAdvanceWork = (
@@ -175,18 +176,17 @@ export function TodayFocusCard({
         t.id === task.id ? nextTask : t,
       ),
     }));
-    toast.success(`Moved ${task.title || task.code} → ${nextStage}`, {
-      action: {
-        label: "Undo",
-        onClick: () =>
-          setDB((d) => ({
-            ...d,
-            workTasks: (d.workTasks ?? []).map((t) =>
-              t.id === prevTask.id ? prevTask : t,
-            ),
-          })),
-      },
-    });
+    showUndoToast(
+      `Moved ${task.title || task.code} → ${nextStage}`,
+      () =>
+        setDB((d) => ({
+          ...d,
+          workTasks: (d.workTasks ?? []).map((t) =>
+            t.id === prevTask.id ? prevTask : t,
+          ),
+        })),
+      { variant: "success" },
+    );
   };
 
   const handleMarkProjectDelivered = (
@@ -202,12 +202,11 @@ export function TodayFocusCard({
         delivered: proj.delivered || today(),
       }),
     );
-    toast.success(`Marked ${proj.name} as Delivered`, {
-      action: {
-        label: "Undo",
-        onClick: () => setDB((d) => updateProject(d, prev)),
-      },
-    });
+    showUndoToast(
+      `Marked ${proj.name} as Delivered`,
+      () => setDB((d) => updateProject(d, prev)),
+      { variant: "success" },
+    );
   };
 
   const handleDismissReminder = (
@@ -222,23 +221,52 @@ export function TodayFocusCard({
         r.id === rem.id ? { ...r, dismissedForDate: item.occurrenceDate } : r,
       ),
     }));
-    toast.success(`Cleared "${rem.title}"`, {
-      action: {
-        label: "Undo",
-        onClick: () =>
-          setDB((d) => ({
-            ...d,
-            reminders: (d.reminders ?? []).map((r) => {
-              if (r.id !== rem.id) return r;
-              if (prevDismissed) {
-                return { ...r, dismissedForDate: prevDismissed };
-              }
-              const { dismissedForDate: _omit, ...rest } = r;
-              return rest;
-            }),
-          })),
-      },
-    });
+    showUndoToast(
+      `Cleared "${rem.title}"`,
+      () =>
+        setDB((d) => ({
+          ...d,
+          reminders: (d.reminders ?? []).map((r) => {
+            if (r.id !== rem.id) return r;
+            if (prevDismissed) {
+              return { ...r, dismissedForDate: prevDismissed };
+            }
+            const { dismissedForDate: _omit, ...rest } = r;
+            return rest;
+          }),
+        })),
+      { variant: "success" },
+    );
+  };
+
+  const handleDismissEvent = (
+    item: Extract<TodayActionItem, { kind: "event" }>,
+  ) => {
+    const ev = (db.events ?? []).find((e) => e.id === item.eventId);
+    if (!ev) return;
+    const prevDismissed = ev.dismissedForDate;
+    setDB((d) => ({
+      ...d,
+      events: (d.events ?? []).map((e) =>
+        e.id === ev.id ? { ...e, dismissedForDate: item.occurrenceDate } : e,
+      ),
+    }));
+    showUndoToast(
+      `Cleared "${ev.title}"`,
+      () =>
+        setDB((d) => ({
+          ...d,
+          events: (d.events ?? []).map((e) => {
+            if (e.id !== ev.id) return e;
+            if (prevDismissed) {
+              return { ...e, dismissedForDate: prevDismissed };
+            }
+            const { dismissedForDate: _omit, ...rest } = e;
+            return rest;
+          }),
+        })),
+      { variant: "success" },
+    );
   };
 
   if (queue.length === 0) {
@@ -255,10 +283,10 @@ export function TodayFocusCard({
             </span>
           </div>
           <Link
-            to="/work"
-            className="inline-flex min-h-[36px] items-center gap-1 text-xs font-semibold text-primary hover:underline"
+            to="/calendar"
+            className="inline-flex min-h-[44px] items-center gap-1 text-xs font-semibold text-primary hover:underline"
           >
-            Work schedule <ArrowRight className="h-3.5 w-3.5" />
+            Open calendar <ArrowRight className="h-3.5 w-3.5" />
           </Link>
         </div>
       </Glass>
@@ -321,7 +349,9 @@ export function TodayFocusCard({
                     ? FolderKanban
                     : item.kind === "reminder"
                       ? Bell
-                      : Briefcase;
+                      : item.kind === "event"
+                        ? CalendarDays
+                        : Briefcase;
 
             const urgencyClass =
               item.urgency === "critical"
@@ -389,7 +419,7 @@ export function TodayFocusCard({
                       </Link>
                     ) : (
                       <Link
-                        to="/work"
+                        to="/calendar"
                         className="block truncate text-xs font-semibold text-foreground hover:text-primary sm:text-sm"
                       >
                         {item.title}
@@ -462,10 +492,21 @@ export function TodayFocusCard({
                     <button
                       type="button"
                       onClick={() => handleDismissReminder(item)}
-                      className="inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-lg border border-border bg-secondary px-3 text-xs font-medium text-foreground transition-colors hover:border-positive/45 hover:text-positive active:scale-95"
+                      className="inline-flex min-h-[40px] items-center gap-1 whitespace-nowrap rounded-lg border border-border bg-secondary px-3 text-xs font-medium text-foreground transition-colors hover:border-positive/45 hover:text-positive active:scale-95"
                     >
                       <Check className="h-3.5 w-3.5" />
                       Done
+                    </button>
+                  )}
+
+                  {item.kind === "event" && (
+                    <button
+                      type="button"
+                      onClick={() => handleDismissEvent(item)}
+                      className="inline-flex min-h-[40px] items-center gap-1 whitespace-nowrap rounded-lg border border-border bg-secondary px-3 text-xs font-medium text-foreground transition-colors hover:border-positive/45 hover:text-positive active:scale-95"
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                      Ack
                     </button>
                   )}
                 </div>

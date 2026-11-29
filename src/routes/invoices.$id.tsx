@@ -18,12 +18,20 @@ import {
   ImagePlus,
   Layers,
   Plus,
+  Share2,
+  Sparkles,
   Trash2,
   Upload,
   Users,
   Wallet,
 } from "lucide-react";
 import { InvoiceDoc } from "@/components/rv/InvoiceDoc";
+import { KHQRCard } from "@/components/rv/KHQRCard";
+import { ServicePicker } from "@/components/rv/ServicePicker";
+import { shareDocument } from "@/lib/doc-share";
+import { buildLocalDraft } from "@/ai/brief-and-suggestions";
+import { requestDraftWithGemini } from "@/ai/client";
+import type { DraftKind } from "@/ai/types";
 import {
   Btn,
   F,
@@ -42,12 +50,14 @@ import {
   documentKind,
   fileToDataUrl,
   getDB,
+  invoiceDeleteBlocker,
   invoiceView,
   isInvoice,
   money,
   nextInvoiceNo,
   reconcileProjects,
   recordPayment,
+  restorePayment,
   safeKhrRate,
   saveDocument,
   serviceItem,
@@ -60,6 +70,7 @@ import {
   type Invoice,
   type Item,
 } from "@/lib/store";
+import { showUndoToast } from "@/lib/undo";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/invoices/$id")({
@@ -160,8 +171,8 @@ function Editor() {
   const [tab, setTab] = useState<"form" | "preview">("form");
   const [payOpen, setPayOpen] = useState(false);
   const [newClient, setNewClient] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const [followNote, setFollowNote] = useState("");
+  const [draftBusy, setDraftBusy] = useState<string | null>(null);
   const kind = documentKind(draft);
   type SectionKey =
     "details" | "signatures" | "items" | "photos" | "totals" | "payments";
@@ -192,7 +203,6 @@ function Editor() {
   useEffect(() => {
     if (prevResetKeyRef.current === resetKey) return;
     prevResetKeyRef.current = resetKey;
-    setConfirmDelete(false);
     if (id === "new") {
       setDraft(makeNew(search));
     } else if (stored) {
@@ -314,38 +324,33 @@ function Editor() {
   };
   const del = () => {
     const snap = getDB();
+    const blocker = invoiceDeleteBlocker(snap, draft.id);
+    if (blocker) {
+      toast.error(blocker);
+      return;
+    }
     const deletedDoc = snap.invoices.find((i) => i.id === draft.id) ?? draft;
-    const deletedPays = snap.payments.filter((p) => p.invoiceId === draft.id);
-    setConfirmDelete(false);
     setDB((d) =>
       reconcileProjects({
         ...d,
         invoices: d.invoices.filter((i) => i.id !== draft.id),
-        payments: d.payments.filter((p) => p.invoiceId !== draft.id),
       }),
     );
-    toast.success(`Deleted ${deletedDoc.no || "document"}`, {
-      action: {
-        label: "Undo",
-        onClick: () => {
-          setDB((d) =>
-            reconcileProjects({
-              ...d,
-              invoices: d.invoices.some((i) => i.id === deletedDoc.id)
-                ? d.invoices
-                : [...d.invoices, deletedDoc],
-              payments: [
-                ...d.payments,
-                ...deletedPays.filter(
-                  (dp) => !d.payments.some((ep) => ep.id === dp.id),
-                ),
-              ],
-            }),
-          );
-          toast.success(`Restored ${deletedDoc.no || "document"}`);
-        },
+    showUndoToast(
+      `Deleted ${deletedDoc.no || "document"}`,
+      () => {
+        setDB((d) =>
+          reconcileProjects({
+            ...d,
+            invoices: d.invoices.some((i) => i.id === deletedDoc.id)
+              ? d.invoices
+              : [...d.invoices, deletedDoc],
+          }),
+        );
+        toast.success(`Restored ${deletedDoc.no || "document"}`);
       },
-    });
+      { variant: "success" },
+    );
     nav({ to: "/invoices" });
   };
 
@@ -767,11 +772,41 @@ function Editor() {
                   label="Additional agreement clauses"
                   className="sm:col-span-2"
                 >
-                  <textarea
-                    className="field min-h-32"
-                    value={draft.agreementText ?? ""}
-                    onChange={(e) => up({ agreementText: e.target.value })}
-                  />
+                  <div className="space-y-1.5">
+                    <textarea
+                      className="field min-h-32"
+                      value={draft.agreementText ?? ""}
+                      onChange={(e) => up({ agreementText: e.target.value })}
+                    />
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const client = db.clients.find(
+                            (c) => c.id === draft.clientId,
+                          );
+                          const proj = db.projects.find(
+                            (p) => p.id === draft.projectId,
+                          );
+                          const res = buildLocalDraft(
+                            {
+                              kind: "agreement-clauses",
+                              docNo: draft.no,
+                              clientName: client?.name,
+                              projectName: proj?.name,
+                              dueDate: draft.due,
+                            },
+                            db,
+                          );
+                          up({ agreementText: res.text });
+                        }}
+                        className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-primary/35 bg-primary/10 px-2.5 text-xs font-medium text-primary hover:bg-primary/15"
+                      >
+                        <Sparkles className="h-3 w-3" />
+                        <span>Suggest clauses</span>
+                      </button>
+                    </div>
+                  </div>
                 </F>
               )}
               {kind === "Delivery note" && (
@@ -802,11 +837,39 @@ function Editor() {
             {kind === "Quotation" && (
               <div className="mt-4 space-y-3">
                 <F label="Follow-up note">
-                  <input
-                    className="field"
-                    value={followNote}
-                    onChange={(e) => setFollowNote(e.target.value)}
-                  />
+                  <div className="space-y-1.5">
+                    <input
+                      className="field"
+                      value={followNote}
+                      onChange={(e) => setFollowNote(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const client = db.clients.find(
+                          (c) => c.id === draft.clientId,
+                        );
+                        const proj = db.projects.find(
+                          (p) => p.id === draft.projectId,
+                        );
+                        const res = buildLocalDraft(
+                          {
+                            kind: "follow-up-message",
+                            docNo: draft.no,
+                            clientName: client?.name,
+                            projectName: proj?.name,
+                            dueDate: draft.due,
+                          },
+                          db,
+                        );
+                        setFollowNote(res.text);
+                      }}
+                      className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-primary/35 bg-primary/10 px-2.5 text-xs font-medium text-primary hover:bg-primary/15"
+                    >
+                      <Sparkles className="h-3 w-3" />
+                      <span>Suggest follow-up</span>
+                    </button>
+                  </div>
                 </F>
                 <Btn
                   disabled={!followNote.trim()}
@@ -849,39 +912,34 @@ function Editor() {
           <>
             <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex flex-wrap items-center gap-2">
-                <div className="min-w-0 flex-1 sm:w-56 sm:flex-none">
-                  <Sel
-                    value=""
-                    placeholder="+ From services"
-                    onChange={(sid) => {
-                      const s = db.services.find((x) => x.id === sid);
-                      if (s)
-                        up({
-                          items: [
-                            ...draft.items.filter(
-                              (x) => x.description || x.price,
+                <div className="min-w-0 flex-1 sm:w-64 sm:flex-none">
+                  <ServicePicker
+                    services={db.services}
+                    triggerLabel="+ Pick from services"
+                    title="Add service to document"
+                    onSelect={(s) =>
+                      up({
+                        items: [
+                          ...draft.items.filter(
+                            (x) => x.description || x.price,
+                          ),
+                          serviceItem(
+                            s,
+                            draft.currency,
+                            safeKhrRate(
+                              draft.exchangeRate ?? db.settings.khrRate,
                             ),
-                            serviceItem(
-                              s,
-                              draft.currency,
-                              safeKhrRate(
-                                draft.exchangeRate ?? db.settings.khrRate,
-                              ),
-                            ),
-                          ],
-                        });
-                    }}
-                    options={db.services.map((s) => ({
-                      value: s.id,
-                      label: `${s.code} · ${s.name}`,
-                    }))}
+                          ),
+                        ],
+                      })
+                    }
                   />
                 </div>
                 <Btn
                   onClick={() => up({ items: [...draft.items, blankItem()] })}
-                  className="py-2 text-xs"
+                  className="min-h-[44px] py-2 text-xs sm:min-h-[38px]"
                 >
-                  <Plus className="h-3 w-3" />
+                  <Plus className="h-3.5 w-3.5" />
                   Custom
                 </Btn>
               </div>
@@ -1054,7 +1112,7 @@ function Editor() {
                     </button>
                   </div>
                   <input
-                    className="mt-1 w-full bg-transparent text-[0.65rem] outline-none"
+                    className="mt-1 w-full bg-transparent text-base outline-none sm:text-xs"
                     placeholder="Caption"
                     value={im.caption}
                     onChange={(e) =>
@@ -1094,11 +1152,95 @@ function Editor() {
                 />
               </F>
               <F label="Notes">
-                <input
-                  className="field"
-                  value={draft.notes}
-                  onChange={(e) => up({ notes: e.target.value })}
-                />
+                <div className="space-y-1.5">
+                  <input
+                    className="field"
+                    value={draft.notes}
+                    onChange={(e) => up({ notes: e.target.value })}
+                  />
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const client = db.clients.find(
+                          (c) => c.id === draft.clientId,
+                        );
+                        const proj = db.projects.find(
+                          (p) => p.id === draft.projectId,
+                        );
+                        const draftKind: DraftKind =
+                          kind === "Quotation"
+                            ? "quotation-notes"
+                            : "invoice-notes";
+                        const res = buildLocalDraft(
+                          {
+                            kind: draftKind,
+                            docNo: draft.no,
+                            clientName: client?.name,
+                            projectName: proj?.name,
+                            amountFormatted: money(v.total, draft.currency),
+                            balanceFormatted: money(v.balance, draft.currency),
+                            dueDate: draft.due,
+                            currency: draft.currency,
+                          },
+                          db,
+                        );
+                        up({ notes: res.text });
+                      }}
+                      className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-primary/35 bg-primary/10 px-2.5 text-xs font-medium text-primary hover:bg-primary/15"
+                    >
+                      <Sparkles className="h-3 w-3" />
+                      <span>Suggest note</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={draftBusy === "notes"}
+                      onClick={async () => {
+                        setDraftBusy("notes");
+                        try {
+                          const client = db.clients.find(
+                            (c) => c.id === draft.clientId,
+                          );
+                          const proj = db.projects.find(
+                            (p) => p.id === draft.projectId,
+                          );
+                          const res = await requestDraftWithGemini({
+                            kind:
+                              kind === "Quotation"
+                                ? "quotation-notes"
+                                : kind === "Invoice" && v.balance > 0.005
+                                  ? "payment-reminder"
+                                  : "invoice-notes",
+                            docNo: draft.no,
+                            clientName: client?.name,
+                            projectName: proj?.name,
+                            amountFormatted: money(v.total, draft.currency),
+                            balanceFormatted: money(v.balance, draft.currency),
+                            dueDate: draft.due,
+                            currency: draft.currency,
+                            existingText: draft.notes,
+                          });
+                          up({ notes: res.text });
+                          toast.success("AI draft applied");
+                        } catch (err) {
+                          toast.error(
+                            err instanceof Error
+                              ? err.message
+                              : "AI draft unavailable right now.",
+                          );
+                        } finally {
+                          setDraftBusy(null);
+                        }
+                      }}
+                      className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 text-xs font-medium text-foreground hover:border-primary/45 disabled:opacity-50"
+                    >
+                      <Sparkles className="h-3 w-3 text-primary" />
+                      <span>
+                        {draftBusy === "notes" ? "Polishing…" : "AI polish"}
+                      </span>
+                    </button>
+                  </div>
+                </div>
               </F>
             </div>
             <div className="mt-4 space-y-1 text-sm">
@@ -1182,7 +1324,14 @@ function Editor() {
                           +{money(p.amount, p.currency)}
                         </span>
                         <button
-                          onClick={() => setDB((d) => deletePayment(d, p.id))}
+                          onClick={() => {
+                            const removed = p;
+                            setDB((d) => deletePayment(d, removed.id));
+                            showUndoToast(
+                              `Deleted ${money(removed.amount, removed.currency)} payment`,
+                              () => setDB((d) => restorePayment(d, removed)),
+                            );
+                          }}
                           className="text-muted-foreground hover:text-destructive"
                           aria-label="Delete payment"
                         >
@@ -1195,6 +1344,40 @@ function Editor() {
               )}
             </>
           )}
+        </Glass>
+      )}
+
+      {kind === "Invoice" && (
+        <Glass className="flex flex-wrap items-center justify-between gap-4">
+          <div className="min-w-0 flex-1 space-y-1">
+            <p className="label-mono">Bakong KHQR pay block</p>
+            <p className="text-sm font-semibold text-foreground">
+              {db.settings.bakongAccountId
+                ? `${draft.no} · ${money(v.balance > 0.005 ? v.balance : v.total, draft.currency)}`
+                : "Set Bakong Account ID in Settings to generate dynamic KHQR"}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {db.settings.bakongAccountId
+                ? `Account: ${db.settings.bakongAccountId} · Included automatically on PDF & print`
+                : db.settings.khqr
+                  ? "Using uploaded static KHQR image fallback on PDF."
+                  : "Supports USD (840) and KHR (116) dynamic amount codes."}
+            </p>
+          </div>
+          <KHQRCard
+            compact
+            bakongAccountId={db.settings.bakongAccountId}
+            merchantName={
+              db.settings.bakongMerchantName ||
+              db.settings.abaName ||
+              db.settings.businessName
+            }
+            merchantCity={db.settings.bakongCity || "Phnom Penh"}
+            currency={draft.currency}
+            amount={v.balance > 0.005 ? v.balance : v.total}
+            billNumber={draft.no}
+            fallbackImage={db.settings.khqr}
+          />
         </Glass>
       )}
     </div>
@@ -1275,9 +1458,9 @@ function Editor() {
                           : {}),
                       }}
                       className={cn(
-                        "inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium whitespace-nowrap shrink-0 transition-colors",
+                        "inline-flex min-h-[44px] items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium whitespace-nowrap shrink-0 transition-colors sm:min-h-[32px]",
                         t === kind
-                          ? "border-primary/50 bg-primary/15 text-primary hover:bg-primary/25"
+                          ? "border-primary bg-primary/15 text-primary hover:bg-primary/25"
                           : "border-border bg-muted/50 text-muted-foreground hover:border-primary/40 hover:text-foreground",
                       )}
                     >
@@ -1306,35 +1489,35 @@ function Editor() {
             <div className="flex flex-wrap items-center gap-1.5 border-l border-border/60 pl-2">
               <Link
                 to="/invoices"
-                className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 py-1 text-xs font-medium text-muted-foreground whitespace-nowrap shrink-0 transition-colors hover:border-primary/50 hover:text-foreground"
+                className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 py-1 text-xs font-medium text-muted-foreground whitespace-nowrap shrink-0 transition-colors hover:border-primary/50 hover:text-foreground sm:min-h-[32px]"
               >
                 <FileText className="h-3 w-3" />
                 Documents
               </Link>
               <Link
                 to="/projects"
-                className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 py-1 text-xs font-medium text-muted-foreground whitespace-nowrap shrink-0 transition-colors hover:border-primary/50 hover:text-foreground"
+                className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 py-1 text-xs font-medium text-muted-foreground whitespace-nowrap shrink-0 transition-colors hover:border-primary/50 hover:text-foreground sm:min-h-[32px]"
               >
                 <FolderKanban className="h-3 w-3" />
                 Projects
               </Link>
               <Link
                 to="/clients"
-                className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 py-1 text-xs font-medium text-muted-foreground whitespace-nowrap shrink-0 transition-colors hover:border-primary/50 hover:text-foreground"
+                className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 py-1 text-xs font-medium text-muted-foreground whitespace-nowrap shrink-0 transition-colors hover:border-primary/50 hover:text-foreground sm:min-h-[32px]"
               >
                 <Users className="h-3 w-3" />
                 Clients
               </Link>
               <Link
                 to="/services"
-                className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 py-1 text-xs font-medium text-muted-foreground whitespace-nowrap shrink-0 transition-colors hover:border-primary/50 hover:text-foreground"
+                className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 py-1 text-xs font-medium text-muted-foreground whitespace-nowrap shrink-0 transition-colors hover:border-primary/50 hover:text-foreground sm:min-h-[32px]"
               >
                 <Layers className="h-3 w-3" />
                 Services
               </Link>
               <Link
                 to="/finance"
-                className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 py-1 text-xs font-medium text-muted-foreground whitespace-nowrap shrink-0 transition-colors hover:border-primary/50 hover:text-foreground"
+                className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 py-1 text-xs font-medium text-muted-foreground whitespace-nowrap shrink-0 transition-colors hover:border-primary/50 hover:text-foreground sm:min-h-[32px]"
               >
                 <Briefcase className="h-3 w-3" />
                 Finance
@@ -1421,6 +1604,7 @@ function Editor() {
               <Btn
                 variant="gold"
                 onClick={() => {
+                  const prevDoc = stored;
                   if (
                     save({
                       sent: true,
@@ -1428,7 +1612,15 @@ function Editor() {
                       confirmedOn: draft.confirmedOn || today(),
                     })
                   ) {
-                    toast.success("Marked delivered & project updated");
+                    if (prevDoc) {
+                      showUndoToast(
+                        "Marked delivered & project updated",
+                        () => setDB((d) => saveDocument(d, prevDoc)),
+                        { variant: "success" },
+                      );
+                    } else {
+                      toast.success("Marked delivered & project updated");
+                    }
                   }
                 }}
                 className="text-xs"
@@ -1453,6 +1645,7 @@ function Editor() {
         {!draft.sent && (
           <Btn
             onClick={() => {
+              const prevDoc = stored;
               if (
                 save({
                   sent: true,
@@ -1460,8 +1653,17 @@ function Editor() {
                     ? { followUp: addDays(today(), 3) }
                     : {}),
                 })
-              )
-                toast.success("Marked as sent");
+              ) {
+                if (prevDoc) {
+                  showUndoToast(
+                    "Marked as sent",
+                    () => setDB((d) => saveDocument(d, prevDoc)),
+                    { variant: "success" },
+                  );
+                } else {
+                  toast.success("Marked as sent");
+                }
+              }
             }}
           >
             Mark as sent
@@ -1480,6 +1682,15 @@ function Editor() {
               PDF
             </Btn>
           </Link>
+        )}
+        {!isNew && (
+          <Btn
+            type="button"
+            onClick={() => void shareDocument(draft, client?.name ?? "", v)}
+          >
+            <Share2 className="h-4 w-4" />
+            Share
+          </Btn>
         )}
         <Btn onClick={telegram}>
           <Copy className="h-4 w-4" />
@@ -1522,24 +1733,16 @@ function Editor() {
             />
           </div>
         )}
-        {!isNew &&
-          (confirmDelete ? (
-            <div className="flex items-center gap-1.5">
-              <Btn variant="danger" onClick={del}>
-                Confirm delete?
-              </Btn>
-              <Btn onClick={() => setConfirmDelete(false)}>Cancel</Btn>
-            </div>
-          ) : (
-            <Btn
-              variant="danger"
-              onClick={() => setConfirmDelete(true)}
-              aria-label="Delete document"
-              title="Delete document"
-            >
-              <Trash2 className="h-4 w-4" />
-            </Btn>
-          ))}
+        {!isNew && (
+          <Btn
+            variant="danger"
+            onClick={del}
+            aria-label="Delete document"
+            title="Delete document"
+          >
+            <Trash2 className="h-4 w-4" />
+          </Btn>
+        )}
       </div>
       {draft.sourceId && (
         <Link
@@ -1606,7 +1809,7 @@ function Editor() {
                 }
               }}
               className={cn(
-                "min-h-[34px] rounded-lg border px-3 py-1 text-xs font-medium whitespace-nowrap shrink-0 transition-colors",
+                "min-h-[44px] rounded-lg border px-3 py-1 text-xs font-medium whitespace-nowrap shrink-0 transition-colors sm:min-h-[34px]",
                 isNew && t === kind
                   ? "border-primary bg-primary text-primary-foreground"
                   : "border-border bg-secondary text-muted-foreground hover:border-primary/40 hover:text-foreground",
@@ -1791,7 +1994,15 @@ function PaymentModal({
           50% of balance
         </Btn>
         <Btn
-          onClick={() => setF({ ...f, amount: balance })}
+          onClick={() =>
+            setF({
+              ...f,
+              amount:
+                inv.currency === "KHR"
+                  ? Math.round(balance)
+                  : Math.round(balance * 100) / 100,
+            })
+          }
           className="text-xs"
         >
           Full balance

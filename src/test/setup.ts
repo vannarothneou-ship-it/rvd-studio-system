@@ -1,3 +1,4 @@
+import "fake-indexeddb/auto";
 import "@testing-library/jest-dom/vitest";
 import * as rothvanSeed from "@/lib/rothvan-seed";
 import { registerSeedModule } from "@/lib/store";

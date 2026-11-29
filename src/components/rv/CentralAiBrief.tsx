@@ -13,14 +13,26 @@ import {
   Target,
   TrendingUp,
 } from "lucide-react";
+import { toast } from "sonner";
+import { SkeletonCard } from "@/components/rv/Skeletons";
 import { Glass, SlidingTabs } from "@/components/rv/ui";
 import { categoryIcon } from "@/components/rv/FinanceIcons";
 import {
-  askCentralDB,
   computeCentralIntelligence,
   simulateCashScenario,
   type CentralInsight,
 } from "@/lib/ai-central-engine";
+import {
+  buildDailyBrief,
+  buildWeeklyReview,
+  computeSmartSuggestions,
+} from "@/ai/brief-and-suggestions";
+import {
+  askDataWithGemini,
+  requestBriefNarrativeWithGemini,
+} from "@/ai/client";
+import { askDataLocal } from "@/ai/tools";
+import type { AiAskResponse } from "@/ai/types";
 import { compactMoney, money, shortDate, type DB } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
@@ -76,9 +88,21 @@ export function CentralAiBrief({
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const [query, setQuery] = useState("");
   const [askedQuery, setAskedQuery] = useState("Top spending?");
+  const [briefRange, setBriefRange] = useState<"daily" | "weekly">("daily");
+  const [aiBriefCopy, setAiBriefCopy] = useState<{
+    kind: "daily" | "weekly";
+    summary: string;
+    bullets: string[];
+  } | null>(null);
+  const [briefBusy, setBriefBusy] = useState(false);
+  const [geminiAnswer, setGeminiAnswer] = useState<AiAskResponse | null>(null);
+  const [askBusy, setAskBusy] = useState(false);
   const gradId = useId().replace(/:/g, "");
 
   const snapshot = useMemo(() => computeCentralIntelligence(db), [db]);
+  const dailyBrief = useMemo(() => buildDailyBrief(db), [db]);
+  const weeklyReview = useMemo(() => buildWeeklyReview(db), [db]);
+  const smartSuggestions = useMemo(() => computeSmartSuggestions(db), [db]);
 
   const scenario = useMemo(
     () =>
@@ -90,10 +114,49 @@ export function CentralAiBrief({
     [snapshot, horizonDays, monthlySaveBoostUSD, collectOverduePct],
   );
 
-  const qaResult = useMemo(
-    () => askCentralDB(db, snapshot, askedQuery),
-    [db, snapshot, askedQuery],
+  const localQaResult = useMemo(
+    () => askDataLocal(db, askedQuery),
+    [db, askedQuery],
   );
+  const qaResult = geminiAnswer ?? localQaResult;
+
+  const handleSummarizeBrief = async () => {
+    if (briefBusy) return;
+    setBriefBusy(true);
+    try {
+      const metrics =
+        briefRange === "daily" ? dailyBrief.metrics : weeklyReview.metrics;
+      const res = await requestBriefNarrativeWithGemini(
+        briefRange,
+        metrics,
+        snapshot.refDate,
+      );
+      setAiBriefCopy({ kind: briefRange, ...res });
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not generate AI summary.",
+      );
+    } finally {
+      setBriefBusy(false);
+    }
+  };
+
+  const handleAskGemini = async () => {
+    const q = (query.trim() || askedQuery).trim();
+    if (!q || askBusy) return;
+    setAskedQuery(q);
+    setAskBusy(true);
+    try {
+      const ans = await askDataWithGemini(db, q, snapshot.refDate);
+      setGeminiAnswer(ans);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not ask Gemini right now.",
+      );
+    } finally {
+      setAskBusy(false);
+    }
+  };
 
   const mask = (v: string) => (hideBalances ? "••••" : v);
 
@@ -230,85 +293,174 @@ export function CentralAiBrief({
         </div>
       </div>
 
-      {/* TAB 1: BRIEF */}
+      {/* TAB 1: BRIEF (Daily Brief + Weekly Review + Smart Suggestions) */}
       {tab === "brief" && (
-        <div className="mt-3 divide-y divide-border/60">
-          {snapshot.insights.length === 0 ? (
-            <p className="py-6 text-center text-xs text-muted-foreground">
-              Add transactions, invoices, or work items to generate live
-              cross-ledger insights.
-            </p>
-          ) : (
-            snapshot.insights.map((ins) => {
-              const Icon = insightIcon(ins.severity);
-              const toneCls = insightTone(ins.severity);
-              const isCategoryInspect =
-                onInspectCategory &&
-                ins.area === "Cash" &&
-                (ins.id.startsWith("over-") || ins.id.startsWith("watch-"));
-              const categoryTarget = isCategoryInspect
-                ? ins.id.replace(/^(?:over|watch)-/, "")
-                : null;
-
-              return (
-                <div
-                  key={ins.id}
-                  className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
+        <div className="mt-3 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/35 p-2.5">
+            <div className="inline-flex rounded-lg border border-border bg-background/65 p-0.5">
+              {(["daily", "weekly"] as const).map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => setBriefRange(r)}
+                  className={cn(
+                    "min-h-[34px] rounded-md px-3 text-xs font-semibold capitalize transition-colors",
+                    briefRange === r
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
                 >
-                  <div className="flex min-w-0 items-start gap-2.5">
-                    <Icon className={cn("mt-0.5 h-4 w-4 shrink-0", toneCls)} />
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                        <span
-                          className={cn(
-                            "text-[0.68rem] font-semibold uppercase tracking-wider",
-                            toneCls,
-                          )}
-                        >
-                          {ins.area}
-                        </span>
-                        {ins.metric && (
-                          <span className="font-num text-[0.7rem] font-semibold text-muted-foreground">
-                            ·{" "}
-                            {hideBalances && ins.metric.includes("$")
-                              ? "••••"
-                              : ins.metric}
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-sm font-semibold text-foreground">
-                        {ins.title}
-                      </p>
-                      <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-                        {hideBalances
-                          ? ins.detail.replace(/\$[\d,]+(?:\.\d+)?/g, "••••")
-                          : ins.detail}
-                      </p>
-                    </div>
-                  </div>
+                  {r === "daily" ? "Daily Brief" : "Weekly Review"}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              disabled={briefBusy}
+              onClick={() => void handleSummarizeBrief()}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-primary/35 bg-primary/10 px-3 text-xs font-semibold text-primary hover:bg-primary/15 disabled:opacity-50"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>{briefBusy ? "Summarizing…" : "AI Summary"}</span>
+            </button>
+          </div>
 
-                  {categoryTarget ? (
-                    <button
-                      type="button"
-                      onClick={() => onInspectCategory?.(categoryTarget)}
-                      className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1 self-start rounded-lg border border-border bg-secondary/75 px-3.5 text-xs font-medium text-foreground transition-colors hover:border-primary/45 hover:bg-accent sm:self-center"
-                    >
-                      <span>{ins.actionLabel ?? "Inspect"}</span>
-                      <ArrowRight className="h-3.5 w-3.5 text-primary" />
-                    </button>
-                  ) : ins.actionTo ? (
-                    <Link
-                      to={ins.actionTo}
-                      className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1 self-start rounded-lg border border-border bg-secondary/75 px-3.5 text-xs font-medium text-foreground transition-colors hover:border-primary/45 hover:bg-accent sm:self-center"
-                    >
-                      <span>{ins.actionLabel ?? "Open"}</span>
-                      <ArrowRight className="h-3.5 w-3.5 text-primary" />
-                    </Link>
-                  ) : null}
-                </div>
-              );
-            })
+          {briefBusy && <SkeletonCard lines={2} />}
+
+          <div className="rounded-xl border border-border/60 bg-secondary/35 p-3 text-xs">
+            <p className="font-semibold text-foreground">
+              {hideBalances
+                ? (briefRange === "daily"
+                    ? dailyBrief.headline
+                    : weeklyReview.headline
+                  ).replace(/\$[\d,]+(?:\.\d+)?/g, "••••")
+                : briefRange === "daily"
+                  ? dailyBrief.headline
+                  : weeklyReview.headline}
+            </p>
+            {briefRange === "weekly" && (
+              <ul className="mt-2 space-y-1 text-muted-foreground">
+                {weeklyReview.highlights.map((h) => (
+                  <li key={h}>
+                    ·{" "}
+                    {hideBalances
+                      ? h.replace(/\$[\d,]+(?:\.\d+)?/g, "••••")
+                      : h}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {aiBriefCopy && aiBriefCopy.kind === briefRange && (
+              <div className="mt-2.5 border-t border-border/60 pt-2.5">
+                <p className="font-semibold text-primary">
+                  {aiBriefCopy.summary}
+                </p>
+                {aiBriefCopy.bullets.length > 0 && (
+                  <ul className="mt-1 space-y-0.5 text-muted-foreground">
+                    {aiBriefCopy.bullets.map((b, idx) => (
+                      <li key={idx}>• {b}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
+
+          {smartSuggestions.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {smartSuggestions.slice(0, 3).map((s) => (
+                <Link
+                  key={s.id}
+                  to={s.to ?? "/"}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-border bg-secondary/70 px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:border-primary/45"
+                >
+                  <Sparkles className="h-3 w-3 shrink-0 text-primary" />
+                  <span className="truncate">{s.title}</span>
+                </Link>
+              ))}
+            </div>
           )}
+
+          <div className="divide-y divide-border/60">
+            {snapshot.insights.length === 0 ? (
+              <p className="py-6 text-center text-xs text-muted-foreground">
+                Add transactions, invoices, or work items to generate live
+                cross-ledger insights.
+              </p>
+            ) : (
+              snapshot.insights.map((ins) => {
+                const Icon = insightIcon(ins.severity);
+                const toneCls = insightTone(ins.severity);
+                const isCategoryInspect =
+                  onInspectCategory &&
+                  ins.area === "Cash" &&
+                  (ins.id.startsWith("over-") || ins.id.startsWith("watch-"));
+                const categoryTarget = isCategoryInspect
+                  ? ins.id.replace(/^(?:over|watch)-/, "")
+                  : null;
+
+                return (
+                  <div
+                    key={ins.id}
+                    className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
+                  >
+                    <div className="flex min-w-0 items-start gap-2.5">
+                      <Icon
+                        className={cn("mt-0.5 h-4 w-4 shrink-0", toneCls)}
+                      />
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                          <span
+                            className={cn(
+                              "text-[0.68rem] font-semibold uppercase tracking-wider",
+                              toneCls,
+                            )}
+                          >
+                            {ins.area}
+                          </span>
+                          {ins.metric && (
+                            <span className="font-num text-[0.7rem] font-semibold text-muted-foreground">
+                              ·{" "}
+                              {hideBalances && ins.metric.includes("$")
+                                ? "••••"
+                                : ins.metric}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-sm font-semibold text-foreground">
+                          {ins.title}
+                        </p>
+                        <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+                          {hideBalances
+                            ? ins.detail.replace(/\$[\d,]+(?:\.\d+)?/g, "••••")
+                            : ins.detail}
+                        </p>
+                      </div>
+                    </div>
+
+                    {categoryTarget ? (
+                      <button
+                        type="button"
+                        onClick={() => onInspectCategory?.(categoryTarget)}
+                        className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1 self-start rounded-lg border border-border bg-secondary/75 px-3.5 text-xs font-medium text-foreground transition-colors hover:border-primary/45 hover:bg-accent sm:self-center"
+                      >
+                        <span>{ins.actionLabel ?? "Inspect"}</span>
+                        <ArrowRight className="h-3.5 w-3.5 text-primary" />
+                      </button>
+                    ) : ins.actionTo ? (
+                      <Link
+                        to={ins.actionTo}
+                        className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1 self-start rounded-lg border border-border bg-secondary/75 px-3.5 text-xs font-medium text-foreground transition-colors hover:border-primary/45 hover:bg-accent sm:self-center"
+                      >
+                        <span>{ins.actionLabel ?? "Open"}</span>
+                        <ArrowRight className="h-3.5 w-3.5 text-primary" />
+                      </Link>
+                    ) : null}
+                  </div>
+                );
+              })
+            )}
+          </div>
         </div>
       )}
 
@@ -650,26 +802,38 @@ export function CentralAiBrief({
           <form
             onSubmit={(e) => {
               e.preventDefault();
+              setGeminiAnswer(null);
               setAskedQuery(query.trim() || askedQuery);
             }}
-            className="flex items-center gap-2"
+            className="flex flex-wrap items-center gap-2"
           >
-            <div className="relative flex-1">
+            <div className="relative min-w-[180px] flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Ask about overdue A/R, Food, runway, Debit vs Credit, ODO…"
-                className="field min-h-[42px] w-full pl-9 text-sm"
+                className="field min-h-[44px] w-full pl-9 text-base sm:min-h-[42px] sm:text-sm"
               />
             </div>
             <button
               type="submit"
-              className="inline-flex min-h-[42px] shrink-0 items-center justify-center rounded-xl bg-primary px-4 text-xs font-bold text-primary-foreground transition-transform active:scale-95"
+              className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-xl bg-primary px-4 text-xs font-bold text-primary-foreground transition-transform active:scale-95 sm:min-h-[42px]"
             >
               Ask
             </button>
+            <button
+              type="button"
+              disabled={askBusy}
+              onClick={() => void handleAskGemini()}
+              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-primary/35 bg-primary/10 px-3 text-xs font-semibold text-primary hover:bg-primary/15 disabled:opacity-50 sm:min-h-[42px]"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>{askBusy ? "Asking…" : "Gemini"}</span>
+            </button>
           </form>
+
+          {askBusy && <SkeletonCard lines={2} />}
 
           <div className="flex flex-wrap gap-1.5">
             {QUICK_PROMPTS.map((q) => (
@@ -679,9 +843,10 @@ export function CentralAiBrief({
                 onClick={() => {
                   setQuery(q);
                   setAskedQuery(q);
+                  setGeminiAnswer(null);
                 }}
                 className={cn(
-                  "min-h-[36px] rounded-lg border px-3 text-xs font-medium transition-colors",
+                  "min-h-[38px] rounded-lg border px-3 text-xs font-medium transition-colors",
                   askedQuery === q
                     ? "border-primary bg-primary/15 text-primary"
                     : "border-border bg-secondary/70 text-muted-foreground hover:text-foreground",
@@ -693,6 +858,14 @@ export function CentralAiBrief({
           </div>
 
           <div className="space-y-3 border-t border-border/60 pt-3">
+            {qaResult.toolsUsed.length > 0 && (
+              <p className="text-[0.68rem] font-medium text-muted-foreground">
+                {qaResult.source === "gemini"
+                  ? "Gemini · Verified read-only tools: "
+                  : "Read-only tools: "}
+                {qaResult.toolsUsed.join(", ")}
+              </p>
+            )}
             <p className="text-sm leading-relaxed text-foreground">
               {hideBalances
                 ? qaResult.answer.replace(/\$[\d,]+(?:\.\d+)?/g, "••••")

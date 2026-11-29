@@ -21,6 +21,7 @@ import {
   Bell,
   Briefcase,
   Cake,
+  CalendarClock,
   CalendarDays,
   CalendarPlus,
   Car,
@@ -30,10 +31,14 @@ import {
   ChevronRight,
   Circle,
   Columns3,
+  Copy,
+  Download,
+  ExternalLink,
   Eye,
   EyeOff,
   Flag,
   Layers3,
+  ListTodo,
   Moon,
   Pencil,
   Plus,
@@ -44,9 +49,11 @@ import {
   X,
 } from "lucide-react";
 import {
+  BottomSheet,
   Btn,
   F,
   Glass,
+  Modal,
   Pill,
   Sel,
   SlideDrawer,
@@ -67,9 +74,19 @@ import {
   type CalendarSpecialDay,
 } from "@/lib/kh-holidays";
 import {
+  buildIcsFromDB,
+  downloadIcsFile,
+  getCalendarSubscriptionUrls,
+} from "@/lib/ics";
+import {
   formatOdoKm,
+  getCarOdoStatus,
+  getDueCalendarEvents,
   getDueReminders,
+  getEventsForYear,
   getRemindersForYear,
+  recurrenceLabel,
+  resolveRecurrence,
 } from "@/lib/reminders";
 import {
   DEFAULT_WORK_PROJECTS,
@@ -83,24 +100,58 @@ import {
   money,
   nextWorkStage,
   normalizeWorkStage,
+  projectDeleteBlocker,
   setDB,
   shortDate,
   today,
   uid,
   updateProject,
+  type CalendarEventRecord,
   type CalendarReminder,
   type DB,
   type DesignMedia,
   type Project,
+  type RecurrencePattern,
   type ReminderCategory,
   type ShowcaseWorkItem,
   type WorkTask,
 } from "@/lib/store";
+import { useUIStore } from "@/lib/ui-store";
+import { showUndoToast } from "@/lib/undo";
 import { cn } from "@/lib/utils";
 
 type CalendarSourceScope = "all" | "work" | "studio" | "reminders";
-type ScheduleViewMode = "calendar" | "board";
-type CreateKind = "work" | "studio" | "reminder";
+type ScheduleViewMode = "calendar" | "agenda" | "board";
+type CreateKind = "work" | "studio" | "event" | "reminder";
+
+type RescheduleTarget =
+  | {
+      kind: "work";
+      id: string;
+      title: string;
+      date: string;
+      endDate: string;
+    }
+  | {
+      kind: "studio";
+      id: string;
+      title: string;
+      date: string;
+      endDate: string;
+    }
+  | {
+      kind: "event";
+      id: string;
+      title: string;
+      date: string;
+      endDate: string;
+    }
+  | {
+      kind: "reminder";
+      id: string;
+      title: string;
+      date: string;
+    };
 
 export interface HolidayToggleState {
   khHolidays: boolean;
@@ -203,6 +254,14 @@ function reminderCategoryIcon(category: ReminderCategory) {
 
 const NOTIFY_DAY_OPTIONS = [0, 1, 3, 7, 14] as const;
 
+const RECURRENCE_OPTIONS: { id: RecurrencePattern; label: string }[] = [
+  { id: "none", label: "One-time" },
+  { id: "daily", label: "Daily" },
+  { id: "weekly", label: "Weekly" },
+  { id: "monthly", label: "Monthly" },
+  { id: "yearly", label: "Yearly" },
+];
+
 export function DashboardCalendarCard({
   db,
   className,
@@ -213,7 +272,24 @@ export function DashboardCalendarCard({
   const navigate = useNavigate();
   const todayStr = today();
   const isDesktopMd = useIsDesktopMd();
-  const [sourceScope, setSourceScope] = useState<CalendarSourceScope>("all");
+  const globalScope = useUIStore((s) => s.scope);
+  const [sourceScope, setSourceScope] = useState<CalendarSourceScope>(() =>
+    globalScope === "Studio"
+      ? "studio"
+      : globalScope === "Personal"
+        ? "reminders"
+        : "all",
+  );
+  useEffect(() => {
+    setSourceScope(
+      globalScope === "Studio"
+        ? "studio"
+        : globalScope === "Personal"
+          ? "reminders"
+          : "all",
+    );
+  }, [globalScope]);
+
   const [viewMode, setViewMode] = useState<ScheduleViewMode>("calendar");
   const [calendarCollapsed, setCalendarCollapsed] = useState(false);
   const [holidayToggles, setHolidayToggles] = useState<HolidayToggleState>({
@@ -239,9 +315,21 @@ export function DashboardCalendarCard({
   const [createKind, setCreateKind] = useState<CreateKind>("work");
   const [workDraft, setWorkDraft] = useState<WorkTask | null>(null);
   const [projectDraft, setProjectDraft] = useState<Project | null>(null);
+  const [eventDraft, setEventDraft] = useState<CalendarEventRecord | null>(
+    null,
+  );
   const [reminderDraft, setReminderDraft] = useState<CalendarReminder | null>(
     null,
   );
+
+  // Mobile long-press / quick reschedule + iPhone .ics export modal
+  const [rescheduleTarget, setRescheduleTarget] =
+    useState<RescheduleTarget | null>(null);
+  const [rescheduleDate, setRescheduleDate] = useState<string>(todayStr);
+  const [icsModalOpen, setIcsModalOpen] = useState(false);
+  const [icsIncludeHolidays, setIcsIncludeHolidays] = useState(true);
+  const [icsIncludeSel, setIcsIncludeSel] = useState(true);
+  const longPressTimerRef = useRef<number | null>(null);
 
   // Project / Group management state inside drawer
   const [managingGroups, setManagingGroups] = useState(false);
@@ -259,6 +347,14 @@ export function DashboardCalendarCard({
 
   useEffect(() => {
     setHolidayToggles(loadHolidayToggles());
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (longPressTimerRef.current !== null) {
+        window.clearTimeout(longPressTimerRef.current);
+      }
+    };
   }, []);
 
   const toggleHolidayKind = (key: keyof HolidayToggleState) => {
@@ -316,45 +412,88 @@ export function DashboardCalendarCard({
   }, [specialDays]);
 
   const remindersList = useMemo(() => db.reminders ?? [], [db.reminders]);
+  const calendarEventsList = useMemo(() => db.events ?? [], [db.events]);
 
   const dueAlerts = useMemo(
     () => getDueReminders(remindersList, todayStr),
     [remindersList, todayStr],
   );
 
-  // Fire single-session popup toast for prior-day / today reminders
+  const dueEventAlerts = useMemo(
+    () => getDueCalendarEvents(calendarEventsList, todayStr),
+    [calendarEventsList, todayStr],
+  );
+
+  // Fire single-session popup toast for prior-day / today reminders & milestones
   useEffect(() => {
-    if (dueAlerts.length === 0) return;
-    const unseen = dueAlerts.filter(
+    const unseenRem = dueAlerts.filter(
       (a) =>
-        !alertedToastIdsRef.current.has(`${a.reminder.id}:${a.occurrenceDate}`),
+        !alertedToastIdsRef.current.has(
+          `rm:${a.reminder.id}:${a.occurrenceDate}`,
+        ),
     );
-    if (unseen.length === 0) return;
-    const top = unseen[0]!;
-    alertedToastIdsRef.current.add(`${top.reminder.id}:${top.occurrenceDate}`);
+    const unseenEv = dueEventAlerts.filter(
+      (a) =>
+        !alertedToastIdsRef.current.has(`ev:${a.event.id}:${a.occurrenceDate}`),
+    );
+    if (unseenRem.length === 0 && unseenEv.length === 0) return;
+
+    if (unseenRem.length > 0) {
+      const top = unseenRem[0]!;
+      alertedToastIdsRef.current.add(
+        `rm:${top.reminder.id}:${top.occurrenceDate}`,
+      );
+      const timing =
+        top.daysUntil === 0
+          ? "Today"
+          : top.daysUntil === 1
+            ? "Tomorrow"
+            : `In ${top.daysUntil} days`;
+      const odoStr =
+        top.reminder.category === "car-odo" && top.reminder.odoKm
+          ? ` · ${formatOdoKm(top.reminder.odoKm)}`
+          : "";
+      const totalMore = unseenRem.length - 1 + unseenEv.length;
+      toast.info(`Reminder: ${top.reminder.title || "Upcoming event"}`, {
+        description: `${timing} (${shortDate(top.occurrenceDate)})${odoStr}${
+          totalMore > 0 ? ` · +${totalMore} more alert(s)` : ""
+        }`,
+        duration: 6000,
+      });
+      return;
+    }
+
+    const topEv = unseenEv[0]!;
+    alertedToastIdsRef.current.add(
+      `ev:${topEv.event.id}:${topEv.occurrenceDate}`,
+    );
     const timing =
-      top.daysUntil === 0
+      topEv.daysUntil === 0
         ? "Today"
-        : top.daysUntil === 1
+        : topEv.daysUntil === 1
           ? "Tomorrow"
-          : `In ${top.daysUntil} days`;
-    const odoStr =
-      top.reminder.category === "car-odo" && top.reminder.odoKm
-        ? ` · ${formatOdoKm(top.reminder.odoKm)}`
-        : "";
-    toast.info(`Reminder: ${top.reminder.title || "Upcoming event"}`, {
-      description: `${timing} (${shortDate(top.occurrenceDate)})${odoStr}${
-        unseen.length > 1 ? ` · +${unseen.length - 1} more alert(s)` : ""
-      }`,
-      duration: 6000,
-    });
-  }, [dueAlerts]);
+          : `In ${topEv.daysUntil} days`;
+    toast.info(
+      `${topEv.event.kind === "milestone" ? "Milestone" : "Event"}: ${topEv.event.title}`,
+      {
+        description: `${timing} (${shortDate(topEv.occurrenceDate)})${
+          unseenEv.length > 1 ? ` · +${unseenEv.length - 1} more` : ""
+        }`,
+        duration: 6000,
+      },
+    );
+  }, [dueAlerts, dueEventAlerts]);
 
   const reminderOccurrences = useMemo(() => {
     if (!holidayToggles.reminders && sourceScope !== "reminders") return [];
     const years = [visibleYear - 1, visibleYear, visibleYear + 1];
     return years.flatMap((y) => getRemindersForYear(remindersList, y));
   }, [remindersList, visibleYear, holidayToggles.reminders, sourceScope]);
+
+  const eventOccurrences = useMemo(() => {
+    const years = [visibleYear - 1, visibleYear, visibleYear + 1];
+    return years.flatMap((y) => getEventsForYear(calendarEventsList, y));
+  }, [calendarEventsList, visibleYear]);
 
   const dueFinanceItems = useMemo(() => {
     if (!holidayToggles.financeDue) return [];
@@ -501,12 +640,51 @@ export function DashboardCalendarCard({
           title: `${prefix}${rm.title}${odo}`,
           start: occ.date,
           allDay: true,
-          editable: !rm.repeatYearly,
-          startEditable: !rm.repeatYearly,
+          editable: true,
+          startEditable: true,
           durationEditable: false,
           classNames: ["fc-event-special", "fc-event-reminder"],
         });
       }
+    }
+
+    // Standalone events & project milestones from db.events
+    for (const occ of eventOccurrences) {
+      const ev = occ.event;
+      const matchesScope =
+        sourceScope === "all" ||
+        (sourceScope === "studio" && ev.scope === "Studio") ||
+        (sourceScope === "work" && ev.scope === "Work") ||
+        (sourceScope === "reminders" && ev.scope === "Personal");
+      if (!matchesScope) continue;
+      const prefix =
+        ev.kind === "milestone"
+          ? "[Milestone] "
+          : ev.kind === "deadline"
+            ? "[Deadline] "
+            : "";
+      out.push({
+        id: `ev:${ev.id}:${occ.date}`,
+        title: `${prefix}${ev.title}`,
+        start: occ.date,
+        end: addDays(occ.endDate, 1),
+        allDay: true,
+        editable: true,
+        startEditable: true,
+        durationEditable: resolveRecurrence(ev) === "none",
+        backgroundColor:
+          ev.kind === "milestone"
+            ? "oklch(0.68 0.14 290 / 28%)"
+            : ev.scope === "Studio"
+              ? "color-mix(in oklch, var(--primary) 32%, transparent)"
+              : "oklch(0.68 0.14 210 / 26%)",
+        borderColor:
+          ev.kind === "milestone"
+            ? "oklch(0.68 0.14 290 / 75%)"
+            : "color-mix(in oklch, var(--primary) 72%, transparent)",
+        textColor: "var(--foreground)",
+        classNames: ["fc-event-studio"],
+      });
     }
 
     if (sourceScope === "all" || sourceScope === "studio") {
@@ -563,6 +741,7 @@ export function DashboardCalendarCard({
     sourceScope,
     specialDays,
     reminderOccurrences,
+    eventOccurrences,
     dueFinanceItems,
   ]);
 
@@ -577,13 +756,19 @@ export function DashboardCalendarCard({
         p.status === "In production",
     ).length;
     const remCount = remindersList.length;
+    const evCount = calendarEventsList.length;
     return {
-      all: workCount + studioCount + remCount,
+      all: workCount + studioCount + remCount + evCount,
       work: workCount,
       studio: studioCount,
       reminders: remCount,
     };
-  }, [db.workTasks, db.projects, remindersList.length]);
+  }, [
+    db.workTasks,
+    db.projects,
+    remindersList.length,
+    calendarEventsList.length,
+  ]);
 
   const upcomingSpecials = useMemo(() => {
     return specialDays.filter((s) => s.date >= todayStr).slice(0, 3);
@@ -636,8 +821,31 @@ export function DashboardCalendarCard({
     category: "car-odo",
     notifyDaysBefore: 3,
     repeatYearly: false,
+    recurrence: "none",
     notes: "",
     media: [],
+  });
+
+  const makeBlankEvent = (
+    date: string,
+    endDate: string,
+  ): CalendarEventRecord => ({
+    id: `ev-${uid()}`,
+    title: "",
+    date,
+    ...(endDate > date ? { endDate } : {}),
+    allDay: true,
+    scope:
+      globalScope === "Studio"
+        ? "Studio"
+        : globalScope === "Personal"
+          ? "Personal"
+          : "Work",
+    kind: "event",
+    recurrence: "none",
+    notifyDaysBefore: 1,
+    notes: "",
+    createdAt: new Date().toISOString(),
   });
 
   const openCreateOnRange = (
@@ -656,6 +864,7 @@ export function DashboardCalendarCard({
     setCreateKind(inferred);
     setWorkDraft(makeBlankWorkTask(startDate, end));
     setProjectDraft(makeBlankProject(startDate, end));
+    setEventDraft(makeBlankEvent(startDate, end));
     setReminderDraft(makeBlankReminder(startDate));
     setManagingGroups(false);
     setCreateOpen(true);
@@ -664,6 +873,7 @@ export function DashboardCalendarCard({
   const openEditWorkTask = (task: WorkTask) => {
     setCreateOpen(false);
     setProjectDraft(null);
+    setEventDraft(null);
     setReminderDraft(null);
     setManagingGroups(false);
     setWorkDraft({ ...task, media: task.media ?? [] });
@@ -672,17 +882,32 @@ export function DashboardCalendarCard({
   const openEditProject = (proj: Project) => {
     setCreateOpen(false);
     setWorkDraft(null);
+    setEventDraft(null);
     setReminderDraft(null);
     setManagingGroups(false);
     setProjectDraft({ ...proj, media: proj.media ?? [] });
+  };
+
+  const openEditEvent = (ev: CalendarEventRecord) => {
+    setCreateOpen(false);
+    setWorkDraft(null);
+    setProjectDraft(null);
+    setReminderDraft(null);
+    setManagingGroups(false);
+    setEventDraft({ ...ev });
   };
 
   const openEditReminder = (rm: CalendarReminder) => {
     setCreateOpen(false);
     setWorkDraft(null);
     setProjectDraft(null);
+    setEventDraft(null);
     setManagingGroups(false);
-    setReminderDraft({ ...rm, media: rm.media ?? [] });
+    setReminderDraft({
+      ...rm,
+      recurrence: resolveRecurrence(rm),
+      media: rm.media ?? [],
+    });
   };
 
   const handleDatesSet = (arg: DatesSetArg) => {
@@ -728,10 +953,167 @@ export function DashboardCalendarCard({
       navigate({ to: "/invoices/$id", params: { id: id.slice(4) } });
       return;
     }
+    if (id.startsWith("ev:")) {
+      const evId = id.slice(3).split(":")[0];
+      const ev = calendarEventsList.find((e) => e.id === evId);
+      if (ev) openEditEvent(ev);
+      return;
+    }
     if (id.startsWith("rm:")) {
       const rmId = id.slice(3).split(":")[0];
       const rm = remindersList.find((r) => r.id === rmId);
       if (rm) openEditReminder(rm);
+    }
+  };
+
+  const applyReschedule = (
+    target: RescheduleTarget,
+    newStart: string,
+    newEnd?: string,
+  ) => {
+    if (!newStart) return;
+    if (target.kind === "work") {
+      const task = (db.workTasks ?? []).find((t) => t.id === target.id);
+      if (!task) return;
+      const prev = { ...task };
+      const span =
+        task.startDate && task.dueDate && task.dueDate >= task.startDate
+          ? Math.max(
+              0,
+              Math.round(
+                (Date.parse(task.dueDate + "T00:00:00Z") -
+                  Date.parse(task.startDate + "T00:00:00Z")) /
+                  86400000,
+              ),
+            )
+          : 0;
+      const due =
+        newEnd && newEnd >= newStart ? newEnd : addDays(newStart, span);
+      setDB((d) => ({
+        ...d,
+        workTasks: upsert(d.workTasks ?? [], {
+          ...task,
+          startDate: newStart,
+          dueDate: due,
+          completedDate: task.status === "Completed" ? due : task.completedDate,
+        }),
+      }));
+      showUndoToast(
+        `Moved "${task.title || task.code}" to ${shortDate(newStart)}.`,
+        () =>
+          setDB((d) => ({
+            ...d,
+            workTasks: upsert(d.workTasks ?? [], prev),
+          })),
+      );
+      return;
+    }
+
+    if (target.kind === "studio") {
+      const proj = db.projects.find((p) => p.id === target.id);
+      if (!proj) return;
+      const prev = { ...proj };
+      const span =
+        proj.start && proj.due && proj.due >= proj.start
+          ? Math.max(
+              0,
+              Math.round(
+                (Date.parse(proj.due + "T00:00:00Z") -
+                  Date.parse(proj.start + "T00:00:00Z")) /
+                  86400000,
+              ),
+            )
+          : 0;
+      const due =
+        newEnd && newEnd >= newStart ? newEnd : addDays(newStart, span);
+      setDB((d) => updateProject(d, { ...proj, start: newStart, due }));
+      showUndoToast(`Moved "${proj.name}" to ${shortDate(newStart)}.`, () =>
+        setDB((d) => updateProject(d, prev)),
+      );
+      return;
+    }
+
+    if (target.kind === "event") {
+      const ev = calendarEventsList.find((e) => e.id === target.id);
+      if (!ev) return;
+      const prev = { ...ev };
+      const span =
+        ev.endDate && ev.endDate >= ev.date
+          ? Math.max(
+              0,
+              Math.round(
+                (Date.parse(ev.endDate + "T00:00:00Z") -
+                  Date.parse(ev.date + "T00:00:00Z")) /
+                  86400000,
+              ),
+            )
+          : 0;
+      const end =
+        newEnd && newEnd >= newStart
+          ? newEnd
+          : span > 0
+            ? addDays(newStart, span)
+            : undefined;
+      const updated: CalendarEventRecord = {
+        ...ev,
+        date: newStart,
+        dismissedForDate: "",
+        ...(end ? { endDate: end } : {}),
+      };
+      if (!end) delete updated.endDate;
+      setDB((d) => ({
+        ...d,
+        events: upsert(d.events ?? [], updated),
+      }));
+      showUndoToast(`Moved "${ev.title}" to ${shortDate(newStart)}.`, () =>
+        setDB((d) => ({
+          ...d,
+          events: upsert(d.events ?? [], prev),
+        })),
+      );
+      return;
+    }
+
+    if (target.kind === "reminder") {
+      const rm = remindersList.find((r) => r.id === target.id);
+      if (!rm) return;
+      const prev = { ...rm };
+      setDB((d) => ({
+        ...d,
+        reminders: upsert(d.reminders ?? [], {
+          ...rm,
+          date: newStart,
+          dismissedForDate: "",
+        }),
+      }));
+      showUndoToast(`Moved "${rm.title}" to ${shortDate(newStart)}.`, () =>
+        setDB((d) => ({
+          ...d,
+          reminders: upsert(d.reminders ?? [], prev),
+        })),
+      );
+    }
+  };
+
+  const openReschedule = (target: RescheduleTarget) => {
+    setRescheduleTarget(target);
+    setRescheduleDate(target.date || todayStr);
+  };
+
+  const startLongPress = (target: RescheduleTarget) => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+    }
+    longPressTimerRef.current = window.setTimeout(() => {
+      openReschedule(target);
+      longPressTimerRef.current = null;
+    }, 420);
+  };
+
+  const cancelLongPress = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
     }
   };
 
@@ -753,17 +1135,16 @@ export function DashboardCalendarCard({
         arg.revert();
         return;
       }
-      setDB((d) => ({
-        ...d,
-        workTasks: upsert(d.workTasks ?? [], {
-          ...task,
-          startDate: start,
-          dueDate: due,
-          completedDate: task.status === "Completed" ? due : task.completedDate,
-        }),
-      }));
-      toast.success(
-        `Moved "${task.title || task.code}" to ${shortDate(start)}.`,
+      applyReschedule(
+        {
+          kind: "work",
+          id: task.id,
+          title: task.title || task.code,
+          date: start,
+          endDate: due,
+        },
+        start,
+        due,
       );
       return;
     }
@@ -774,27 +1155,52 @@ export function DashboardCalendarCard({
         arg.revert();
         return;
       }
-      setDB((d) => updateProject(d, { ...proj, start, due }));
-      toast.success(`Moved "${proj.name}" to ${shortDate(start)}.`);
+      applyReschedule(
+        {
+          kind: "studio",
+          id: proj.id,
+          title: proj.name,
+          date: start,
+          endDate: due,
+        },
+        start,
+        due,
+      );
+      return;
+    }
+
+    if (id.startsWith("ev:")) {
+      const evId = id.slice(3).split(":")[0];
+      const ev = calendarEventsList.find((e) => e.id === evId);
+      if (!ev) {
+        arg.revert();
+        return;
+      }
+      applyReschedule(
+        {
+          kind: "event",
+          id: ev.id,
+          title: ev.title,
+          date: start,
+          endDate: due,
+        },
+        start,
+        due,
+      );
       return;
     }
 
     if (id.startsWith("rm:")) {
       const rmId = id.slice(3).split(":")[0];
       const rm = remindersList.find((r) => r.id === rmId);
-      if (!rm || rm.repeatYearly) {
+      if (!rm) {
         arg.revert();
         return;
       }
-      setDB((d) => ({
-        ...d,
-        reminders: upsert(d.reminders ?? [], {
-          ...rm,
-          date: start,
-          dismissedForDate: "",
-        }),
-      }));
-      toast.success(`Moved "${rm.title}" to ${shortDate(start)}.`);
+      applyReschedule(
+        { kind: "reminder", id: rm.id, title: rm.title, date: start },
+        start,
+      );
     }
   };
 
@@ -821,15 +1227,17 @@ export function DashboardCalendarCard({
         arg.revert();
         return;
       }
-      setDB((d) => ({
-        ...d,
-        workTasks: upsert(d.workTasks ?? [], {
-          ...task,
-          startDate: start,
-          dueDate: due,
-        }),
-      }));
-      toast.success(`Updated dates for "${task.title || task.code}".`);
+      applyReschedule(
+        {
+          kind: "work",
+          id: task.id,
+          title: task.title || task.code,
+          date: start,
+          endDate: due,
+        },
+        start,
+        due,
+      );
       return;
     }
 
@@ -839,8 +1247,38 @@ export function DashboardCalendarCard({
         arg.revert();
         return;
       }
-      setDB((d) => updateProject(d, { ...proj, start, due }));
-      toast.success(`Updated dates for "${proj.name}".`);
+      applyReschedule(
+        {
+          kind: "studio",
+          id: proj.id,
+          title: proj.name,
+          date: start,
+          endDate: due,
+        },
+        start,
+        due,
+      );
+      return;
+    }
+
+    if (id.startsWith("ev:")) {
+      const evId = id.slice(3).split(":")[0];
+      const ev = calendarEventsList.find((e) => e.id === evId);
+      if (!ev) {
+        arg.revert();
+        return;
+      }
+      applyReschedule(
+        {
+          kind: "event",
+          id: ev.id,
+          title: ev.title,
+          date: start,
+          endDate: due,
+        },
+        start,
+        due,
+      );
     }
   };
 
@@ -856,10 +1294,16 @@ export function DashboardCalendarCard({
       ...d,
       workTasks: upsert(d.workTasks ?? [], updated),
     }));
-    toast.success(
+    showUndoToast(
       nextDone
         ? `Marked "${task.title || task.code}" Completed`
         : `Reopened "${task.title || task.code}"`,
+      () =>
+        setDB((d) => ({
+          ...d,
+          workTasks: upsert(d.workTasks ?? [], task),
+        })),
+      { variant: "success" },
     );
   };
 
@@ -877,7 +1321,15 @@ export function DashboardCalendarCard({
       ...d,
       workTasks: upsert(d.workTasks ?? [], updated),
     }));
-    toast.success(`"${task.title || task.code}" → ${nextStage}`);
+    showUndoToast(
+      `"${task.title || task.code}" → ${nextStage}`,
+      () =>
+        setDB((d) => ({
+          ...d,
+          workTasks: upsert(d.workTasks ?? [], task),
+        })),
+      { variant: "success" },
+    );
   };
 
   const quickToggleProjectDone = (proj: Project) => {
@@ -890,8 +1342,10 @@ export function DashboardCalendarCard({
         delivered: isDone ? proj.delivered : proj.delivered || todayStr,
       }),
     );
-    toast.success(
+    showUndoToast(
       isDone ? `Reopened "${proj.name}"` : `Marked "${proj.name}" Delivered`,
+      () => setDB((d) => updateProject(d, proj)),
+      { variant: "success" },
     );
   };
 
@@ -906,8 +1360,13 @@ export function DashboardCalendarCard({
         dismissedForDate: occurrenceDate,
       }),
     }));
-    toast.message(
+    showUndoToast(
       `Dismissed "${rm.title}" alert for ${shortDate(occurrenceDate)}.`,
+      () =>
+        setDB((d) => ({
+          ...d,
+          reminders: upsert(d.reminders ?? [], rm),
+        })),
     );
   };
 
@@ -962,6 +1421,7 @@ export function DashboardCalendarCard({
   };
 
   const deleteWorkGroup = (name: string) => {
+    const prevGroups = configuredGroups;
     setDB((d) => {
       const base = d.settings.workProjects?.length
         ? d.settings.workProjects
@@ -975,7 +1435,12 @@ export function DashboardCalendarCard({
         },
       };
     });
-    toast.message(`Removed group "${name}".`);
+    showUndoToast(`Removed group "${name}".`, () =>
+      setDB((d) => ({
+        ...d,
+        settings: { ...d.settings, workProjects: prevGroups },
+      })),
+    );
   };
 
   // Mobile calendar day cells + agenda data
@@ -1001,6 +1466,7 @@ export function DashboardCalendarCard({
       {
         work: number;
         studio: number;
+        event: number;
         reminder: number;
         invoice: number;
         kh: boolean;
@@ -1014,6 +1480,7 @@ export function DashboardCalendarCard({
         cur = {
           work: 0,
           studio: 0,
+          event: 0,
           reminder: 0,
           invoice: 0,
           kh: false,
@@ -1054,6 +1521,17 @@ export function DashboardCalendarCard({
           }
         }
       }
+      for (const occ of eventOccurrences) {
+        const ev = occ.event;
+        const matchesScope =
+          sourceScope === "all" ||
+          (sourceScope === "studio" && ev.scope === "Studio") ||
+          (sourceScope === "work" && ev.scope === "Work") ||
+          (sourceScope === "reminders" && ev.scope === "Personal");
+        if (matchesScope && cellDate >= occ.date && cellDate <= occ.endDate) {
+          touch(cellDate).event += 1;
+        }
+      }
     }
 
     if (sourceScope === "all" || sourceScope === "studio") {
@@ -1085,6 +1563,7 @@ export function DashboardCalendarCard({
     sourceScope,
     dueFinanceItems,
     reminderOccurrences,
+    eventOccurrences,
     specialDays,
   ]);
 
@@ -1116,6 +1595,17 @@ export function DashboardCalendarCard({
             return Boolean(s && e && d >= s && d <= e);
           })
         : [];
+    const calEvents = eventOccurrences
+      .filter((occ) => {
+        const ev = occ.event;
+        const matchesScope =
+          sourceScope === "all" ||
+          (sourceScope === "studio" && ev.scope === "Studio") ||
+          (sourceScope === "work" && ev.scope === "Work") ||
+          (sourceScope === "reminders" && ev.scope === "Personal");
+        return matchesScope && d >= occ.date && d <= occ.endDate;
+      })
+      .map((occ) => occ.event);
     const finance =
       sourceScope === "all" || sourceScope === "studio"
         ? dueFinanceItems.filter((item) => item.date === d)
@@ -1128,13 +1618,148 @@ export function DashboardCalendarCard({
       sourceScope !== "reminders"
         ? specialDays.filter((sp) => sp.date === d)
         : [];
-    return { work, studio, finance, reminders, specials };
+    return { work, studio, calEvents, finance, reminders, specials };
   }, [
     selectedMobileDate,
     sourceScope,
     db.workTasks,
     db.projects,
     dueFinanceItems,
+    reminderOccurrences,
+    eventOccurrences,
+    specialDays,
+  ]);
+
+  // 30-day chronological Agenda timeline (for mobile & desktop Agenda view)
+  const agendaGroups = useMemo(() => {
+    const startWindow = addDays(todayStr, -14);
+    const endWindow = addDays(todayStr, 35);
+    type AgendaEntry =
+      | { id: string; date: string; kind: "work"; task: WorkTask }
+      | { id: string; date: string; kind: "studio"; project: Project }
+      | { id: string; date: string; kind: "event"; event: CalendarEventRecord }
+      | {
+          id: string;
+          date: string;
+          kind: "finance";
+          finance: (typeof dueFinanceItems)[number];
+        }
+      | {
+          id: string;
+          date: string;
+          kind: "reminder";
+          reminder: CalendarReminder;
+        }
+      | {
+          id: string;
+          date: string;
+          kind: "special";
+          special: CalendarSpecialDay;
+        };
+
+    const entries: AgendaEntry[] = [];
+
+    if (sourceScope === "all" || sourceScope === "work") {
+      for (const task of db.workTasks ?? []) {
+        const d = task.dueDate || task.startDate || task.completedDate;
+        if (!d) continue;
+        const done = normalizeWorkStage(task.status) === "Completed";
+        if (d >= todayStr ? d <= endWindow : !done && d >= startWindow) {
+          entries.push({ id: `ag-wt-${task.id}`, date: d, kind: "work", task });
+        }
+      }
+    }
+
+    if (sourceScope === "all" || sourceScope === "studio") {
+      for (const project of db.projects) {
+        const d = project.due || project.start || project.delivered;
+        if (!d) continue;
+        const done =
+          project.status === "Delivered" || project.status === "Closed";
+        if (d >= todayStr ? d <= endWindow : !done && d >= startWindow) {
+          entries.push({
+            id: `ag-prj-${project.id}`,
+            date: d,
+            kind: "studio",
+            project,
+          });
+        }
+      }
+      for (const finance of dueFinanceItems) {
+        if (
+          finance.overdue ||
+          (finance.date >= todayStr && finance.date <= endWindow)
+        ) {
+          entries.push({
+            id: `ag-${finance.id}`,
+            date: finance.date,
+            kind: "finance",
+            finance,
+          });
+        }
+      }
+    }
+
+    for (const occ of eventOccurrences) {
+      const ev = occ.event;
+      const matchesScope =
+        sourceScope === "all" ||
+        (sourceScope === "studio" && ev.scope === "Studio") ||
+        (sourceScope === "work" && ev.scope === "Work") ||
+        (sourceScope === "reminders" && ev.scope === "Personal");
+      if (matchesScope && occ.date >= todayStr && occ.date <= endWindow) {
+        entries.push({
+          id: `ag-ev-${ev.id}-${occ.date}`,
+          date: occ.date,
+          kind: "event",
+          event: ev,
+        });
+      }
+    }
+
+    if (sourceScope === "all" || sourceScope === "reminders") {
+      for (const occ of reminderOccurrences) {
+        if (occ.date >= todayStr && occ.date <= endWindow) {
+          entries.push({
+            id: `ag-rm-${occ.reminder.id}-${occ.date}`,
+            date: occ.date,
+            kind: "reminder",
+            reminder: occ.reminder,
+          });
+        }
+      }
+    }
+
+    if (sourceScope !== "reminders") {
+      for (const special of specialDays) {
+        if (special.date >= todayStr && special.date <= endWindow) {
+          entries.push({
+            id: `ag-sp-${special.id}`,
+            date: special.date,
+            kind: "special",
+            special,
+          });
+        }
+      }
+    }
+
+    const byDate = new Map<string, AgendaEntry[]>();
+    for (const entry of entries) {
+      const list = byDate.get(entry.date);
+      if (list) list.push(entry);
+      else byDate.set(entry.date, [entry]);
+    }
+
+    return Array.from(byDate.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([date, items]) => ({ date, items }));
+  }, [
+    todayStr,
+    sourceScope,
+    db.workTasks,
+    db.projects,
+    dueFinanceItems,
+    eventOccurrences,
     reminderOccurrences,
     specialDays,
   ]);
@@ -1150,14 +1775,20 @@ export function DashboardCalendarCard({
 
   const isEditingWork = !createOpen && Boolean(workDraft);
   const isEditingProject = !createOpen && Boolean(projectDraft);
+  const isEditingEvent = !createOpen && Boolean(eventDraft);
   const isEditingReminder = !createOpen && Boolean(reminderDraft);
   const drawerOpen =
-    createOpen || isEditingWork || isEditingProject || isEditingReminder;
+    createOpen ||
+    isEditingWork ||
+    isEditingProject ||
+    isEditingEvent ||
+    isEditingReminder;
 
   const closeDrawer = () => {
     setCreateOpen(false);
     setWorkDraft(null);
     setProjectDraft(null);
+    setEventDraft(null);
     setReminderDraft(null);
     setManagingGroups(false);
     setRenamingGroup(null);
@@ -1169,17 +1800,23 @@ export function DashboardCalendarCard({
       ? "Edit Work Task"
       : isEditingProject
         ? "Edit Studio Project"
-        : "Edit Reminder";
+        : isEditingEvent
+          ? eventDraft?.kind === "milestone"
+            ? "Edit Milestone"
+            : "Edit Event"
+          : "Edit Reminder";
 
   const drawerSubtitle = createOpen
-    ? "Task, studio project, car ODO, or birthday reminder"
+    ? "Task, studio project, milestone/event, car ODO, or birthday"
     : isEditingWork
       ? (workDraft?.code ?? "Work Task")
       : isEditingProject
         ? (projectDraft?.code ?? "Studio Project")
-        : reminderDraft?.category === "car-odo"
-          ? "Car ODO Maintenance"
-          : "Calendar Reminder";
+        : isEditingEvent
+          ? `${eventDraft?.scope ?? "Work"} · ${eventDraft?.kind ?? "event"}`
+          : reminderDraft?.category === "car-odo"
+            ? "Car ODO Maintenance"
+            : "Calendar Reminder";
 
   const previewMediaFile = (mediaList: DesignMedia[], item: DesignMedia) => {
     setMediaPreview({
@@ -1262,9 +1899,20 @@ export function DashboardCalendarCard({
               }}
               options={[
                 { id: "calendar", label: "Calendar", icon: CalendarDays },
+                { id: "agenda", label: "Agenda", icon: ListTodo },
                 { id: "board", label: "Board", icon: Columns3 },
               ]}
             />
+            <button
+              type="button"
+              onClick={() => setIcsModalOpen(true)}
+              aria-label="Export or subscribe iPhone Calendar (.ics)"
+              title="Export or subscribe iPhone Calendar (.ics)"
+              className="inline-flex h-[36px] shrink-0 items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 text-xs font-semibold text-foreground transition-colors hover:border-primary/45"
+            >
+              <Download className="h-3.5 w-3.5 text-primary" />
+              <span className="hidden sm:inline">.ics</span>
+            </button>
             <button
               type="button"
               onClick={() => setCalendarCollapsed((v) => !v)}
@@ -1274,7 +1922,7 @@ export function DashboardCalendarCard({
               title={
                 calendarCollapsed ? "Show schedule view" : "Hide schedule view"
               }
-              className="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-lg border border-border bg-secondary text-muted-foreground transition-colors hover:border-primary/45 hover:text-foreground"
+              className="inline-flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-lg border border-border bg-secondary text-muted-foreground transition-colors hover:border-primary/45 hover:text-foreground"
             >
               {calendarCollapsed ? (
                 <Eye className="h-4 w-4" />
@@ -1291,7 +1939,7 @@ export function DashboardCalendarCard({
                   selectedMobileDate || todayStr,
                 )
               }
-              className="min-h-[34px] shrink-0 px-3 py-1 text-xs sm:min-h-[34px]"
+              className="min-h-[36px] shrink-0 px-3 py-1 text-xs sm:min-h-[36px]"
             >
               <CalendarPlus className="h-3.5 w-3.5 shrink-0" />
               <span className="hidden sm:inline">Add</span>
@@ -1747,6 +2395,366 @@ export function DashboardCalendarCard({
               </div>
             )}
         </div>
+      ) : viewMode === "agenda" ? (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span>
+              Next 35 days &amp; open items · Hold or tap reschedule on any item
+            </span>
+            <button
+              type="button"
+              onClick={() => setIcsModalOpen(true)}
+              className="inline-flex min-h-[36px] items-center gap-1.5 font-semibold text-primary hover:underline"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Sync with iPhone Calendar
+            </button>
+          </div>
+
+          {agendaGroups.length === 0 ? (
+            <div className="rounded-xl border border-border bg-muted/20 py-8 text-center text-xs text-muted-foreground">
+              Nothing scheduled in the next 35 days under {sourceScope}.
+            </div>
+          ) : (
+            <div className="divide-y divide-border/70 rounded-xl border border-border bg-muted/20">
+              {agendaGroups.map((group) => {
+                const isToday = group.date === todayStr;
+                const isOverdueGroup = group.date < todayStr;
+                return (
+                  <div key={group.date} className="p-3">
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <p
+                        className={cn(
+                          "font-num text-xs font-bold",
+                          isToday
+                            ? "text-primary"
+                            : isOverdueGroup
+                              ? "text-destructive"
+                              : "text-foreground",
+                        )}
+                      >
+                        {isToday
+                          ? `Today · ${shortDate(group.date)}`
+                          : group.date === addDays(todayStr, 1)
+                            ? `Tomorrow · ${shortDate(group.date)}`
+                            : isOverdueGroup
+                              ? `Overdue · ${shortDate(group.date)}`
+                              : shortDate(group.date)}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openCreateOnRange(group.date, group.date)
+                        }
+                        className="inline-flex min-h-[34px] items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        Add
+                      </button>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      {group.items.map((entry) => {
+                        if (entry.kind === "special") {
+                          const sp = entry.special;
+                          return (
+                            <div
+                              key={entry.id}
+                              className="flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-background/45 px-2.5 py-2 text-xs"
+                            >
+                              <div className="min-w-0">
+                                <p className="truncate font-semibold text-foreground">
+                                  {sp.khTitle
+                                    ? `${sp.khTitle} · ${sp.title}`
+                                    : sp.title}
+                                </p>
+                                <p className="truncate text-[0.68rem] text-muted-foreground">
+                                  {sp.kind === "kh-public"
+                                    ? "Cambodia Holiday"
+                                    : sp.kind === "sel"
+                                      ? "Thngai Sel"
+                                      : "Popular Day"}
+                                  {sp.detail ? ` · ${sp.detail}` : ""}
+                                </p>
+                              </div>
+                            </div>
+                          );
+                        }
+
+                        if (entry.kind === "finance") {
+                          const f = entry.finance;
+                          return (
+                            <button
+                              key={entry.id}
+                              type="button"
+                              onClick={() =>
+                                navigate({
+                                  to: "/invoices/$id",
+                                  params: { id: f.invoiceId },
+                                })
+                              }
+                              className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-2 text-left text-xs"
+                            >
+                              <div className="flex min-w-0 items-center gap-2">
+                                <Receipt
+                                  className={cn(
+                                    "h-4 w-4 shrink-0",
+                                    f.overdue
+                                      ? "text-destructive"
+                                      : "text-amber-400",
+                                  )}
+                                />
+                                <div className="min-w-0">
+                                  <p className="truncate font-semibold text-foreground">
+                                    {f.title}
+                                  </p>
+                                  <p className="truncate text-[0.68rem] text-muted-foreground">
+                                    {f.subtitle}
+                                  </p>
+                                </div>
+                              </div>
+                              <span className="font-num shrink-0 font-bold text-foreground">
+                                {f.amountLabel}
+                              </span>
+                            </button>
+                          );
+                        }
+
+                        if (entry.kind === "reminder") {
+                          const rm = entry.reminder;
+                          const Icon = reminderCategoryIcon(rm.category);
+                          const odoStatus = getCarOdoStatus(rm);
+                          const rec = resolveRecurrence(rm);
+                          const resTarget: RescheduleTarget = {
+                            kind: "reminder",
+                            id: rm.id,
+                            title: rm.title,
+                            date: rm.date,
+                          };
+                          return (
+                            <div
+                              key={entry.id}
+                              onTouchStart={() => startLongPress(resTarget)}
+                              onTouchEnd={cancelLongPress}
+                              onTouchMove={cancelLongPress}
+                              className="flex min-h-[44px] items-center justify-between gap-2 rounded-lg border border-positive/35 bg-positive/10 px-2.5 py-2 text-xs"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => openEditReminder(rm)}
+                                className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                              >
+                                <Icon className="h-4 w-4 shrink-0 text-positive" />
+                                <div className="min-w-0">
+                                  <p className="truncate font-semibold text-foreground">
+                                    {rm.title}
+                                  </p>
+                                  <p className="font-num truncate text-[0.68rem] text-muted-foreground">
+                                    {rm.category}
+                                    {rec !== "none"
+                                      ? ` · ${recurrenceLabel(rec)}`
+                                      : ""}
+                                    {odoStatus ? ` · ${odoStatus.label}` : ""}
+                                  </p>
+                                </div>
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Reschedule ${rm.title}`}
+                                onClick={() => openReschedule(resTarget)}
+                                className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
+                              >
+                                <CalendarClock className="h-4 w-4" />
+                              </button>
+                            </div>
+                          );
+                        }
+
+                        if (entry.kind === "event") {
+                          const ev = entry.event;
+                          const rec = resolveRecurrence(ev);
+                          const resTarget: RescheduleTarget = {
+                            kind: "event",
+                            id: ev.id,
+                            title: ev.title,
+                            date: ev.date,
+                            endDate: ev.endDate ?? ev.date,
+                          };
+                          return (
+                            <div
+                              key={entry.id}
+                              onTouchStart={() => startLongPress(resTarget)}
+                              onTouchEnd={cancelLongPress}
+                              onTouchMove={cancelLongPress}
+                              className="flex min-h-[44px] items-center justify-between gap-2 rounded-lg border border-primary/35 bg-primary/10 px-2.5 py-2 text-xs"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => openEditEvent(ev)}
+                                className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                              >
+                                <Flag className="h-4 w-4 shrink-0 text-primary" />
+                                <div className="min-w-0">
+                                  <p className="truncate font-semibold text-foreground">
+                                    {ev.title}
+                                  </p>
+                                  <p className="truncate text-[0.68rem] text-muted-foreground">
+                                    {ev.scope} · {ev.kind}
+                                    {rec !== "none"
+                                      ? ` · ${recurrenceLabel(rec)}`
+                                      : ""}
+                                  </p>
+                                </div>
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Reschedule ${ev.title}`}
+                                onClick={() => openReschedule(resTarget)}
+                                className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
+                              >
+                                <CalendarClock className="h-4 w-4" />
+                              </button>
+                            </div>
+                          );
+                        }
+
+                        if (entry.kind === "studio") {
+                          const proj = entry.project;
+                          const done =
+                            proj.status === "Delivered" ||
+                            proj.status === "Closed";
+                          const resTarget: RescheduleTarget = {
+                            kind: "studio",
+                            id: proj.id,
+                            title: proj.name,
+                            date: proj.start || proj.due,
+                            endDate: proj.due || proj.start,
+                          };
+                          return (
+                            <div
+                              key={entry.id}
+                              onTouchStart={() => startLongPress(resTarget)}
+                              onTouchEnd={cancelLongPress}
+                              onTouchMove={cancelLongPress}
+                              className="flex min-h-[44px] items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-2 text-xs"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => quickToggleProjectDone(proj)}
+                                aria-label={
+                                  done
+                                    ? `Reopen ${proj.name}`
+                                    : `Complete ${proj.name}`
+                                }
+                                className="grid h-10 w-10 shrink-0 place-items-center rounded-lg hover:bg-accent"
+                              >
+                                {done ? (
+                                  <CheckCircle2 className="h-4 w-4 text-positive" />
+                                ) : (
+                                  <Circle className="h-4 w-4 text-primary" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openEditProject(proj)}
+                                className="min-w-0 flex-1 text-left"
+                              >
+                                <p
+                                  className={cn(
+                                    "truncate font-semibold text-foreground",
+                                    done && "line-through opacity-65",
+                                  )}
+                                >
+                                  {proj.name}
+                                </p>
+                                <p className="truncate text-[0.68rem] text-muted-foreground">
+                                  Studio · {proj.status}
+                                </p>
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Reschedule ${proj.name}`}
+                                onClick={() => openReschedule(resTarget)}
+                                className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
+                              >
+                                <CalendarClock className="h-4 w-4" />
+                              </button>
+                            </div>
+                          );
+                        }
+
+                        const task = entry.task;
+                        const stage = normalizeWorkStage(task.status);
+                        const done = stage === "Completed";
+                        const proj = workTaskProjectName(task);
+                        const meta = workProjectMeta(proj);
+                        const resTarget: RescheduleTarget = {
+                          kind: "work",
+                          id: task.id,
+                          title: task.title || task.code,
+                          date: task.startDate || task.dueDate,
+                          endDate: task.dueDate || task.startDate || "",
+                        };
+                        return (
+                          <div
+                            key={entry.id}
+                            onTouchStart={() => startLongPress(resTarget)}
+                            onTouchEnd={cancelLongPress}
+                            onTouchMove={cancelLongPress}
+                            className="flex min-h-[44px] items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-2 text-xs"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => quickToggleWorkDone(task)}
+                              aria-label={
+                                done
+                                  ? `Reopen ${task.title || task.code}`
+                                  : `Complete ${task.title || task.code}`
+                              }
+                              className="grid h-10 w-10 shrink-0 place-items-center rounded-lg hover:bg-accent"
+                            >
+                              {done ? (
+                                <CheckCircle2 className="h-4 w-4 text-positive" />
+                              ) : (
+                                <Circle className="h-4 w-4 text-muted-foreground" />
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openEditWorkTask(task)}
+                              className="min-w-0 flex-1 text-left"
+                            >
+                              <p
+                                className={cn(
+                                  "truncate font-semibold text-foreground",
+                                  done && "line-through opacity-65",
+                                )}
+                              >
+                                {task.title || task.code}
+                              </p>
+                              <p className="truncate text-[0.68rem] text-muted-foreground">
+                                {proj ? `${meta.shortCode} · ` : ""}
+                                {stage}
+                              </p>
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Reschedule ${task.title || task.code}`}
+                              onClick={() => openReschedule(resTarget)}
+                              className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
+                            >
+                              <CalendarClock className="h-4 w-4" />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
       ) : !isDesktopMd ? (
         /* Mobile Responsive Touch Calendar + Selected Day Agenda (< 768px) */
         <div className="space-y-3">
@@ -1837,6 +2845,9 @@ export function DashboardCalendarCard({
                       {marks && marks.studio > 0 && (
                         <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
                       )}
+                      {marks && marks.event > 0 && (
+                        <span className="h-1.5 w-1.5 rounded-full bg-violet-400" />
+                      )}
                       {marks && marks.invoice > 0 && (
                         <span className="h-1.5 w-1.5 rounded-full bg-orange-400" />
                       )}
@@ -1870,10 +2881,11 @@ export function DashboardCalendarCard({
                 <p className="text-[0.68rem] text-muted-foreground">
                   {selectedAgenda.work.length +
                     selectedAgenda.studio.length +
+                    selectedAgenda.calEvents.length +
                     selectedAgenda.finance.length +
                     selectedAgenda.reminders.length +
                     selectedAgenda.specials.length}{" "}
-                  item(s) on this date
+                  item(s) · Hold any item to reschedule
                 </p>
               </div>
               <div className="flex items-center gap-1.5">
@@ -1886,7 +2898,7 @@ export function DashboardCalendarCard({
                       "reminder",
                     )
                   }
-                  className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-positive/40 bg-positive/15 px-2.5 text-[0.7rem] font-semibold text-positive"
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-positive/40 bg-positive/15 px-2.5 text-[0.7rem] font-semibold text-positive"
                 >
                   <Bell className="h-3 w-3" />
                   <span>+ Alert</span>
@@ -1896,7 +2908,7 @@ export function DashboardCalendarCard({
                   onClick={() =>
                     openCreateOnRange(selectedMobileDate, selectedMobileDate)
                   }
-                  className="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-primary px-3 text-[0.7rem] font-semibold text-primary-foreground"
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-primary px-3 text-[0.7rem] font-semibold text-primary-foreground"
                 >
                   <Plus className="h-3 w-3" />
                   <span>Add</span>
@@ -1906,6 +2918,7 @@ export function DashboardCalendarCard({
 
             {selectedAgenda.specials.length === 0 &&
             selectedAgenda.reminders.length === 0 &&
+            selectedAgenda.calEvents.length === 0 &&
             selectedAgenda.finance.length === 0 &&
             selectedAgenda.work.length === 0 &&
             selectedAgenda.studio.length === 0 ? (
@@ -1925,7 +2938,7 @@ export function DashboardCalendarCard({
                       })
                     }
                     className={cn(
-                      "flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-xs transition-colors",
+                      "flex min-h-[44px] w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-xs transition-colors",
                       item.overdue
                         ? "border-destructive/45 bg-destructive/12 text-foreground"
                         : "border-amber-500/40 bg-amber-500/12 text-foreground",
@@ -1975,34 +2988,91 @@ export function DashboardCalendarCard({
                   </div>
                 ))}
 
+                {selectedAgenda.calEvents.map((ev) => {
+                  const rec = resolveRecurrence(ev);
+                  const resTarget: RescheduleTarget = {
+                    kind: "event",
+                    id: ev.id,
+                    title: ev.title,
+                    date: ev.date,
+                    endDate: ev.endDate ?? ev.date,
+                  };
+                  return (
+                    <div
+                      key={ev.id}
+                      onTouchStart={() => startLongPress(resTarget)}
+                      onTouchEnd={cancelLongPress}
+                      onTouchMove={cancelLongPress}
+                      className="flex min-h-[44px] items-center justify-between gap-2 rounded-lg border border-primary/40 bg-primary/10 px-2.5 py-2 text-xs text-foreground"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => openEditEvent(ev)}
+                        className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                      >
+                        <Flag className="h-3.5 w-3.5 shrink-0 text-primary" />
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold">{ev.title}</p>
+                          <p className="truncate text-[0.68rem] text-muted-foreground">
+                            {ev.scope} · {ev.kind}
+                            {rec !== "none" ? ` · ${recurrenceLabel(rec)}` : ""}
+                          </p>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Reschedule ${ev.title}`}
+                        onClick={() => openReschedule(resTarget)}
+                        className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
+                      >
+                        <CalendarClock className="h-4 w-4" />
+                      </button>
+                    </div>
+                  );
+                })}
+
                 {selectedAgenda.reminders.map((rm) => {
                   const Icon = reminderCategoryIcon(rm.category);
                   const odoText =
                     rm.category === "car-odo" ? formatOdoKm(rm.odoKm) : "";
+                  const resTarget: RescheduleTarget = {
+                    kind: "reminder",
+                    id: rm.id,
+                    title: rm.title,
+                    date: rm.date,
+                  };
                   return (
-                    <button
+                    <div
                       key={rm.id}
-                      type="button"
-                      onClick={() => openEditReminder(rm)}
-                      className="flex w-full items-center justify-between gap-2 rounded-lg border border-positive/40 bg-positive/12 px-2.5 py-2 text-left text-xs text-foreground"
+                      onTouchStart={() => startLongPress(resTarget)}
+                      onTouchEnd={cancelLongPress}
+                      onTouchMove={cancelLongPress}
+                      className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-lg border border-positive/40 bg-positive/12 px-2.5 py-2 text-left text-xs text-foreground"
                     >
-                      <div className="flex min-w-0 items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => openEditReminder(rm)}
+                        className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                      >
                         <Icon className="h-3.5 w-3.5 shrink-0 text-positive" />
                         <div className="min-w-0">
                           <p className="truncate font-semibold">{rm.title}</p>
-                          {rm.notes && (
-                            <p className="truncate text-[0.68rem] opacity-80">
-                              {rm.notes}
+                          {(odoText || rm.notes) && (
+                            <p className="font-num truncate text-[0.68rem] opacity-80">
+                              {[odoText, rm.notes].filter(Boolean).join(" · ")}
                             </p>
                           )}
                         </div>
-                      </div>
-                      {odoText && (
-                        <span className="font-num shrink-0 rounded-md bg-positive/20 px-2 py-0.5 text-[0.65rem] font-bold text-positive">
-                          {odoText}
-                        </span>
-                      )}
-                    </button>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Reschedule ${rm.title}`}
+                        onClick={() => openReschedule(resTarget)}
+                        className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
+                      >
+                        <CalendarClock className="h-4 w-4" />
+                      </button>
+                    </div>
                   );
                 })}
 
@@ -2012,10 +3082,20 @@ export function DashboardCalendarCard({
                   const proj = workTaskProjectName(task);
                   const meta = workProjectMeta(proj);
                   const ProjIcon = meta.icon;
+                  const resTarget: RescheduleTarget = {
+                    kind: "work",
+                    id: task.id,
+                    title: task.title || task.code,
+                    date: task.startDate || task.dueDate,
+                    endDate: task.dueDate || task.startDate || "",
+                  };
                   return (
                     <div
                       key={task.id}
-                      className="flex items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-2 text-xs"
+                      onTouchStart={() => startLongPress(resTarget)}
+                      onTouchEnd={cancelLongPress}
+                      onTouchMove={cancelLongPress}
+                      className="flex min-h-[44px] items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-2 text-xs"
                     >
                       <button
                         type="button"
@@ -2025,7 +3105,7 @@ export function DashboardCalendarCard({
                             ? `Reopen ${task.title || task.code}`
                             : `Complete ${task.title || task.code}`
                         }
-                        className="grid h-8 w-8 shrink-0 place-items-center rounded-lg hover:bg-accent"
+                        className="grid h-10 w-10 shrink-0 place-items-center rounded-lg hover:bg-accent"
                       >
                         {done ? (
                           <CheckCircle2 className="h-4 w-4 text-positive" />
@@ -2057,6 +3137,14 @@ export function DashboardCalendarCard({
                           </span>
                         </p>
                       </button>
+                      <button
+                        type="button"
+                        aria-label={`Reschedule ${task.title || task.code}`}
+                        onClick={() => openReschedule(resTarget)}
+                        className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
+                      >
+                        <CalendarClock className="h-4 w-4" />
+                      </button>
                     </div>
                   );
                 })}
@@ -2064,10 +3152,20 @@ export function DashboardCalendarCard({
                 {selectedAgenda.studio.map((proj) => {
                   const done =
                     proj.status === "Delivered" || proj.status === "Closed";
+                  const resTarget: RescheduleTarget = {
+                    kind: "studio",
+                    id: proj.id,
+                    title: proj.name,
+                    date: proj.start || proj.due,
+                    endDate: proj.due || proj.start,
+                  };
                   return (
                     <div
                       key={proj.id}
-                      className="flex items-center gap-2 rounded-lg border border-primary/35 bg-primary/10 px-2.5 py-2 text-xs"
+                      onTouchStart={() => startLongPress(resTarget)}
+                      onTouchEnd={cancelLongPress}
+                      onTouchMove={cancelLongPress}
+                      className="flex min-h-[44px] items-center gap-2 rounded-lg border border-primary/35 bg-primary/10 px-2.5 py-2 text-xs"
                     >
                       <button
                         type="button"
@@ -2075,7 +3173,7 @@ export function DashboardCalendarCard({
                         aria-label={
                           done ? `Reopen ${proj.name}` : `Complete ${proj.name}`
                         }
-                        className="grid h-8 w-8 shrink-0 place-items-center rounded-lg hover:bg-accent"
+                        className="grid h-10 w-10 shrink-0 place-items-center rounded-lg hover:bg-accent"
                       >
                         {done ? (
                           <CheckCircle2 className="h-4 w-4 text-positive" />
@@ -2100,6 +3198,14 @@ export function DashboardCalendarCard({
                           Studio · {proj.status}
                         </p>
                       </button>
+                      <button
+                        type="button"
+                        aria-label={`Reschedule ${proj.name}`}
+                        onClick={() => openReschedule(resTarget)}
+                        className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
+                      >
+                        <CalendarClock className="h-4 w-4" />
+                      </button>
                     </div>
                   );
                 })}
@@ -2123,6 +3229,7 @@ export function DashboardCalendarCard({
             selectMirror
             eventStartEditable
             eventDurationEditable
+            eventLongPressDelay={260}
             dayMaxEvents={3}
             events={events}
             datesSet={handleDatesSet}
@@ -2135,7 +3242,7 @@ export function DashboardCalendarCard({
         </div>
       )}
 
-      {/* Create / Edit Work Task, Studio Project, or Reminder Drawer */}
+      {/* Create / Edit Work Task, Studio Project, Event / Milestone, or Reminder Drawer */}
       <SlideDrawer
         open={drawerOpen}
         onClose={closeDrawer}
@@ -2154,6 +3261,7 @@ export function DashboardCalendarCard({
               options={[
                 { id: "work", label: "Work Task", icon: Layers3 },
                 { id: "studio", label: "Project", icon: Briefcase },
+                { id: "event", label: "Milestone", icon: Flag },
                 { id: "reminder", label: "Reminder", icon: Bell },
               ]}
             />
@@ -2340,7 +3448,7 @@ export function DashboardCalendarCard({
                       })}
                     </div>
                     <input
-                      className="field text-xs"
+                      className="field text-base sm:text-xs"
                       placeholder="Or type custom project name…"
                       value={workDraft.projectName ?? ""}
                       onChange={(e) =>
@@ -2356,7 +3464,7 @@ export function DashboardCalendarCard({
                   <div className="space-y-2 rounded-2xl border border-border bg-muted/30 p-3">
                     <div className="flex gap-1.5">
                       <input
-                        className="field py-1.5 text-xs"
+                        className="field py-1.5 text-base sm:text-xs"
                         placeholder="New project group (e.g. Personal, Client X)…"
                         value={newGroupName}
                         onChange={(e) => setNewGroupName(e.target.value)}
@@ -2386,7 +3494,7 @@ export function DashboardCalendarCard({
                           {renamingGroup === grp ? (
                             <div className="flex flex-1 items-center gap-1.5">
                               <input
-                                className="field py-1 text-xs"
+                                className="field py-1 text-base sm:text-xs"
                                 value={renameValue}
                                 onChange={(e) => setRenameValue(e.target.value)}
                                 autoFocus
@@ -2519,13 +3627,24 @@ export function DashboardCalendarCard({
                       type="button"
                       variant="danger"
                       onClick={() => {
+                        const removed =
+                          (db.workTasks ?? []).find(
+                            (x) => x.id === workDraft.id,
+                          ) ?? workDraft;
                         setDB((d) => ({
                           ...d,
                           workTasks: (d.workTasks ?? []).filter(
-                            (x) => x.id !== workDraft.id,
+                            (x) => x.id !== removed.id,
                           ),
                         }));
-                        toast.message("Work task deleted.");
+                        showUndoToast(
+                          `Deleted "${removed.title || removed.code || "task"}"`,
+                          () =>
+                            setDB((d) => ({
+                              ...d,
+                              workTasks: upsert(d.workTasks ?? [], removed),
+                            })),
+                        );
                         closeDrawer();
                       }}
                     >
@@ -2748,13 +3867,27 @@ export function DashboardCalendarCard({
                       type="button"
                       variant="danger"
                       onClick={() => {
+                        const blocker = projectDeleteBlocker(
+                          db,
+                          projectDraft.id,
+                        );
+                        if (blocker) {
+                          toast.error(blocker);
+                          return;
+                        }
+                        const removed =
+                          db.projects.find((x) => x.id === projectDraft.id) ??
+                          projectDraft;
                         setDB((d) => ({
                           ...d,
                           projects: d.projects.filter(
-                            (x) => x.id !== projectDraft.id,
+                            (x) => x.id !== removed.id,
                           ),
                         }));
-                        toast.message("Studio project removed.");
+                        showUndoToast(
+                          `Deleted project "${removed.name || removed.code || "project"}"`,
+                          () => setDB((d) => updateProject(d, removed)),
+                        );
                         closeDrawer();
                       }}
                     >
@@ -2790,6 +3923,255 @@ export function DashboardCalendarCard({
             </form>
           )}
 
+        {/* EVENT / MILESTONE FORM */}
+        {(isEditingEvent || (createOpen && createKind === "event")) &&
+          eventDraft && (
+            <form
+              className="grid grid-cols-2 gap-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!eventDraft.title.trim()) {
+                  toast.error("Enter an event or milestone title.");
+                  return;
+                }
+                if (
+                  eventDraft.endDate &&
+                  eventDraft.endDate < eventDraft.date
+                ) {
+                  toast.error("End date cannot be before start date.");
+                  return;
+                }
+                const cleaned: CalendarEventRecord = {
+                  ...eventDraft,
+                  title: eventDraft.title.trim(),
+                  dismissedForDate: "",
+                  notifyDaysBefore: Math.max(
+                    0,
+                    Number(eventDraft.notifyDaysBefore) || 0,
+                  ),
+                };
+                setDB((d) => ({
+                  ...d,
+                  events: upsert(d.events ?? [], cleaned),
+                }));
+                toast.success(
+                  `Saved "${cleaned.title}" (${shortDate(cleaned.date)}).`,
+                );
+                closeDrawer();
+              }}
+            >
+              <F label="Title" className="col-span-2">
+                <input
+                  className="field"
+                  placeholder="e.g. Client Brand Reveal or Print Deadline"
+                  value={eventDraft.title}
+                  onChange={(e) =>
+                    setEventDraft({ ...eventDraft, title: e.target.value })
+                  }
+                  required
+                />
+              </F>
+
+              <F label="Type" className="col-span-1">
+                <Sel
+                  value={eventDraft.kind}
+                  onChange={(v) =>
+                    setEventDraft({
+                      ...eventDraft,
+                      kind: v as CalendarEventRecord["kind"],
+                    })
+                  }
+                  options={[
+                    { value: "event", label: "Event" },
+                    { value: "milestone", label: "Milestone" },
+                    { value: "deadline", label: "Deadline" },
+                  ]}
+                />
+              </F>
+
+              <F label="Scope" className="col-span-1">
+                <Sel
+                  value={eventDraft.scope}
+                  onChange={(v) =>
+                    setEventDraft({
+                      ...eventDraft,
+                      scope: v as CalendarEventRecord["scope"],
+                    })
+                  }
+                  options={[
+                    { value: "Work", label: "Work" },
+                    { value: "Studio", label: "Studio" },
+                    { value: "Personal", label: "Personal" },
+                  ]}
+                />
+              </F>
+
+              <F label="Start date" className="col-span-1">
+                <input
+                  type="date"
+                  className="field font-num"
+                  value={eventDraft.date}
+                  onChange={(e) =>
+                    setEventDraft({
+                      ...eventDraft,
+                      date: e.target.value,
+                      ...(eventDraft.endDate &&
+                      eventDraft.endDate < e.target.value
+                        ? { endDate: e.target.value }
+                        : {}),
+                    })
+                  }
+                  required
+                />
+              </F>
+
+              <F label="End date (optional)" className="col-span-1">
+                <input
+                  type="date"
+                  className="field font-num"
+                  value={eventDraft.endDate ?? ""}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (!val) {
+                      const { endDate: _drop, ...rest } = eventDraft;
+                      setEventDraft(rest);
+                    } else {
+                      setEventDraft({ ...eventDraft, endDate: val });
+                    }
+                  }}
+                />
+              </F>
+
+              <F label="Linked project" className="col-span-2">
+                <Sel
+                  value={eventDraft.projectId ?? ""}
+                  onChange={(v) => {
+                    if (!v) {
+                      const { projectId: _drop, ...rest } = eventDraft;
+                      setEventDraft(rest);
+                    } else {
+                      setEventDraft({ ...eventDraft, projectId: v });
+                    }
+                  }}
+                  options={[
+                    { value: "", label: "No linked project" },
+                    ...db.projects.map((p) => ({
+                      value: p.id,
+                      label: `${p.code} · ${p.name}`,
+                    })),
+                  ]}
+                />
+              </F>
+
+              <div className="col-span-2">
+                <p className="label-mono mb-1.5">Recurrence</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {RECURRENCE_OPTIONS.map((opt) => {
+                    const active = resolveRecurrence(eventDraft) === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() =>
+                          setEventDraft({ ...eventDraft, recurrence: opt.id })
+                        }
+                        className={cn(
+                          "min-h-[34px] rounded-lg border px-3 text-xs font-semibold transition-colors",
+                          active
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "border-border bg-secondary text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="col-span-2">
+                <p className="label-mono mb-1.5">Popup alert before event</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {NOTIFY_DAY_OPTIONS.map((days) => {
+                    const active = (eventDraft.notifyDaysBefore ?? 1) === days;
+                    return (
+                      <button
+                        key={days}
+                        type="button"
+                        onClick={() =>
+                          setEventDraft({
+                            ...eventDraft,
+                            notifyDaysBefore: days,
+                          })
+                        }
+                        className={cn(
+                          "font-num min-h-[34px] rounded-lg border px-3 text-xs font-semibold transition-colors",
+                          active
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "border-border bg-secondary text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {days === 0 ? "Same day" : `${days}d before`}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <F label="Notes" className="col-span-2">
+                <textarea
+                  rows={2}
+                  className="field"
+                  placeholder="Optional details, location, or deliverable checklist…"
+                  value={eventDraft.notes}
+                  onChange={(e) =>
+                    setEventDraft({ ...eventDraft, notes: e.target.value })
+                  }
+                />
+              </F>
+
+              <div className="col-span-2 mt-2 flex items-center justify-between gap-2 border-t border-border/70 pt-3">
+                {isEditingEvent ? (
+                  <Btn
+                    type="button"
+                    variant="danger"
+                    onClick={() => {
+                      const removed =
+                        (db.events ?? []).find((x) => x.id === eventDraft.id) ??
+                        eventDraft;
+                      setDB((d) => ({
+                        ...d,
+                        events: (d.events ?? []).filter(
+                          (x) => x.id !== removed.id,
+                        ),
+                      }));
+                      showUndoToast(`Deleted "${removed.title}"`, () =>
+                        setDB((d) => ({
+                          ...d,
+                          events: upsert(d.events ?? [], removed),
+                        })),
+                      );
+                      closeDrawer();
+                    }}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Delete
+                  </Btn>
+                ) : (
+                  <span />
+                )}
+                <div className="flex gap-2">
+                  <Btn type="button" onClick={closeDrawer}>
+                    Cancel
+                  </Btn>
+                  <Btn type="submit" variant="gold">
+                    Save
+                  </Btn>
+                </div>
+              </div>
+            </form>
+          )}
+
         {/* REMINDER / CAR ODO / BIRTHDAY FORM */}
         {(isEditingReminder || (createOpen && createKind === "reminder")) &&
           reminderDraft && (
@@ -2801,17 +4183,30 @@ export function DashboardCalendarCard({
                   toast.error("Enter a reminder title.");
                   return;
                 }
+                const rec = resolveRecurrence(reminderDraft);
                 const cleaned: CalendarReminder = {
                   ...reminderDraft,
                   title: reminderDraft.title.trim(),
+                  recurrence: rec,
+                  repeatYearly: rec === "yearly",
                   dismissedForDate: "",
                   ...(reminderDraft.category === "car-odo" &&
                   reminderDraft.odoKm
                     ? { odoKm: Math.max(0, Number(reminderDraft.odoKm) || 0) }
                     : {}),
+                  ...(reminderDraft.category === "car-odo" &&
+                  reminderDraft.currentOdoKm !== undefined
+                    ? {
+                        currentOdoKm: Math.max(
+                          0,
+                          Number(reminderDraft.currentOdoKm) || 0,
+                        ),
+                      }
+                    : {}),
                 };
                 if (cleaned.category !== "car-odo") {
                   delete cleaned.odoKm;
+                  delete cleaned.currentOdoKm;
                 }
                 setDB((d) => ({
                   ...d,
@@ -2833,16 +4228,21 @@ export function DashboardCalendarCard({
                       <button
                         key={cat.id}
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          const nextRec =
+                            cat.id === "birthday"
+                              ? "yearly"
+                              : cat.id === "bill" &&
+                                  resolveRecurrence(reminderDraft) === "none"
+                                ? "monthly"
+                                : resolveRecurrence(reminderDraft);
                           setReminderDraft({
                             ...reminderDraft,
                             category: cat.id,
-                            repeatYearly:
-                              cat.id === "birthday"
-                                ? true
-                                : Boolean(reminderDraft.repeatYearly),
-                          })
-                        }
+                            recurrence: nextRec,
+                            repeatYearly: nextRec === "yearly",
+                          });
+                        }}
                         className={cn(
                           "inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-all active:scale-95",
                           active
@@ -2879,7 +4279,7 @@ export function DashboardCalendarCard({
                 />
               </F>
 
-              <F label="Event date" className="col-span-1">
+              <F label="Event date" className="col-span-2 sm:col-span-1">
                 <input
                   type="date"
                   className="field font-num"
@@ -2891,69 +4291,87 @@ export function DashboardCalendarCard({
                 />
               </F>
 
-              {reminderDraft.category === "car-odo" ? (
-                <F label="Car ODO (km)" className="col-span-1">
-                  <div className="flex items-center gap-1.5">
+              <F label="Repeat" className="col-span-2 sm:col-span-1">
+                <Sel
+                  value={resolveRecurrence(reminderDraft)}
+                  onChange={(v) => {
+                    const rec = v as RecurrencePattern;
+                    setReminderDraft({
+                      ...reminderDraft,
+                      recurrence: rec,
+                      repeatYearly: rec === "yearly",
+                    });
+                  }}
+                  options={RECURRENCE_OPTIONS.map((o) => ({
+                    value: o.id,
+                    label: o.label,
+                  }))}
+                />
+              </F>
+
+              {reminderDraft.category === "car-odo" && (
+                <>
+                  <F label="Service due ODO (km)" className="col-span-1">
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="number"
+                        min={0}
+                        step={100}
+                        className="field font-num"
+                        placeholder="80000"
+                        value={reminderDraft.odoKm ?? ""}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          if (!raw) {
+                            const { odoKm: _drop, ...rest } = reminderDraft;
+                            setReminderDraft(rest);
+                          } else {
+                            setReminderDraft({
+                              ...reminderDraft,
+                              odoKm: Number(raw),
+                            });
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        title="Add 5,000 km for next service"
+                        onClick={() =>
+                          setReminderDraft({
+                            ...reminderDraft,
+                            odoKm: (reminderDraft.odoKm ?? 0) + 5000,
+                          })
+                        }
+                        className="font-num shrink-0 rounded-lg border border-border bg-secondary px-2 py-2 text-[0.7rem] font-semibold text-primary hover:border-primary/50"
+                      >
+                        +5k
+                      </button>
+                    </div>
+                  </F>
+                  <F label="Current ODO (km)" className="col-span-1">
                     <input
                       type="number"
                       min={0}
                       step={100}
                       className="field font-num"
-                      placeholder="142500"
-                      value={reminderDraft.odoKm ?? ""}
+                      placeholder="79500"
+                      value={reminderDraft.currentOdoKm ?? ""}
                       onChange={(e) => {
                         const raw = e.target.value;
                         if (!raw) {
-                          const { odoKm: _drop, ...rest } = reminderDraft;
+                          const { currentOdoKm: _drop, ...rest } =
+                            reminderDraft;
                           setReminderDraft(rest);
                         } else {
                           setReminderDraft({
                             ...reminderDraft,
-                            odoKm: Number(raw),
+                            currentOdoKm: Number(raw),
                           });
                         }
                       }}
                     />
-                    <button
-                      type="button"
-                      title="Add 5,000 km for next service"
-                      onClick={() =>
-                        setReminderDraft({
-                          ...reminderDraft,
-                          odoKm: (reminderDraft.odoKm ?? 0) + 5000,
-                        })
-                      }
-                      className="font-num shrink-0 rounded-lg border border-border bg-secondary px-2 py-2 text-[0.7rem] font-semibold text-primary hover:border-primary/50"
-                    >
-                      +5k
-                    </button>
-                  </div>
-                </F>
-              ) : (
-                <div className="col-span-1 flex items-end pb-1">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setReminderDraft({
-                        ...reminderDraft,
-                        repeatYearly: !reminderDraft.repeatYearly,
-                      })
-                    }
-                    className={cn(
-                      "inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors",
-                      reminderDraft.repeatYearly
-                        ? "border-primary/60 bg-primary/15 text-primary"
-                        : "border-border bg-secondary text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    <Repeat className="h-3.5 w-3.5" />
-                    <span>
-                      {reminderDraft.repeatYearly
-                        ? "Repeats yearly"
-                        : "One-time"}
-                    </span>
-                  </button>
-                </div>
+                  </F>
+                </>
               )}
 
               <div className="col-span-2">
@@ -3020,13 +4438,24 @@ export function DashboardCalendarCard({
                     type="button"
                     variant="danger"
                     onClick={() => {
+                      const removed =
+                        (db.reminders ?? []).find(
+                          (x) => x.id === reminderDraft.id,
+                        ) ?? reminderDraft;
                       setDB((d) => ({
                         ...d,
                         reminders: (d.reminders ?? []).filter(
-                          (x) => x.id !== reminderDraft.id,
+                          (x) => x.id !== removed.id,
                         ),
                       }));
-                      toast.message("Reminder deleted.");
+                      showUndoToast(
+                        `Deleted reminder "${removed.title || "reminder"}"`,
+                        () =>
+                          setDB((d) => ({
+                            ...d,
+                            reminders: upsert(d.reminders ?? [], removed),
+                          })),
+                      );
                       closeDrawer();
                     }}
                   >
@@ -3048,6 +4477,163 @@ export function DashboardCalendarCard({
             </form>
           )}
       </SlideDrawer>
+
+      {/* Mobile Long-Press / Quick Reschedule BottomSheet */}
+      <BottomSheet
+        open={Boolean(rescheduleTarget)}
+        onClose={() => setRescheduleTarget(null)}
+        title="Reschedule"
+        subtitle={rescheduleTarget?.title}
+      >
+        {rescheduleTarget && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {[
+                { label: "Today", date: todayStr },
+                { label: "Tomorrow", date: addDays(todayStr, 1) },
+                {
+                  label: "+1 day",
+                  date: addDays(rescheduleTarget.date || todayStr, 1),
+                },
+                {
+                  label: "+1 week",
+                  date: addDays(rescheduleTarget.date || todayStr, 7),
+                },
+              ].map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => {
+                    applyReschedule(rescheduleTarget, preset.date);
+                    setRescheduleTarget(null);
+                  }}
+                  className="min-h-[44px] rounded-xl border border-border bg-secondary px-3 text-xs font-semibold text-foreground transition-colors hover:border-primary/50"
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-end gap-2">
+              <F label="Pick exact date" className="flex-1">
+                <input
+                  type="date"
+                  className="field font-num h-11 text-base sm:text-sm"
+                  value={rescheduleDate}
+                  onChange={(e) => setRescheduleDate(e.target.value)}
+                />
+              </F>
+              <Btn
+                type="button"
+                variant="gold"
+                onClick={() => {
+                  applyReschedule(rescheduleTarget, rescheduleDate);
+                  setRescheduleTarget(null);
+                }}
+                className="h-11 px-4"
+              >
+                Move
+              </Btn>
+            </div>
+          </div>
+        )}
+      </BottomSheet>
+
+      {/* iPhone Calendar (.ics) Export & Subscription Modal */}
+      <Modal
+        open={icsModalOpen}
+        onClose={() => setIcsModalOpen(false)}
+        title="iPhone Calendar (.ics)"
+      >
+        <div className="space-y-4 text-xs">
+          <p className="text-muted-foreground">
+            Export tasks, studio milestones, invoice due dates, birthdays, and
+            car ODO service reminders with Apple Calendar pop-up alerts, or
+            subscribe to the live Cambodia Holidays &amp; ថ្ងៃសីល feed.
+          </p>
+
+          <div className="space-y-2 rounded-xl border border-border bg-muted/30 p-3">
+            <label className="flex min-h-[38px] cursor-pointer items-center gap-2.5">
+              <input
+                type="checkbox"
+                checked={icsIncludeHolidays}
+                onChange={(e) => setIcsIncludeHolidays(e.target.checked)}
+                className="h-4 w-4 accent-primary"
+              />
+              <span className="font-medium text-foreground">
+                Include Cambodia Public Holidays
+              </span>
+            </label>
+            <label className="flex min-h-[38px] cursor-pointer items-center gap-2.5">
+              <input
+                type="checkbox"
+                checked={icsIncludeSel}
+                onChange={(e) => setIcsIncludeSel(e.target.checked)}
+                className="h-4 w-4 accent-primary"
+              />
+              <span className="font-medium text-foreground">
+                Include ថ្ងៃសីល offering days
+              </span>
+            </label>
+          </div>
+
+          <Btn
+            type="button"
+            variant="gold"
+            className="w-full justify-center py-2.5"
+            onClick={() => {
+              const ics = buildIcsFromDB(db, {
+                includeKhHolidays: icsIncludeHolidays,
+                includeThngaiSel: icsIncludeSel,
+                includePopularDays: holidayToggles.popular,
+              });
+              downloadIcsFile(`rothvan-schedule-${todayStr}.ics`, ics);
+              toast.success(
+                "Downloaded .ics file — open it in iPhone Calendar.",
+              );
+            }}
+          >
+            <Download className="h-4 w-4" />
+            Download Full Schedule (.ics)
+          </Btn>
+
+          <div className="space-y-2 border-t border-border/70 pt-3">
+            <p className="font-semibold text-foreground">
+              Subscribe to Cambodia Holidays &amp; ថ្ងៃសីល
+            </p>
+            <p className="text-[0.72rem] text-muted-foreground">
+              Subscribes iPhone Calendar to automatic annual updates via WebCal:
+            </p>
+            {(() => {
+              const { httpsUrl, webcalUrl } = getCalendarSubscriptionUrls();
+              return (
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={webcalUrl}
+                    className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-primary/45 bg-primary/15 px-3 text-xs font-semibold text-primary hover:bg-primary/25"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    Subscribe on iPhone
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (navigator.clipboard?.writeText) {
+                        void navigator.clipboard.writeText(httpsUrl);
+                        toast.success("Copied calendar subscription URL.");
+                      }
+                    }}
+                    className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-border bg-secondary px-3 text-xs font-semibold text-foreground hover:border-primary/45"
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                    Copy URL
+                  </button>
+                </div>
+              );
+            })()}
+          </div>
+        </div>
+      </Modal>
 
       <MediaLightboxViewer
         item={mediaPreview?.item ?? null}

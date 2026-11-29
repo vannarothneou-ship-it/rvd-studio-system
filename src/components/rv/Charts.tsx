@@ -16,18 +16,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import {
-  Activity,
-  ArrowLeftRight,
-  BarChart3,
-  CreditCard,
-  Landmark,
-  PieChart as PieIcon,
-  Plus,
-  Shapes,
-  TrendingUp,
-  type LucideIcon,
-} from "lucide-react";
+import { CreditCard, Landmark, PieChart as PieIcon, Plus } from "lucide-react";
 import { Btn, Glass, SlidingTabs } from "@/components/rv/ui";
 import {
   categoryIcon,
@@ -35,6 +24,13 @@ import {
   paymentCardIcon,
 } from "@/components/rv/FinanceIcons";
 import type { CategoryStatItem } from "@/components/rv/FinanceVisuals";
+import {
+  CHART_LENS_OPTIONS,
+  CHART_MODE_OPTIONS,
+  ChartModeCycleButton,
+  type ChartLens,
+  type ChartMode,
+} from "@/lib/chart-options";
 import {
   cardKind,
   cardSpendSeries,
@@ -49,60 +45,16 @@ import {
   type DB,
   type PersonalRange,
 } from "@/lib/store";
+import { useUIStore } from "@/lib/ui-store";
 import { cn } from "@/lib/utils";
 
-export type ChartMode = "area" | "line" | "bar";
-export type ChartLens = "flow" | "net" | "category" | "method";
-
-export const CHART_MODE_OPTIONS = [
-  { id: "area" as const, label: "Area", icon: TrendingUp },
-  { id: "line" as const, label: "Line", icon: Activity },
-  { id: "bar" as const, label: "Bar", icon: BarChart3 },
-];
-
-const MODE_ORDER: ChartMode[] = ["area", "line", "bar"];
-
-export function ChartModeCycleButton({
-  mode,
-  onChange,
-  className,
-}: {
-  mode: ChartMode;
-  onChange: (next: ChartMode) => void;
-  className?: string;
-}) {
-  const current =
-    CHART_MODE_OPTIONS.find((o) => o.id === mode) ?? CHART_MODE_OPTIONS[0]!;
-  const nextMode =
-    MODE_ORDER[(MODE_ORDER.indexOf(mode) + 1) % MODE_ORDER.length]!;
-  const Icon = current.icon;
-
-  return (
-    <button
-      type="button"
-      onClick={() => onChange(nextMode)}
-      aria-label={`Chart style: ${current.label}. Tap to switch to ${nextMode}`}
-      title={`Style: ${current.label} (tap to switch)`}
-      className={cn(
-        "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-secondary text-primary transition-all duration-150 hover:border-primary/50 hover:bg-primary hover:text-primary-foreground active:scale-95",
-        className,
-      )}
-    >
-      <Icon className="h-4 w-4" strokeWidth={2.2} />
-    </button>
-  );
-}
-
-export const CHART_LENS_OPTIONS: {
-  id: ChartLens;
-  label: string;
-  icon: LucideIcon;
-}[] = [
-  { id: "flow", label: "Flow", icon: ArrowLeftRight },
-  { id: "net", label: "Net", icon: Activity },
-  { id: "category", label: "Category", icon: Shapes },
-  { id: "method", label: "Card", icon: CreditCard },
-];
+export {
+  CHART_LENS_OPTIONS,
+  CHART_MODE_OPTIONS,
+  ChartModeCycleButton,
+  type ChartLens,
+  type ChartMode,
+};
 
 function TimeSlotTick({
   x = 0,
@@ -204,6 +156,7 @@ export function SparklineWithDates({
   gradientId?: string;
   valueLabel?: string;
 }) {
+  const privacyHidden = useUIStore((s) => s.privacyHidden);
   return (
     <div className="my-4 h-28 w-full shrink-0">
       <ResponsiveContainer width="100%" height={112}>
@@ -237,13 +190,17 @@ export function SparklineWithDates({
                     {p.fullDate || p.label}
                   </p>
                   <p className="font-num mt-0.5 font-semibold text-primary">
-                    {valueLabel}: {money(p.v)}
+                    {valueLabel}: {privacyHidden ? "••••" : money(p.v)}
                   </p>
                   {(p.inn !== undefined || p.out !== undefined) && (
                     <p className="font-num mt-0.5 text-[0.68rem] text-muted-foreground">
-                      {p.inn !== undefined ? `In ${compactMoney(p.inn)}` : ""}
+                      {p.inn !== undefined
+                        ? `In ${privacyHidden ? "••••" : compactMoney(p.inn)}`
+                        : ""}
                       {p.inn !== undefined && p.out !== undefined ? " · " : ""}
-                      {p.out !== undefined ? `Out ${compactMoney(p.out)}` : ""}
+                      {p.out !== undefined
+                        ? `Out ${privacyHidden ? "••••" : compactMoney(p.out)}`
+                        : ""}
                     </p>
                   )}
                   {p.count !== undefined && p.count > 0 && (
@@ -312,6 +269,7 @@ export function TrendChartCanvas({
   isNetMetric?: boolean | undefined;
   hideSecondary?: boolean | undefined;
 }) {
+  const privacyHidden = useUIStore((s) => s.privacyHidden);
   const chartData = useMemo(() => [...data], [data]);
   const resolvedInterval: number | "preserveStartEnd" =
     xInterval !== undefined
@@ -373,9 +331,11 @@ export function TrendChartCanvas({
                       : "text-primary",
                   )}
                 >
-                  {isNetMetric
-                    ? money(primaryVal, "USD", true)
-                    : money(primaryVal)}
+                  {privacyHidden
+                    ? "••••"
+                    : isNetMetric
+                      ? money(primaryVal, "USD", true)
+                      : money(primaryVal)}
                 </span>
               </div>
               {!hideSecondary && (
@@ -385,7 +345,7 @@ export function TrendChartCanvas({
                     {secondaryName}
                   </span>
                   <span className="font-num text-foreground">
-                    {money(secondaryVal)}
+                    {privacyHidden ? "••••" : money(secondaryVal)}
                   </span>
                 </div>
               )}
@@ -432,7 +392,9 @@ export function TrendChartCanvas({
               tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
               axisLine={false}
               tickLine={false}
-              tickFormatter={(v) => compactMoney(Number(v))}
+              tickFormatter={(v) =>
+                privacyHidden ? "••••" : compactMoney(Number(v))
+              }
             />
             {renderTooltip()}
             <Bar
@@ -500,7 +462,9 @@ export function TrendChartCanvas({
               tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
               axisLine={false}
               tickLine={false}
-              tickFormatter={(v) => compactMoney(Number(v))}
+              tickFormatter={(v) =>
+                privacyHidden ? "••••" : compactMoney(Number(v))
+              }
             />
             {renderTooltip()}
             <Line
@@ -607,7 +571,9 @@ export function TrendChartCanvas({
               tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
               axisLine={false}
               tickLine={false}
-              tickFormatter={(v) => compactMoney(Number(v))}
+              tickFormatter={(v) =>
+                privacyHidden ? "••••" : compactMoney(Number(v))
+              }
             />
             {renderTooltip()}
             <Area
@@ -675,10 +641,12 @@ export function BreakdownPieCard({
   onEmptyAction?: ((mode: PieMode) => void) | undefined;
   delay?: number;
 }) {
+  const privacyHidden = useUIStore((s) => s.privacyHidden);
   const [pieMode, setPieMode] = useState<PieMode>(
     account === "Studio" ? "revenue" : "expenses",
   );
   const [groupBy, setGroupBy] = useState<PieGroupBy>("category");
+  const [activeSliceName, setActiveSliceName] = useState<string | null>(null);
 
   const effectiveMode: PieMode =
     account === "Personal" && pieMode === "revenue"
@@ -953,7 +921,7 @@ export function BreakdownPieCard({
                             {s.name}
                           </p>
                           <p className="font-num mt-0.5 font-semibold text-primary">
-                            {money(s.value)} ({pct}%)
+                            {privacyHidden ? "••••" : money(s.value)} ({pct}%)
                           </p>
                           <p className="font-num text-[0.68rem] text-muted-foreground">
                             {s.count} {s.count === 1 ? "item" : "items"}
@@ -964,23 +932,35 @@ export function BreakdownPieCard({
                   />
                 </PieChart>
               </ResponsiveContainer>
-              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-                <span className="label-mono text-[0.6rem]">Total</span>
-                <span
-                  className="font-num text-xl font-bold tracking-tight text-foreground"
-                  title={money(total)}
-                >
-                  {compactMoney(total)}
-                </span>
-                <span className="font-num text-[0.68rem] text-muted-foreground">
-                  {slices.length} {slices.length === 1 ? "slice" : "slices"}
-                </span>
-              </div>
+              {(() => {
+                const activeSlice =
+                  slices.find((x) => x.name === activeSliceName) ?? null;
+                const centerVal = activeSlice ? activeSlice.value : total;
+                return (
+                  <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+                    <span className="label-mono max-w-[92px] truncate text-[0.6rem]">
+                      {activeSlice ? activeSlice.name : "Total"}
+                    </span>
+                    <span
+                      className="font-num text-xl font-bold tracking-tight text-foreground"
+                      title={privacyHidden ? "••••" : money(centerVal)}
+                    >
+                      {privacyHidden ? "••••" : compactMoney(centerVal)}
+                    </span>
+                    <span className="font-num text-[0.68rem] text-muted-foreground">
+                      {activeSlice && total > 0
+                        ? `${Math.round((activeSlice.value / total) * 100)}%`
+                        : `${slices.length} ${slices.length === 1 ? "slice" : "slices"}`}
+                    </span>
+                  </div>
+                );
+              })()}
             </div>
 
-            <ul className="space-y-1.5">
+            <ul className="space-y-1">
               {slices.map((s) => {
                 const pct = total > 0 ? Math.round((s.value / total) * 100) : 0;
+                const active = activeSliceName === s.name;
                 const CatIcon =
                   effectiveGroup === "method"
                     ? paymentCardIcon(s.name)
@@ -1002,26 +982,33 @@ export function BreakdownPieCard({
                     <span className="font-num flex shrink-0 items-center gap-2 text-xs">
                       <span className="text-muted-foreground">{pct}%</span>
                       <span className="font-semibold text-foreground">
-                        {compactMoney(s.value)}
+                        {privacyHidden ? "••••" : compactMoney(s.value)}
                       </span>
                     </span>
                   </>
                 );
                 return (
                   <li key={s.name}>
-                    {s.clickable && onSelectCategory ? (
-                      <button
-                        type="button"
-                        onClick={() => onSelectCategory(s.account, s.name)}
-                        className="flex w-full items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-left transition-colors hover:bg-muted"
-                      >
-                        {content}
-                      </button>
-                    ) : (
-                      <div className="flex items-center justify-between gap-2 rounded-xl px-2 py-1.5">
-                        {content}
-                      </div>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (activeSliceName !== s.name) {
+                          setActiveSliceName(s.name);
+                          return;
+                        }
+                        if (s.clickable && onSelectCategory) {
+                          onSelectCategory(s.account, s.name);
+                        } else {
+                          setActiveSliceName(null);
+                        }
+                      }}
+                      className={cn(
+                        "flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition-colors sm:min-h-[34px] sm:px-2 sm:py-1.5",
+                        active ? "bg-primary/12" : "hover:bg-muted",
+                      )}
+                    >
+                      {content}
+                    </button>
                   </li>
                 );
               })}
@@ -1046,6 +1033,7 @@ export function PeriodBarPulseCard({
   valueKey: string;
   delay?: number;
 }) {
+  const privacyHidden = useUIStore((s) => s.privacyHidden);
   const chartData = useMemo(() => [...data], [data]);
   const peak = useMemo(() => {
     let mx = 0;
@@ -1069,9 +1057,9 @@ export function PeriodBarPulseCard({
           <span className="label-mono block">Period total</span>
           <span
             className="font-num text-lg font-bold text-primary"
-            title={money(total)}
+            title={privacyHidden ? "••••" : money(total)}
           >
-            {compactMoney(total)}
+            {privacyHidden ? "••••" : compactMoney(total)}
           </span>
         </div>
       </div>
@@ -1101,7 +1089,9 @@ export function PeriodBarPulseCard({
               tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
               axisLine={false}
               tickLine={false}
-              tickFormatter={(v) => compactMoney(Number(v))}
+              tickFormatter={(v) =>
+                privacyHidden ? "••••" : compactMoney(Number(v))
+              }
             />
             <Tooltip
               content={({ active, payload }) => {
@@ -1115,7 +1105,7 @@ export function PeriodBarPulseCard({
                       {row.fullDate || row.label}
                     </p>
                     <p className="font-num mt-0.5 font-semibold text-primary">
-                      {money(val)}
+                      {privacyHidden ? "••••" : money(val)}
                     </p>
                     {row.count !== undefined && (
                       <p className="text-[0.66rem] text-muted-foreground">
@@ -1178,6 +1168,7 @@ export function CardSpendingChartCard({
   layoutIdPrefix?: string;
   delay?: number;
 }) {
+  const privacyHidden = useUIStore((s) => s.privacyHidden);
   const [uncontrolledRange, setUncontrolledRange] =
     useState<PersonalRange>(defaultRange);
   const range = controlledRange ?? uncontrolledRange;
@@ -1318,7 +1309,7 @@ export function CardSpendingChartCard({
                     Debit ({row.debitCount})
                   </span>
                   <span className="font-num font-semibold text-primary">
-                    {money(row.debit)}
+                    {privacyHidden ? "••••" : money(row.debit)}
                   </span>
                 </div>
               )}
@@ -1332,7 +1323,7 @@ export function CardSpendingChartCard({
                     Credit ({row.creditCount})
                   </span>
                   <span className="font-num font-semibold text-foreground">
-                    {money(row.credit)}
+                    {privacyHidden ? "••••" : money(row.credit)}
                   </span>
                 </div>
               )}
@@ -1340,20 +1331,22 @@ export function CardSpendingChartCard({
                 <div className="flex items-center justify-between gap-4">
                   <span className="text-muted-foreground">Other / Cash</span>
                   <span className="font-num text-muted-foreground">
-                    {money(row.other)}
+                    {privacyHidden ? "••••" : money(row.other)}
                   </span>
                 </div>
               )}
               <div className="flex items-center justify-between gap-4 border-t border-border/60 pt-1">
                 <span className="font-medium text-muted-foreground">Total</span>
                 <span className="font-num font-bold text-foreground">
-                  {money(
-                    cardFilter === "debit"
-                      ? row.debit
-                      : cardFilter === "credit"
-                        ? row.credit
-                        : row.total,
-                  )}
+                  {privacyHidden
+                    ? "••••"
+                    : money(
+                        cardFilter === "debit"
+                          ? row.debit
+                          : cardFilter === "credit"
+                            ? row.credit
+                            : row.total,
+                      )}
                 </span>
               </div>
             </div>
@@ -1433,12 +1426,13 @@ export function CardSpendingChartCard({
             </div>
             <p
               className="font-num mt-1 text-xl font-bold text-primary"
-              title={money(agg.debitUSD)}
+              title={privacyHidden ? "••••" : money(agg.debitUSD)}
             >
-              {compactMoney(agg.debitUSD)}
+              {privacyHidden ? "••••" : compactMoney(agg.debitUSD)}
             </p>
             <p className="font-num mt-0.5 truncate text-[0.7rem] text-muted-foreground">
-              {agg.debitCount} tx · avg {compactMoney(debitAvg)}
+              {agg.debitCount} tx · avg{" "}
+              {privacyHidden ? "••••" : compactMoney(debitAvg)}
               {insights.debitTop ? ` · ${insights.debitTop.category}` : ""}
             </p>
           </button>
@@ -1466,12 +1460,13 @@ export function CardSpendingChartCard({
             </div>
             <p
               className="font-num mt-1 text-xl font-bold"
-              title={money(agg.creditUSD)}
+              title={privacyHidden ? "••••" : money(agg.creditUSD)}
             >
-              {compactMoney(agg.creditUSD)}
+              {privacyHidden ? "••••" : compactMoney(agg.creditUSD)}
             </p>
             <p className="font-num mt-0.5 truncate text-[0.7rem] text-muted-foreground">
-              {agg.creditCount} tx · avg {compactMoney(creditAvg)}
+              {agg.creditCount} tx · avg{" "}
+              {privacyHidden ? "••••" : compactMoney(creditAvg)}
               {insights.creditTop ? ` · ${insights.creditTop.category}` : ""}
             </p>
           </button>
@@ -1487,20 +1482,25 @@ export function CardSpendingChartCard({
             </div>
             <p
               className="font-num mt-1 text-xl font-bold"
-              title={money(selectedTotal)}
+              title={privacyHidden ? "••••" : money(selectedTotal)}
             >
-              {compactMoney(selectedTotal)}
+              {privacyHidden ? "••••" : compactMoney(selectedTotal)}
             </p>
             <p className="font-num mt-0.5 truncate text-[0.68rem] text-muted-foreground">
-              Avg {compactMoney(periodAvg)} / {periodNounSingular}
+              Avg {privacyHidden ? "••••" : compactMoney(periodAvg)} /{" "}
+              {periodNounSingular}
               {insights.peak && insights.peak.total > 0
-                ? ` · Peak ${insights.peak.label} (${compactMoney(
-                    cardFilter === "debit"
-                      ? insights.peak.debit
-                      : cardFilter === "credit"
-                        ? insights.peak.credit
-                        : insights.peak.debit + insights.peak.credit,
-                  )})`
+                ? ` · Peak ${insights.peak.label} (${
+                    privacyHidden
+                      ? "••••"
+                      : compactMoney(
+                          cardFilter === "debit"
+                            ? insights.peak.debit
+                            : cardFilter === "credit"
+                              ? insights.peak.credit
+                              : insights.peak.debit + insights.peak.credit,
+                        )
+                  })`
                 : ""}
             </p>
           </div>
@@ -1555,7 +1555,9 @@ export function CardSpendingChartCard({
                 tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
                 axisLine={false}
                 tickLine={false}
-                tickFormatter={(v) => compactMoney(Number(v))}
+                tickFormatter={(v) =>
+                  privacyHidden ? "••••" : compactMoney(Number(v))
+                }
               />
               {renderCardTooltip()}
               {cardFilter !== "credit" && (
@@ -1602,7 +1604,9 @@ export function CardSpendingChartCard({
                 tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
                 axisLine={false}
                 tickLine={false}
-                tickFormatter={(v) => compactMoney(Number(v))}
+                tickFormatter={(v) =>
+                  privacyHidden ? "••••" : compactMoney(Number(v))
+                }
               />
               {renderCardTooltip()}
               {cardFilter !== "credit" && (
@@ -1703,7 +1707,9 @@ export function CardSpendingChartCard({
                 tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
                 axisLine={false}
                 tickLine={false}
-                tickFormatter={(v) => compactMoney(Number(v))}
+                tickFormatter={(v) =>
+                  privacyHidden ? "••••" : compactMoney(Number(v))
+                }
               />
               {renderCardTooltip()}
               {cardFilter !== "credit" && (

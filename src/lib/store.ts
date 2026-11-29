@@ -1,4 +1,22 @@
 import { useSyncExternalStore } from "react";
+import {
+  buildMinorFxSnapshot,
+  formatCompactMinorMoney,
+  formatMinorMoney,
+  toMinorUnits,
+} from "./money";
+import type {
+  ActivityLogRecord,
+  CalendarEventRecord,
+  NoteRecord,
+  RecurrencePattern,
+} from "./schemas";
+export type {
+  ActivityLogRecord,
+  CalendarEventRecord,
+  NoteRecord,
+  RecurrencePattern,
+};
 
 export const PROJECT_STATUSES = [
   "Inquiry",
@@ -316,6 +334,7 @@ export interface Project {
   delivered: string;
   quote: number;
   artworkCount?: number;
+  notes?: string;
   media?: DesignMedia[];
   featured?: boolean;
 }
@@ -393,6 +412,20 @@ export interface Expense {
   usdAmount?: number;
   receipt: string;
   account?: Account;
+  recurrence?: RecurrencePattern;
+}
+export interface AccountTransfer {
+  id: string;
+  date: string;
+  fromScope: Account;
+  toScope: Account;
+  fromAccount: string;
+  toAccount: string;
+  amount: number;
+  currency: Currency;
+  exchangeRate?: number;
+  usdAmount?: number;
+  note: string;
 }
 export interface PersonalIncome {
   id: string;
@@ -450,6 +483,9 @@ export interface Settings {
   abaName: string;
   abaNumber: string;
   khqr: string;
+  bakongAccountId?: string;
+  bakongMerchantName?: string;
+  bakongCity?: string;
   signature: string;
   signatoryName: string;
   signatoryTitle: string;
@@ -464,6 +500,12 @@ export interface Settings {
   workProjects?: string[];
   portfolioHeadline?: string;
   portfolioBio?: string;
+  notifications?: {
+    inAppPopups?: boolean;
+    webPushEnabled?: boolean;
+    telegramEnabled?: boolean;
+    telegramChatId?: string;
+  };
 }
 export type CaseStudyTheme = "obsidian" | "paper" | "slate";
 export type CaseStudyAspect =
@@ -512,8 +554,11 @@ export interface CalendarReminder {
   date: string;
   category: ReminderCategory;
   odoKm?: number;
+  currentOdoKm?: number;
+  intervalKm?: number;
   notifyDaysBefore: number;
   repeatYearly?: boolean;
+  recurrence?: RecurrencePattern;
   notes: string;
   media?: DesignMedia[];
   dismissedForDate?: string;
@@ -530,7 +575,7 @@ export interface LearnedReceiptRule {
   updatedAt: string;
 }
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 8;
 
 export interface DB {
   schemaVersion?: number;
@@ -542,6 +587,7 @@ export interface DB {
   expenses: Expense[];
   personalIncome: PersonalIncome[];
   studioIncome?: StudioIncome[];
+  transfers?: AccountTransfer[];
   workTasks: WorkTask[];
   reminders?: CalendarReminder[];
   learnedReceiptRules?: LearnedReceiptRule[];
@@ -549,6 +595,10 @@ export interface DB {
   settings: Settings;
   categoryLimits?: Record<string, number>;
   caseStudies?: Record<string, CaseStudyDoc>;
+  notes?: NoteRecord[];
+  events?: CalendarEventRecord[];
+  activityLog?: ActivityLogRecord[];
+  lastBackupAt?: string;
 }
 
 export const uid = () =>
@@ -576,6 +626,9 @@ const defaultSettings: Settings = {
   abaName: "Vannaroth Neou",
   abaNumber: "",
   khqr: "",
+  bakongAccountId: "",
+  bakongMerchantName: "RothVan Design",
+  bakongCity: "Phnom Penh",
   signature: "",
   signatoryName: "Neou Vannaroth",
   signatoryTitle: "Design Manager, RothVan Design",
@@ -636,7 +689,7 @@ const defaultSettings: Settings = {
     "Selected commercial branding, packaging, campaign visuals, and spatial design delivered across full-time teams and independent studio engagements.",
 };
 
-function emptyDB(): DB {
+export function emptyDB(): DB {
   return {
     schemaVersion: SCHEMA_VERSION,
     clients: [],
@@ -647,6 +700,7 @@ function emptyDB(): DB {
     expenses: [],
     personalIncome: [],
     studioIncome: [],
+    transfers: [],
     workTasks: [],
     reminders: [],
     learnedReceiptRules: [],
@@ -654,6 +708,10 @@ function emptyDB(): DB {
     settings: { ...defaultSettings },
     categoryLimits: {},
     caseStudies: {},
+    notes: [],
+    events: [],
+    activityLog: [],
+    lastBackupAt: "",
   };
 }
 
@@ -679,6 +737,7 @@ function buildSeedDB(mod: RothvanSeedModule): DB {
     expenses: mod.buildSampleExpenses(m),
     personalIncome: [],
     studioIncome: [],
+    transfers: [],
     workTasks: [],
     reminders: [],
     learnedReceiptRules: [],
@@ -686,6 +745,10 @@ function buildSeedDB(mod: RothvanSeedModule): DB {
     settings: { ...defaultSettings },
     categoryLimits: {},
     caseStudies: {},
+    notes: [],
+    events: [],
+    activityLog: [],
+    lastBackupAt: "",
   };
 }
 
@@ -910,9 +973,13 @@ export function migrateAndValidateDB(raw: unknown, fallbackSeed?: DB): DB {
       ...s,
       pillar: normalizeServicePillar(s.pillar),
     })),
-    projects: Array.isArray(p["projects"])
+    projects: (Array.isArray(p["projects"])
       ? (p["projects"] as Project[])
-      : seeded.projects,
+      : seeded.projects
+    ).map((proj) => ({
+      ...proj,
+      ...(typeof proj.notes === "string" ? { notes: proj.notes } : {}),
+    })),
     invoices: Array.isArray(p["invoices"])
       ? (p["invoices"] as Invoice[]).map((inv) => ({
           ...inv,
@@ -936,13 +1003,22 @@ export function migrateAndValidateDB(raw: unknown, fallbackSeed?: DB): DB {
         )
       : seeded.payments,
     expenses: Array.isArray(p["expenses"])
-      ? (p["expenses"] as Expense[]).map((e) =>
-          stampMissingFx({
+      ? (p["expenses"] as Expense[]).map((e) => {
+          const rec: RecurrencePattern =
+            e.recurrence === "daily" ||
+            e.recurrence === "weekly" ||
+            e.recurrence === "monthly" ||
+            e.recurrence === "yearly" ||
+            e.recurrence === "none"
+              ? e.recurrence
+              : "none";
+          return stampMissingFx({
             ...e,
             date: sanitizeIsoDate(e.date),
             account: e.account === "Personal" ? "Personal" : "Studio",
-          }),
-        )
+            recurrence: rec,
+          });
+        })
       : seeded.expenses,
     personalIncome: Array.isArray(p["personalIncome"])
       ? (p["personalIncome"] as PersonalIncome[]).map((inc) =>
@@ -960,6 +1036,19 @@ export function migrateAndValidateDB(raw: unknown, fallbackSeed?: DB): DB {
           }),
         )
       : [],
+    transfers: Array.isArray(p["transfers"])
+      ? (p["transfers"] as AccountTransfer[]).map((tr) =>
+          stampMissingFx({
+            ...tr,
+            date: sanitizeIsoDate(tr.date),
+            fromScope: tr.fromScope === "Personal" ? "Personal" : "Studio",
+            toScope: tr.toScope === "Studio" ? "Studio" : "Personal",
+            fromAccount: tr.fromAccount?.trim() || "Debit",
+            toAccount: tr.toAccount?.trim() || "Debit",
+            note: tr.note ?? "",
+          }),
+        )
+      : [],
     workTasks: Array.isArray(p["workTasks"])
       ? (p["workTasks"] as WorkTask[]).map((t) => ({
           ...t,
@@ -972,11 +1061,25 @@ export function migrateAndValidateDB(raw: unknown, fallbackSeed?: DB): DB {
         }))
       : [],
     reminders: Array.isArray(p["reminders"])
-      ? (p["reminders"] as CalendarReminder[]).map((rm) => ({
-          ...rm,
-          notifyDaysBefore: Math.max(0, Number(rm.notifyDaysBefore) || 0),
-          media: Array.isArray(rm.media) ? rm.media : [],
-        }))
+      ? (p["reminders"] as CalendarReminder[]).map((rm) => {
+          const rec: RecurrencePattern =
+            rm.recurrence === "daily" ||
+            rm.recurrence === "weekly" ||
+            rm.recurrence === "monthly" ||
+            rm.recurrence === "yearly" ||
+            rm.recurrence === "none"
+              ? rm.recurrence
+              : rm.repeatYearly
+                ? "yearly"
+                : "none";
+          return {
+            ...rm,
+            notifyDaysBefore: Math.max(0, Number(rm.notifyDaysBefore) || 0),
+            recurrence: rec,
+            repeatYearly: rec === "yearly" || Boolean(rm.repeatYearly),
+            media: Array.isArray(rm.media) ? rm.media : [],
+          };
+        })
       : [],
     learnedReceiptRules: Array.isArray(p["learnedReceiptRules"])
       ? (p["learnedReceiptRules"] as LearnedReceiptRule[])
@@ -995,6 +1098,40 @@ export function migrateAndValidateDB(raw: unknown, fallbackSeed?: DB): DB {
       !Array.isArray(p["caseStudies"])
         ? (p["caseStudies"] as Record<string, CaseStudyDoc>)
         : {},
+    notes: Array.isArray(p["notes"]) ? (p["notes"] as NoteRecord[]) : [],
+    events: Array.isArray(p["events"])
+      ? (p["events"] as CalendarEventRecord[]).map((ev) => ({
+          ...ev,
+          allDay: ev.allDay ?? true,
+          scope:
+            ev.scope === "Studio" ||
+            ev.scope === "Personal" ||
+            ev.scope === "Work"
+              ? ev.scope
+              : "Work",
+          kind:
+            ev.kind === "milestone" ||
+            ev.kind === "deadline" ||
+            ev.kind === "holiday"
+              ? ev.kind
+              : "event",
+          recurrence: ev.recurrence ?? "none",
+          notifyDaysBefore: Math.max(0, Number(ev.notifyDaysBefore) || 0),
+          notes: ev.notes ?? "",
+        }))
+      : [],
+    activityLog: Array.isArray(p["activityLog"])
+      ? (p["activityLog"] as ActivityLogRecord[])
+      : [],
+    lastBackupAt:
+      typeof p["lastBackupAt"] === "string"
+        ? p["lastBackupAt"]
+        : typeof rawSettings === "object" &&
+            "lastBackupAt" in rawSettings &&
+            typeof (rawSettings as { lastBackupAt?: unknown }).lastBackupAt ===
+              "string"
+          ? (rawSettings as { lastBackupAt: string }).lastBackupAt
+          : "",
   };
 }
 
@@ -1165,15 +1302,39 @@ function schedulePersist() {
   }, 140);
 }
 
+type RepositoryPersistSink = (next: DB, prev: DB) => void;
+let repositoryPersistSink: RepositoryPersistSink | null = null;
+
+export function registerRepositoryPersistSink(
+  sink: RepositoryPersistSink | null,
+) {
+  repositoryPersistSink = sink;
+}
+
+export function hydrateStoreSnapshot(snapshot: DB, markLoaded = true) {
+  if (markLoaded) loaded = true;
+  mutatedBeforeSeed = true;
+  state = snapshot;
+  listeners.forEach((l) => l());
+}
+
 export function getDB() {
   load();
   return state;
 }
 export function setDB(fn: (d: DB) => DB) {
   load();
+  const prev = state;
   mutatedBeforeSeed = true;
   state = fn(state);
   listeners.forEach((l) => l());
+  if (repositoryPersistSink) {
+    try {
+      repositoryPersistSink(state, prev);
+    } catch (err) {
+      console.warn("RothVan repository sink warning:", err);
+    }
+  }
   schedulePersist();
 }
 export async function resetDBAsync(): Promise<void> {
@@ -1278,19 +1439,18 @@ export function stampFxSnapshot<
     usdAmount?: number;
   },
 >(rec: T, currentRate: number, preserveRate = true): T {
-  const cleanAmt = Math.max(0, Number(rec.amount) || 0);
-  const rate = preserveRate
-    ? safeKhrRate(rec.exchangeRate ?? currentRate)
-    : safeKhrRate(currentRate);
-  const usd =
-    rec.currency === "KHR"
-      ? Math.round((cleanAmt / rate) * 100) / 100
-      : Math.round(cleanAmt * 100) / 100;
+  const snap = buildMinorFxSnapshot({
+    amount: rec.amount,
+    currency: rec.currency,
+    exchangeRate: rec.exchangeRate,
+    fallbackRate: currentRate,
+    preserveExistingRate: preserveRate,
+  });
   return {
     ...rec,
-    amount: cleanAmt,
-    exchangeRate: rate,
-    usdAmount: usd,
+    amount: snap.amount,
+    exchangeRate: snap.exchangeRate,
+    usdAmount: snap.usdAmount,
   };
 }
 
@@ -3077,8 +3237,23 @@ export function workspaceBalances(db: DB, period = today().slice(0, 7)) {
     if (goalAccount(g) === "Personal") personalGoalsSaved += g.current;
   }
 
-  const studioBalance = studioInAll - studioOutAll;
-  const personalBalance = personalInAll - personalOutAll;
+  let studioTransferDelta = 0;
+  let personalTransferDelta = 0;
+  for (const tr of db.transfers ?? []) {
+    if (tr.fromScope === tr.toScope) continue;
+    const usd = recordToUSD(tr, r);
+    if (tr.fromScope === "Studio" && tr.toScope === "Personal") {
+      studioTransferDelta -= usd;
+      personalTransferDelta += usd;
+    } else if (tr.fromScope === "Personal" && tr.toScope === "Studio") {
+      personalTransferDelta -= usd;
+      studioTransferDelta += usd;
+    }
+  }
+
+  const studioBalance = studioInAll - studioOutAll + studioTransferDelta;
+  const personalBalance =
+    personalInAll - personalOutAll + personalTransferDelta;
 
   return {
     studioBalance,
@@ -3087,6 +3262,7 @@ export function workspaceBalances(db: DB, period = today().slice(0, 7)) {
     studioInMonth,
     studioOutMonth,
     studioMonthNet: studioInMonth - studioOutMonth,
+    studioTransferDelta,
     openAR,
     personalBalance,
     personalInAll,
@@ -3094,6 +3270,7 @@ export function workspaceBalances(db: DB, period = today().slice(0, 7)) {
     personalInMonth,
     personalOutMonth,
     personalMonthNet: personalInMonth - personalOutMonth,
+    personalTransferDelta,
     personalGoalsSaved,
     combinedInAll: studioInAll + personalInAll,
     combinedOutAll: studioOutAll + personalOutAll,
@@ -3524,7 +3701,7 @@ export function serviceItem(
     scope: service.scope,
     timeline: service.timeline,
     qty: 1,
-    price: currency === "KHR" ? service.rate * rate : service.rate,
+    price: currency === "KHR" ? Math.round(service.rate * rate) : service.rate,
   };
 }
 export function effectiveServiceTags(service: Service): string[] {
@@ -3708,7 +3885,7 @@ export function recordPayment(db: DB, payment: Payment): DB {
       ? payment.amount
       : inv.currency === "USD"
         ? toUSD(payment.amount, payment.currency, rate)
-        : payment.amount * rate;
+        : Math.round(payment.amount * rate);
   if (
     !(amount > 0) ||
     !Number.isFinite(amount) ||
@@ -3736,6 +3913,22 @@ export function deletePayment(db: DB, paymentId: string): DB {
     ...db,
     payments: db.payments.filter((x) => x.id !== paymentId),
   });
+}
+export function restorePayment(db: DB, payment: Payment): DB {
+  if (db.payments.some((x) => x.id === payment.id)) return db;
+  return reconcileProjects({
+    ...db,
+    payments: [...db.payments, payment],
+  });
+}
+export function invoiceDeleteBlocker(db: DB, invoiceId: string): string | null {
+  const count = db.payments.filter((p) => p.invoiceId === invoiceId).length;
+  if (count > 0) {
+    const doc = db.invoices.find((i) => i.id === invoiceId);
+    const kind = doc ? documentKind(doc).toLowerCase() : "invoice";
+    return `This ${kind} has ${count} recorded payment${count === 1 ? "" : "s"}. Remove the payment${count === 1 ? "" : "s"} first before deleting it.`;
+  }
+  return null;
 }
 export function clientDeleteBlocker(db: DB, clientId: string): string | null {
   if (db.projects.some((project) => project.clientId === clientId)) {
@@ -3796,27 +3989,10 @@ export function updateProject(db: DB, project: Project): DB {
 
 /* ---------- Format ---------- */
 export function money(n: number, cur: Currency = "USD", signed = false) {
-  const sign = signed ? (n > 0 ? "+" : n < 0 ? "−" : "") : n < 0 ? "−" : "";
-  const a = Math.abs(n);
-  if (cur === "KHR") return `${sign}៛${Math.round(a).toLocaleString("en-US")}`;
-  return `${sign}$${a.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return formatMinorMoney(toMinorUnits(n, cur), cur, { signed });
 }
 export function compactMoney(n: number, cur: Currency = "USD", signed = false) {
-  const sign = signed ? (n > 0 ? "+" : n < 0 ? "−" : "") : n < 0 ? "−" : "";
-  const a = Math.abs(n);
-  const sym = cur === "KHR" ? "៛" : "$";
-  const fmtUnit = (val: number, suffix: string) => {
-    const rounded = Math.round(val * 10) / 10;
-    const str = Number.isInteger(rounded)
-      ? String(rounded)
-      : rounded.toFixed(1).replace(/\.0$/, "");
-    return `${sign}${sym}${str}${suffix}`;
-  };
-  if (a >= 1_000_000) return fmtUnit(a / 1_000_000, "M");
-  if (a >= 1_000) return fmtUnit(a / 1_000, "k");
-  if (cur === "KHR") return `${sign}៛${Math.round(a)}`;
-  const small = Math.round(a * 100) / 100;
-  return `${sign}$${Number.isInteger(small) ? String(small) : small.toFixed(2)}`;
+  return formatCompactMinorMoney(toMinorUnits(n, cur), cur, { signed });
 }
 export const longDate = (d: string) =>
   d

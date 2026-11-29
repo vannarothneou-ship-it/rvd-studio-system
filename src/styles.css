@@ -125,6 +125,13 @@
   --sidebar-accent-foreground: oklch(0.968 0.004 260);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.655 0.185 256);
+  --blur-subtle: 8px;
+  --blur-medium: 16px;
+  --blur-strong: 24px;
+  --motion-fast: 150ms;
+  --motion-normal: 220ms;
+  --motion-slow: 280ms;
+  --touch-target-min: 44px;
 }
 
 .light {
@@ -281,7 +288,12 @@
   }
 }
 @media (max-width: 639px) {
-  .field {
+  .field,
+  .field.text-xs,
+  .field.text-sm,
+  input.field,
+  select.field,
+  textarea.field {
     font-size: 1rem;
   }
 }
@@ -360,14 +372,15 @@
   }
 }
 @utility drawer-in {
-  animation: drawerUp 0.24s var(--ease-ios, cubic-bezier(0.16, 1, 0.3, 1)) both;
+  animation: drawerUp var(--motion-normal, 220ms)
+    var(--ease-ios, cubic-bezier(0.16, 1, 0.3, 1)) both;
   @media (min-width: 640px) {
-    animation: drawerIn 0.24s var(--ease-ios, cubic-bezier(0.16, 1, 0.3, 1))
-      both;
+    animation: drawerIn var(--motion-normal, 220ms)
+      var(--ease-ios, cubic-bezier(0.16, 1, 0.3, 1)) both;
   }
 }
 @utility backdrop-in {
-  animation: backdropIn 0.18s ease-out both;
+  animation: backdropIn var(--motion-fast, 150ms) ease-out both;
 }
 @utility scan-sweep {
   animation: scanSweep 2.1s ease-in-out infinite;
@@ -829,6 +842,48 @@ button,
 a {
   touch-action: manipulation;
 }
+@media (max-width: 767px) {
+  html.rv-scrolling header,
+  html.rv-scrolling .glass-strong,
+  html.rv-scrolling [class*="backdrop-blur"] {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background-color: var(--popover) !important;
+  }
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 200ms;
+  animation-timing-function: var(--ease-ios, cubic-bezier(0.16, 1, 0.3, 1));
+}
+::view-transition-old(root) {
+  animation-name: rvViewFadeOut;
+}
+::view-transition-new(root) {
+  animation-name: rvViewFadeIn;
+}
+@keyframes rvViewFadeOut {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0);
+  }
+}
+@keyframes rvViewFadeIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .page-enter,
   .page-enter-next,
@@ -836,6 +891,16 @@ a {
   .flow-chart-in,
   .flow-ribbon-in,
   .flow-node-in {
+    animation: none !important;
+  }
+  header,
+  .glass-strong,
+  [class*="backdrop-blur"] {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
     animation: none !important;
   }
   *,

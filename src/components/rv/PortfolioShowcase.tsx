@@ -962,7 +962,7 @@ export function PortfolioSummaryView({
                   placeholder="Portfolio headline"
                 />
                 <textarea
-                  className="field min-h-20 text-xs"
+                  className="field min-h-20 text-base sm:text-xs"
                   value={draftBio}
                   onChange={(e) => setDraftBio(e.target.value)}
                   placeholder="Short executive bio or focus summary…"
@@ -1255,7 +1255,7 @@ export function PortfolioSummaryView({
                           (typeof typeChartData)[number] | undefined;
                         if (!r) return null;
                         return (
-                          <div className="rounded-xl border border-border bg-popover/95 px-3 py-2 text-xs shadow-xl backdrop-blur-md">
+                          <div className="rounded-xl border border-border bg-popover px-3 py-2 text-xs shadow-xl">
                             <p className="font-medium text-foreground">
                               {r.designType}
                             </p>
@@ -1330,7 +1330,7 @@ export function PortfolioSummaryView({
                         (typeof typeChartData)[number] | undefined;
                       if (!r) return null;
                       return (
-                        <div className="rounded-xl border border-border bg-popover/95 px-3 py-2 text-xs shadow-xl backdrop-blur-md">
+                        <div className="rounded-xl border border-border bg-popover px-3 py-2 text-xs shadow-xl">
                           <p className="font-medium text-foreground">
                             {r.designType}
                           </p>
@@ -1420,7 +1420,7 @@ export function PortfolioSummaryView({
                       (typeof monthlyTrend)[number] | undefined;
                     if (!row) return null;
                     return (
-                      <div className="rounded-xl border border-border bg-popover/95 px-3 py-2 text-xs shadow-xl backdrop-blur-md">
+                      <div className="rounded-xl border border-border bg-popover px-3 py-2 text-xs shadow-xl">
                         <p className="font-medium text-foreground">
                           {row.fullDate}
                         </p>

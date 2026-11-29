@@ -1,5 +1,6 @@
 import { CalendarDays, Layers, List } from "lucide-react";
 import { formatMonthShort, money } from "@/lib/store";
+import { useUIStore } from "@/lib/ui-store";
 import { cn } from "@/lib/utils";
 
 export function MonthlyLedgerToolbar({
@@ -104,12 +105,13 @@ export function MonthlyGroupHeader({
   month: string;
   onSelectMonth?: (ym: string) => void;
 }) {
+  const privacyHidden = useUIStore((s) => s.privacyHidden);
   const isFilteredToThis = activeFilterMonth === month;
   const showCombinedNet =
     showIncome && showExpense && incomeUSD > 0 && expenseUSD > 0;
 
   return (
-    <div className="sticky top-[calc(3.15rem+env(safe-area-inset-top))] z-10 flex flex-wrap items-center justify-between gap-2 border-y border-border/70 bg-[var(--glass-strong)] px-3 py-2 backdrop-blur-md sm:top-[3.1rem]">
+    <div className="sticky top-[calc(3.15rem+env(safe-area-inset-top))] z-10 flex flex-wrap items-center justify-between gap-2 border-y border-border/70 bg-card/98 px-3 py-2 sm:top-[3.1rem]">
       <div className="flex min-w-0 items-center gap-2">
         {onSelectMonth && month !== "unknown" ? (
           <button
@@ -136,10 +138,14 @@ export function MonthlyGroupHeader({
 
       <div className="font-num flex flex-wrap items-center gap-2.5 text-xs font-semibold">
         {showIncome && incomeUSD > 0 && (
-          <span className="text-positive">+{money(incomeUSD)}</span>
+          <span className="text-positive">
+            {privacyHidden ? "••••" : `+${money(incomeUSD)}`}
+          </span>
         )}
         {showExpense && expenseUSD > 0 && (
-          <span className="text-destructive">{money(-expenseUSD)}</span>
+          <span className="text-destructive">
+            {privacyHidden ? "••••" : money(-expenseUSD)}
+          </span>
         )}
         {showCombinedNet && (
           <span
@@ -148,7 +154,7 @@ export function MonthlyGroupHeader({
               netUSD >= 0 ? "text-positive" : "text-destructive",
             )}
           >
-            Net {money(netUSD, "USD", true)}
+            Net {privacyHidden ? "••••" : money(netUSD, "USD", true)}
           </span>
         )}
       </div>

@@ -36,7 +36,11 @@ import {
   QuickIncomeDrawer,
   QuickStudioIncomeDrawer,
 } from "@/components/rv/QuickTxDrawer";
-import type { ScannedReceiptResult } from "@/lib/receipt-scanner";
+import type {
+  ReceiptLineItem,
+  ReceiptLowConfidenceField,
+  ScannedReceiptResult,
+} from "@/lib/receipt-scanner";
 import {
   CARD_METHODS,
   EXPENSE_CATEGORIES,
@@ -106,6 +110,9 @@ interface RecordedRecord {
   change?: number;
   depositedAmount?: number;
   receivedAmount?: number;
+  lineItems?: ReceiptLineItem[] | undefined;
+  lowConfidenceFields?: ReceiptLowConfidenceField[] | undefined;
+  validationWarnings?: string[] | undefined;
   ambiguous?: boolean;
   ambiguityReason?: string;
   engine: "gemini" | "local-ocr";
@@ -342,6 +349,9 @@ export function ReceiptScannerDrawer({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string>("");
   const [expandImage, setExpandImage] = useState(false);
+  const [blurryRetake, setBlurryRetake] = useState<{ reason: string } | null>(
+    null,
+  );
   const [record, setRecord] = useState<RecordedRecord | null>(null);
   const [ambiguityConfirmed, setAmbiguityConfirmed] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -389,6 +399,7 @@ export function ReceiptScannerDrawer({
     setErrorMsg(null);
     setPreviewUrl("");
     setExpandImage(false);
+    setBlurryRetake(null);
     setRecord(null);
     setAmbiguityConfirmed(false);
     setEditing(false);
@@ -455,7 +466,11 @@ export function ReceiptScannerDrawer({
   const scanFile = useCallback(
     async (
       file: File,
-      override?: { rotation?: number; mode?: ReceiptScanMode },
+      override?: {
+        rotation?: number;
+        mode?: ReceiptScanMode;
+        allowBlurry?: boolean;
+      },
     ) => {
       if (
         !file.type.startsWith("image/") &&
@@ -469,6 +484,7 @@ export function ReceiptScannerDrawer({
 
       const nextRot = override?.rotation ?? rotationDeg;
       const nextMode = override?.mode ?? scanMode;
+      const allowBlurry = Boolean(override?.allowBlurry);
       const prevSavedId = record?.saved ? record.id : undefined;
       if (prevSavedId) {
         deleteRecordFromStore(prevSavedId);
@@ -477,8 +493,9 @@ export function ReceiptScannerDrawer({
       setLastFile(file);
       setScanning(true);
       setScanPct(10);
-      setScanStatus("Preparing image…");
+      setScanStatus("Preparing & checking image focus…");
       setErrorMsg(null);
+      setBlurryRetake(null);
       setRecord(null);
       setAmbiguityConfirmed(false);
       setEditing(false);
@@ -505,18 +522,34 @@ export function ReceiptScannerDrawer({
         let thumbUrl = "";
         let previewOut = quickUrl;
 
-        // 1. Try Gemini Vision API first (unless Handwriting-only pass explicitly fails)
+        // 1. Pre-process image (blur detection, deskew, grayscale, contrast, resize) & try Gemini Vision first
+        let preDetectedAngle = 0;
+        let blockedByBlur = false;
         try {
-          setScanPct(28);
-          setScanStatus("Analyzing receipt with Gemini Vision…");
+          setScanPct(24);
+          setScanStatus("Pre-processing receipt image…");
           const uploadPayload = await prepareReceiptUploadPayload(
             file,
             nextRot,
+            allowBlurry,
           );
           previewOut = uploadPayload.previewDataUrl;
           thumbUrl = uploadPayload.thumbDataUrl;
+          preDetectedAngle = uploadPayload.detectedAngleDeg ?? 0;
           setPreviewUrl(previewOut);
 
+          if (uploadPayload.isBlurry && !allowBlurry) {
+            blockedByBlur = true;
+            setBlurryRetake({
+              reason:
+                uploadPayload.blurReason ||
+                "Photo looks blurry or out of focus — please retake a steady shot instead of guessing.",
+            });
+            return;
+          }
+
+          setScanPct(34);
+          setScanStatus("Analyzing receipt with Gemini Vision…");
           const res = await fetch("/api/scan-receipt", {
             method: "POST",
             headers: { "content-type": "application/json" },
@@ -533,6 +566,16 @@ export function ReceiptScannerDrawer({
               result?: ScannedReceiptResult;
             };
             if (payload.ok && payload.result) {
+              if (payload.result.retakeRequired && !allowBlurry) {
+                blockedByBlur = true;
+                setBlurryRetake({
+                  reason:
+                    payload.result.retakeReason ||
+                    payload.result.ambiguityReason ||
+                    "Photo is too blurry to read reliably — please retake instead of guessing.",
+                });
+                return;
+              }
               const matched = matchLearnedRule(
                 payload.result.merchantOrPayer,
                 `${payload.result.merchantOrPayer} ${payload.result.description}`,
@@ -551,7 +594,7 @@ export function ReceiptScannerDrawer({
                 engine: "gemini",
               };
               setScanMeta({
-                angle: 0,
+                angle: preDetectedAngle,
                 lang: "gemini",
                 passes: 1,
                 confidencePct: 0,
@@ -562,8 +605,10 @@ export function ReceiptScannerDrawer({
             }
           }
         } catch {
-          // Graceful automatic fallback to on-device OCR below
+          // Graceful automatic fallback to on-device OCR below unless stopped for blur
         }
+
+        if (blockedByBlur) return;
 
         // 2. Local Tesseract OCR fallback (offline / unconfigured key / transient error)
         if (!finalResult) {
@@ -579,6 +624,7 @@ export function ReceiptScannerDrawer({
             {
               rotationDeg: nextRot,
               mode: nextMode,
+              allowBlurry,
               context: {
                 ownerNames,
                 khrRate: s.khrRate,
@@ -587,6 +633,16 @@ export function ReceiptScannerDrawer({
               },
             },
           );
+          if (localScan.result.retakeRequired && !allowBlurry) {
+            setPreviewUrl(localScan.previewDataUrl);
+            setBlurryRetake({
+              reason:
+                localScan.result.retakeReason ||
+                localScan.result.ambiguityReason ||
+                "Photo is blurry — please retake a steady photo instead of guessing.",
+            });
+            return;
+          }
           finalResult = localScan.result;
           previewOut = localScan.previewDataUrl;
           thumbUrl = localScan.thumbDataUrl;
@@ -659,6 +715,15 @@ export function ReceiptScannerDrawer({
             : {}),
           ...(finalResult.receivedAmount !== undefined
             ? { receivedAmount: finalResult.receivedAmount }
+            : {}),
+          ...(finalResult.lineItems?.length
+            ? { lineItems: finalResult.lineItems }
+            : {}),
+          ...(finalResult.lowConfidenceFields?.length
+            ? { lowConfidenceFields: finalResult.lowConfidenceFields }
+            : {}),
+          ...(finalResult.validationWarnings?.length
+            ? { validationWarnings: finalResult.validationWarnings }
             : {}),
           ...(isAmbiguous ? { ambiguous: true } : {}),
           ...(finalResult.ambiguityReason
@@ -946,6 +1011,11 @@ export function ReceiptScannerDrawer({
         : [...PERSONAL_CATEGORIES]
     : [];
 
+  const lowConfSet = useMemo(
+    () => new Set<ReceiptLowConfidenceField>(record?.lowConfidenceFields ?? []),
+    [record?.lowConfidenceFields],
+  );
+
   const needsAmbiguityCheck = Boolean(
     record && !record.saved && (record.ambiguous || !(record.amount > 0)),
   );
@@ -968,7 +1038,7 @@ export function ReceiptScannerDrawer({
         onClose={handleClose}
         title="Scan or Quick Log"
         subtitle={`${activeAccount} Workspace · Review Before Saving`}
-        widthClass="max-w-lg"
+        widthClass={record ? "max-w-2xl" : "max-w-lg"}
       >
         <div className="space-y-3.5">
           {/* Controls Bar: Account Switch + OCR Focus + Direction Bias */}
@@ -1058,7 +1128,7 @@ export function ReceiptScannerDrawer({
           />
 
           {/* Capture Card + Manual Entry (Idle) */}
-          {!scanning && !record && (
+          {!scanning && !record && !blurryRetake && (
             <>
               <div
                 onDragOver={(e) => {
@@ -1289,615 +1359,807 @@ export function ReceiptScannerDrawer({
             </div>
           )}
 
-          {/* Scanned Result & Explicit Confirmation Review */}
-          {record && !scanning && (
-            <div className="space-y-3">
+          {/* Blurry Image Retake Request (never guesses digits) */}
+          {blurryRetake && !scanning && !record && (
+            <div className="space-y-3 rounded-2xl border border-amber-500/45 bg-amber-500/12 p-4">
               {previewUrl && (
-                <div className="relative overflow-hidden rounded-2xl border border-border/80 bg-black/35">
+                <div className="overflow-hidden rounded-xl border border-amber-500/35 bg-black/45">
                   <img
                     src={previewUrl}
-                    alt="Uploaded slip"
-                    className={cn(
-                      "w-full transition-all duration-200",
-                      expandImage
-                        ? "max-h-96 object-contain bg-black/70"
-                        : "h-32 object-cover",
-                    )}
+                    alt="Blurry receipt preview"
+                    className="h-44 w-full object-contain"
                   />
-                  <div className="absolute right-2 top-2 flex items-center gap-1.5">
-                    {lastFile && (
-                      <button
-                        type="button"
-                        onClick={handleRotateAndRescan}
-                        aria-label="Rotate 90 degrees and rescan"
-                        className="inline-flex items-center gap-1 rounded-lg border border-white/20 bg-black/65 px-2.5 py-1 text-[0.68rem] font-medium text-white backdrop-blur-md transition-transform active:scale-95"
-                      >
-                        <RotateCw className="h-3 w-3" />
-                        <span>Rotate</span>
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setExpandImage((v) => !v)}
-                      aria-label={
-                        expandImage ? "Compact preview" : "Expand preview"
-                      }
-                      className="inline-flex items-center gap-1 rounded-lg border border-white/20 bg-black/65 px-2.5 py-1 text-[0.68rem] font-medium text-white backdrop-blur-md transition-transform active:scale-95"
-                    >
-                      {expandImage ? (
-                        <>
-                          <Minimize2 className="h-3 w-3" />
-                          <span>Fit</span>
-                        </>
-                      ) : (
-                        <>
-                          <Maximize2 className="h-3 w-3" />
-                          <span>Full</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
                 </div>
               )}
-
-              {/* Ambiguity / Missing Amount Gate */}
-              {needsAmbiguityCheck && (
-                <div className="space-y-2 rounded-2xl border border-amber-500/45 bg-amber-500/12 p-3 text-xs">
-                  <div className="flex items-start gap-2">
-                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
-                    <div className="space-y-1">
-                      <p className="font-semibold text-foreground">
-                        Manual verification required
-                      </p>
-                      <p className="text-muted-foreground">
-                        {record.ambiguityReason ||
-                          "The receipt amount is missing or unclear. Edit the amount and verify against the slip before saving."}
-                      </p>
-                    </div>
-                  </div>
-                  {record.amount > 0 && record.ambiguous && (
-                    <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-amber-500/30 bg-background/60 px-2.5 py-2 font-medium text-foreground">
-                      <input
-                        type="checkbox"
-                        checked={ambiguityConfirmed}
-                        onChange={(e) =>
-                          setAmbiguityConfirmed(e.target.checked)
-                        }
-                        className="h-4 w-4 accent-primary"
-                      />
-                      <span>
-                        I verified the final total (
-                        {money(record.amount, record.currency)}) on the receipt
-                      </span>
-                    </label>
-                  )}
-                </div>
-              )}
-
-              {/* Summary Card */}
-              <div
-                className={cn(
-                  "rounded-2xl border p-4 backdrop-blur-xl backdrop-saturate-150 transition-colors",
-                  record.saved
-                    ? "border-positive/40 bg-positive/12"
-                    : "border-primary/40 bg-primary/12",
-                )}
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-2.5">
-                    <span
-                      className={cn(
-                        "grid h-10 w-10 shrink-0 place-items-center rounded-xl",
-                        record.saved
-                          ? "bg-positive/20 text-positive"
-                          : "bg-primary/20 text-primary",
-                      )}
-                    >
-                      {record.saved ? (
-                        <CheckCircle2 className="h-5 w-5" />
-                      ) : record.txType === "income" ? (
-                        <ArrowDownLeft className="h-5 w-5" />
-                      ) : (
-                        <ArrowUpRight className="h-5 w-5" />
-                      )}
-                    </span>
-                    <div>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <p className="text-[0.68rem] font-semibold uppercase tracking-wider text-muted-foreground">
-                          {record.account} ·{" "}
-                          {record.txType === "income" ? "Income" : "Expense"} ·{" "}
-                          {record.saved ? "Saved" : "Review"}
-                        </p>
-                        <span
-                          className={cn(
-                            "rounded-md px-1.5 py-0.5 text-[0.62rem] font-semibold",
-                            record.confidence === "high"
-                              ? "bg-positive/18 text-positive"
-                              : record.confidence === "medium"
-                                ? "bg-amber-500/18 text-amber-400"
-                                : "bg-destructive/18 text-destructive",
-                          )}
-                        >
-                          {record.confidence} conf.
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setEditing((v) => !v)}
-                        title="Tap to edit amount or details"
-                        className="group mt-0.5 inline-flex items-center gap-1.5 rounded-lg text-left transition-opacity hover:opacity-85 active:scale-[0.98]"
-                      >
-                        <span
-                          className={cn(
-                            "font-num text-2xl font-extrabold tracking-tight",
-                            record.txType === "income"
-                              ? "text-positive"
-                              : "text-foreground",
-                          )}
-                        >
-                          {money(
-                            record.txType === "income"
-                              ? record.amount
-                              : -record.amount,
-                            record.currency,
-                            true,
-                          )}
-                        </span>
-                        <Pencil className="h-3.5 w-3.5 text-muted-foreground opacity-70 transition-colors group-hover:text-primary group-hover:opacity-100" />
-                      </button>
-                    </div>
-                  </div>
-                  <div className="flex shrink-0 flex-col items-end gap-0.5 text-right">
-                    <span className="inline-flex items-center gap-1 rounded-md border border-border/70 bg-background/50 px-1.5 py-0.5 text-[0.64rem] font-semibold text-foreground">
-                      {record.engine === "gemini" ? (
-                        <>
-                          <Sparkles className="h-3 w-3 text-primary" />
-                          Gemini Vision
-                        </>
-                      ) : (
-                        <>
-                          <Cpu className="h-3 w-3 text-muted-foreground" />
-                          On-device OCR
-                        </>
-                      )}
-                    </span>
-                    {scanMeta && record.engine === "local-ocr" && (
-                      <span className="font-num text-[0.65rem] font-medium text-muted-foreground">
-                        {scanMeta.lang === "eng+khm" ? "KH+EN" : "EN"} ·{" "}
-                        {scanMeta.passes}×
-                        {scanMeta.confidencePct > 0
-                          ? ` · ${scanMeta.confidencePct}%`
-                          : ""}
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                {/* Extracted Subtotal / Tax / Change / Deposited / Received breakdown */}
-                {(record.subtotal !== undefined ||
-                  record.tax !== undefined ||
-                  record.change !== undefined ||
-                  record.depositedAmount !== undefined ||
-                  record.receivedAmount !== undefined) && (
-                  <div className="mt-2 flex flex-wrap gap-1.5 border-t border-border/40 pt-2 text-[0.68rem]">
-                    {record.subtotal !== undefined && (
-                      <span className="font-num rounded-md bg-background/50 px-2 py-0.5 text-muted-foreground">
-                        Subtotal:{" "}
-                        <b className="text-foreground">
-                          {money(record.subtotal, record.currency)}
-                        </b>
-                      </span>
-                    )}
-                    {record.tax !== undefined && (
-                      <span className="font-num rounded-md bg-background/50 px-2 py-0.5 text-muted-foreground">
-                        Tax:{" "}
-                        <b className="text-foreground">
-                          {money(record.tax, record.currency)}
-                        </b>
-                      </span>
-                    )}
-                    {record.change !== undefined && (
-                      <span className="font-num rounded-md bg-background/50 px-2 py-0.5 text-muted-foreground">
-                        Change:{" "}
-                        <b className="text-foreground">
-                          {money(record.change, record.currency)}
-                        </b>
-                      </span>
-                    )}
-                    {record.depositedAmount !== undefined && (
-                      <span className="font-num rounded-md bg-background/50 px-2 py-0.5 text-muted-foreground">
-                        Deposited:{" "}
-                        <b className="text-foreground">
-                          {money(record.depositedAmount, record.currency)}
-                        </b>
-                      </span>
-                    )}
-                    {record.receivedAmount !== undefined && (
-                      <span className="font-num rounded-md bg-background/50 px-2 py-0.5 text-muted-foreground">
-                        Received:{" "}
-                        <b className="text-foreground">
-                          {money(record.receivedAmount, record.currency)}
-                        </b>
-                      </span>
-                    )}
-                  </div>
-                )}
-
-                <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                  <span className="inline-flex items-center gap-1 font-medium text-foreground">
-                    <MethodIcon className="h-3.5 w-3.5 text-primary" />
-                    {record.method}
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span className="inline-flex items-center gap-1 font-medium text-foreground">
-                    <CategoryIcon className="h-3.5 w-3.5 text-primary" />
-                    {record.category}
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span className="font-num">{shortDate(record.date)}</span>
-                  {record.mathVerified && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span className="inline-flex items-center gap-1 font-medium text-positive">
-                        <Check className="h-3 w-3" />
-                        Math verified
-                      </span>
-                    </>
-                  )}
-                  {record.matchedRule && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span className="inline-flex items-center gap-1 font-medium text-primary">
-                        <Sparkles className="h-3 w-3" />
-                        Rule: {record.matchedRule}
-                      </span>
-                    </>
-                  )}
-                </div>
-
-                <p className="mt-1.5 truncate text-sm font-semibold text-foreground">
-                  {record.merchantOrPayer || "Scanned slip"}
-                  {record.description &&
-                  record.description !== record.merchantOrPayer
-                    ? ` — ${record.description}`
-                    : ""}
-                </p>
-
-                {/* Account + Direction + Method + OCR inspector controls */}
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-3">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <SlidingTabs
-                      size="xs"
-                      layoutGroup="scan-res-account"
-                      value={record.account}
-                      onChange={(v) => updateRecord({ account: v })}
-                      options={[
-                        { id: "Personal" as Account, label: "Personal" },
-                        { id: "Studio" as Account, label: "Studio" },
-                      ]}
-                    />
-                    <SlidingTabs
-                      size="xs"
-                      layoutGroup="scan-res-type"
-                      value={record.txType}
-                      onChange={(v) => updateRecord({ txType: v })}
-                      options={[
-                        { id: "expense", label: "Out" },
-                        { id: "income", label: "In" },
-                      ]}
-                    />
-                    <div className="flex items-center gap-1">
-                      {(record.txType === "income"
-                        ? PERSONAL_INCOME_METHODS
-                        : CARD_METHODS
-                      ).map((m) => {
-                        const active = record.method === m;
-                        return (
-                          <button
-                            key={m}
-                            type="button"
-                            onClick={() => updateRecord({ method: m })}
-                            className={cn(
-                              "min-h-[34px] rounded-lg border px-2.5 text-xs font-semibold transition-colors",
-                              active
-                                ? "border-primary bg-primary text-primary-foreground"
-                                : "border-border bg-card/60 text-muted-foreground hover:text-foreground",
-                            )}
-                          >
-                            {m}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                  {rawText && (
-                    <button
-                      type="button"
-                      onClick={() => setShowRawText((v) => !v)}
-                      className="inline-flex min-h-[34px] items-center gap-1 px-2 text-xs font-medium text-primary hover:underline"
-                    >
-                      <span>OCR</span>
-                      <ChevronDown
-                        className={cn(
-                          "h-3.5 w-3.5 transition-transform",
-                          showRawText && "rotate-180",
-                        )}
-                      />
-                    </button>
-                  )}
-                </div>
-
-                {/* Studio Income Invoice Matcher vs Unmatched Studio Income */}
-                {record.account === "Studio" && record.txType === "income" && (
-                  <div className="mt-3 space-y-2 rounded-xl border border-primary/35 bg-background/55 p-3">
-                    <p className="label-mono">Studio income destination</p>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updateRecord({
-                            studioIncomeMode: "invoice",
-                            matchedInvoiceId:
-                              record.matchedInvoiceId ||
-                              openInvoices[0]?.inv.id ||
-                              "",
-                          })
-                        }
-                        disabled={openInvoices.length === 0}
-                        className={cn(
-                          "rounded-xl border px-2.5 py-2 text-left text-xs font-semibold transition-colors disabled:opacity-45",
-                          record.studioIncomeMode === "invoice"
-                            ? "border-primary bg-primary/15 text-primary"
-                            : "border-border bg-card/50 text-muted-foreground hover:text-foreground",
-                        )}
-                      >
-                        Match Invoice ({openInvoices.length})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updateRecord({
-                            studioIncomeMode: "unmatched",
-                            matchedInvoiceId: "",
-                          })
-                        }
-                        className={cn(
-                          "rounded-xl border px-2.5 py-2 text-left text-xs font-semibold transition-colors",
-                          record.studioIncomeMode !== "invoice"
-                            ? "border-primary bg-primary/15 text-primary"
-                            : "border-border bg-card/50 text-muted-foreground hover:text-foreground",
-                        )}
-                      >
-                        Unmatched Studio Income
-                      </button>
-                    </div>
-                    {record.studioIncomeMode === "invoice" &&
-                      openInvoices.length > 0 && (
-                        <select
-                          aria-label="Match Studio invoice"
-                          value={record.matchedInvoiceId || ""}
-                          onChange={(e) =>
-                            updateRecord({ matchedInvoiceId: e.target.value })
-                          }
-                          className="field h-10 text-xs"
-                        >
-                          <option value="">Choose unpaid invoice…</option>
-                          {openInvoices.map(({ inv, view, clientName }) => (
-                            <option key={inv.id} value={inv.id}>
-                              {inv.no} · {clientName} · Due{" "}
-                              {money(view.balance, inv.currency)}
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                  </div>
-                )}
-
-                {/* 1-Tap Category / Source Chips */}
-                <div className="no-scrollbar mt-2.5 flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5">
-                  {activeCategoryChoices.map((cat) => {
-                    const Icon =
-                      record.txType === "income"
-                        ? incomeSourceIcon(cat)
-                        : categoryIcon(cat);
-                    const active = record.category === cat;
-                    return (
-                      <button
-                        key={cat}
-                        type="button"
-                        onClick={() => updateRecord({ category: cat })}
-                        className={cn(
-                          "inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border px-3 py-1 text-xs font-semibold transition-colors",
-                          active
-                            ? "border-primary bg-primary/20 text-primary"
-                            : "border-border/80 bg-card/45 text-muted-foreground hover:text-foreground",
-                        )}
-                      >
-                        <Icon className="h-3.5 w-3.5 shrink-0" />
-                        <span>{cat}</span>
-                      </button>
-                    );
-                  })}
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-400" />
+                <div className="space-y-1">
+                  <p className="text-sm font-bold text-foreground">
+                    Blurry image — please retake
+                  </p>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    {blurryRetake.reason}
+                  </p>
                 </div>
               </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <Btn
+                  type="button"
+                  variant="gold"
+                  onClick={() => cameraRef.current?.click()}
+                  className="min-h-[46px]"
+                >
+                  <Camera className="h-4 w-4" />
+                  Retake Photo
+                </Btn>
+                <Btn
+                  type="button"
+                  onClick={() => uploadRef.current?.click()}
+                  className="min-h-[46px]"
+                >
+                  <ImagePlus className="h-4 w-4" />
+                  Choose Photo
+                </Btn>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-amber-500/25 pt-2.5">
+                <button
+                  type="button"
+                  onClick={openManualExpense}
+                  className="min-h-[36px] text-xs font-semibold text-foreground underline-offset-4 hover:underline"
+                >
+                  Enter manually instead
+                </button>
+                {lastFile && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void scanFile(lastFile, { allowBlurry: true })
+                    }
+                    className="min-h-[36px] text-xs font-medium text-muted-foreground hover:text-foreground"
+                  >
+                    Scan anyway
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
-              {/* Raw OCR Text Inspector */}
-              {showRawText && (
-                <div className="space-y-2 rounded-2xl border border-border bg-muted/35 p-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="label-mono">OCR text</span>
-                    <button
-                      type="button"
-                      onClick={handleReparseRaw}
-                      className="rounded-lg bg-primary px-2.5 py-1 text-[0.68rem] font-semibold text-primary-foreground transition-opacity hover:opacity-90"
-                    >
-                      Re-parse
-                    </button>
+          {/* Scanned Result & Explicit Confirmation Review (image beside editable fields on tablet/desktop) */}
+          {record && !scanning && (
+            <div className="grid grid-cols-1 items-start gap-3.5 md:grid-cols-[228px_minmax(0,1fr)]">
+              {previewUrl && (
+                <div className="space-y-2 md:sticky md:top-0">
+                  <div className="relative overflow-hidden rounded-2xl border border-border/80 bg-black/35">
+                    <img
+                      src={previewUrl}
+                      alt="Uploaded slip"
+                      className={cn(
+                        "w-full transition-all duration-200",
+                        expandImage
+                          ? "max-h-96 object-contain bg-black/70"
+                          : "h-44 object-contain md:h-72",
+                      )}
+                    />
+                    <div className="absolute right-2 top-2 flex items-center gap-1.5">
+                      {lastFile && (
+                        <button
+                          type="button"
+                          onClick={handleRotateAndRescan}
+                          aria-label="Rotate 90 degrees and rescan"
+                          className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-white/20 bg-black/65 px-2.5 py-1 text-[0.68rem] font-medium text-white backdrop-blur-md transition-transform active:scale-95"
+                        >
+                          <RotateCw className="h-3 w-3" />
+                          <span>Rotate</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setExpandImage((v) => !v)}
+                        aria-label={
+                          expandImage ? "Compact preview" : "Expand preview"
+                        }
+                        className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-white/20 bg-black/65 px-2.5 py-1 text-[0.68rem] font-medium text-white backdrop-blur-md transition-transform active:scale-95"
+                      >
+                        {expandImage ? (
+                          <>
+                            <Minimize2 className="h-3 w-3" />
+                            <span>Fit</span>
+                          </>
+                        ) : (
+                          <>
+                            <Maximize2 className="h-3 w-3" />
+                            <span>Full</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
                   </div>
-                  <textarea
-                    rows={3}
-                    value={rawText}
-                    onChange={(e) => setRawText(e.target.value)}
-                    placeholder="Edit detected text and tap Re-parse…"
-                    className="field w-full resize-y font-mono text-xs"
-                  />
+                  {record.receiptThumb && (
+                    <p className="px-1 text-[0.68rem] font-medium text-muted-foreground">
+                      Image attaches to{" "}
+                      {record.txType === "income" &&
+                      record.account === "Personal"
+                        ? "review"
+                        : "saved transaction"}
+                    </p>
+                  )}
                 </div>
               )}
 
-              {/* Full Editable Field Review */}
-              {(editing || !record.saved) && (
-                <div className="grid grid-cols-2 gap-2.5 rounded-2xl border border-border bg-muted/35 p-3">
-                  <F label="Amount" className="col-span-1">
-                    <input
-                      aria-label="Receipt amount"
-                      type="number"
-                      step="any"
-                      inputMode="decimal"
-                      className="field font-num"
-                      value={record.amount || ""}
-                      onChange={(e) =>
-                        updateRecord({ amount: Number(e.target.value) || 0 })
-                      }
-                    />
-                  </F>
-                  <F label="Currency" className="col-span-1">
-                    <div className="flex gap-1.5 pt-0.5">
-                      {(["USD", "KHR"] as Currency[]).map((cur) => (
+              <div className="min-w-0 space-y-3">
+                {/* Ambiguity / Missing Amount Gate */}
+                {needsAmbiguityCheck && (
+                  <div className="space-y-2 rounded-2xl border border-amber-500/45 bg-amber-500/12 p-3 text-xs">
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+                      <div className="space-y-1">
+                        <p className="font-semibold text-foreground">
+                          Manual verification required
+                        </p>
+                        <p className="text-muted-foreground">
+                          {record.ambiguityReason ||
+                            "The receipt amount is missing or unclear. Edit the amount and verify against the slip before saving."}
+                        </p>
+                      </div>
+                    </div>
+                    {record.amount > 0 && record.ambiguous && (
+                      <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-amber-500/30 bg-background/60 px-2.5 py-2 font-medium text-foreground">
+                        <input
+                          type="checkbox"
+                          checked={ambiguityConfirmed}
+                          onChange={(e) =>
+                            setAmbiguityConfirmed(e.target.checked)
+                          }
+                          className="h-4 w-4 accent-primary"
+                        />
+                        <span>
+                          I verified the final total (
+                          {money(record.amount, record.currency)}) on the
+                          receipt
+                        </span>
+                      </label>
+                    )}
+                  </div>
+                )}
+
+                {/* Summary Card */}
+                <div
+                  className={cn(
+                    "rounded-2xl border p-4 transition-colors",
+                    record.saved
+                      ? "border-positive/40 bg-positive/12"
+                      : "border-primary/40 bg-primary/12",
+                  )}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <span
+                        className={cn(
+                          "grid h-10 w-10 shrink-0 place-items-center rounded-xl",
+                          record.saved
+                            ? "bg-positive/20 text-positive"
+                            : "bg-primary/20 text-primary",
+                        )}
+                      >
+                        {record.saved ? (
+                          <CheckCircle2 className="h-5 w-5" />
+                        ) : record.txType === "income" ? (
+                          <ArrowDownLeft className="h-5 w-5" />
+                        ) : (
+                          <ArrowUpRight className="h-5 w-5" />
+                        )}
+                      </span>
+                      <div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="text-[0.68rem] font-semibold uppercase tracking-wider text-muted-foreground">
+                            {record.account} ·{" "}
+                            {record.txType === "income" ? "Income" : "Expense"}{" "}
+                            · {record.saved ? "Saved" : "Review"}
+                          </p>
+                          <span
+                            className={cn(
+                              "rounded-md px-1.5 py-0.5 text-[0.62rem] font-semibold",
+                              record.confidence === "high"
+                                ? "bg-positive/18 text-positive"
+                                : record.confidence === "medium"
+                                  ? "bg-amber-500/18 text-amber-400"
+                                  : "bg-destructive/18 text-destructive",
+                            )}
+                          >
+                            {record.confidence} conf.
+                          </span>
+                        </div>
                         <button
-                          key={cur}
                           type="button"
-                          onClick={() => updateRecord({ currency: cur })}
+                          onClick={() => setEditing((v) => !v)}
+                          title="Tap to edit amount or details"
+                          className="group mt-0.5 inline-flex items-center gap-1.5 rounded-lg text-left transition-opacity hover:opacity-85 active:scale-[0.98]"
+                        >
+                          <span
+                            className={cn(
+                              "font-num text-2xl font-extrabold tracking-tight",
+                              record.txType === "income"
+                                ? "text-positive"
+                                : "text-foreground",
+                            )}
+                          >
+                            {money(
+                              record.txType === "income"
+                                ? record.amount
+                                : -record.amount,
+                              record.currency,
+                              true,
+                            )}
+                          </span>
+                          <Pencil className="h-3.5 w-3.5 text-muted-foreground opacity-70 transition-colors group-hover:text-primary group-hover:opacity-100" />
+                        </button>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 flex-col items-end gap-0.5 text-right">
+                      <span className="inline-flex items-center gap-1 rounded-md border border-border/70 bg-background/50 px-1.5 py-0.5 text-[0.64rem] font-semibold text-foreground">
+                        {record.engine === "gemini" ? (
+                          <>
+                            <Sparkles className="h-3 w-3 text-primary" />
+                            Gemini Vision
+                          </>
+                        ) : (
+                          <>
+                            <Cpu className="h-3 w-3 text-muted-foreground" />
+                            On-device OCR
+                          </>
+                        )}
+                      </span>
+                      {scanMeta && record.engine === "local-ocr" && (
+                        <span className="font-num text-[0.65rem] font-medium text-muted-foreground">
+                          {scanMeta.lang === "eng+khm" ? "KH+EN" : "EN"} ·{" "}
+                          {scanMeta.passes}×
+                          {scanMeta.confidencePct > 0
+                            ? ` · ${scanMeta.confidencePct}%`
+                            : ""}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Extracted Subtotal / Tax / Change / Deposited / Received / Line Items */}
+                  {(record.subtotal !== undefined ||
+                    record.tax !== undefined ||
+                    record.change !== undefined ||
+                    record.depositedAmount !== undefined ||
+                    record.receivedAmount !== undefined ||
+                    (record.lineItems && record.lineItems.length > 0)) && (
+                    <div className="mt-2 space-y-1.5 border-t border-border/40 pt-2 text-[0.68rem]">
+                      <div className="flex flex-wrap gap-1.5">
+                        {record.subtotal !== undefined && (
+                          <span className="font-num rounded-md bg-background/50 px-2 py-0.5 text-muted-foreground">
+                            Subtotal:{" "}
+                            <b className="text-foreground">
+                              {money(record.subtotal, record.currency)}
+                            </b>
+                          </span>
+                        )}
+                        {record.tax !== undefined && (
+                          <span
+                            className={cn(
+                              "font-num rounded-md px-2 py-0.5",
+                              lowConfSet.has("tax")
+                                ? "border border-amber-500/50 bg-amber-500/15 text-amber-300"
+                                : "bg-background/50 text-muted-foreground",
+                            )}
+                          >
+                            Tax:{" "}
+                            <b className="text-foreground">
+                              {money(record.tax, record.currency)}
+                            </b>
+                          </span>
+                        )}
+                        {record.change !== undefined && (
+                          <span className="font-num rounded-md bg-background/50 px-2 py-0.5 text-muted-foreground">
+                            Change:{" "}
+                            <b className="text-foreground">
+                              {money(record.change, record.currency)}
+                            </b>
+                          </span>
+                        )}
+                        {record.depositedAmount !== undefined && (
+                          <span className="font-num rounded-md bg-background/50 px-2 py-0.5 text-muted-foreground">
+                            Deposited:{" "}
+                            <b className="text-foreground">
+                              {money(record.depositedAmount, record.currency)}
+                            </b>
+                          </span>
+                        )}
+                        {record.receivedAmount !== undefined && (
+                          <span className="font-num rounded-md bg-background/50 px-2 py-0.5 text-muted-foreground">
+                            Received:{" "}
+                            <b className="text-foreground">
+                              {money(record.receivedAmount, record.currency)}
+                            </b>
+                          </span>
+                        )}
+                      </div>
+                      {record.lineItems && record.lineItems.length > 0 && (
+                        <div className="rounded-xl bg-background/45 px-2.5 py-1.5 text-[0.68rem] text-muted-foreground">
+                          <span className="font-semibold text-foreground">
+                            {record.lineItems.length} items detected:
+                          </span>{" "}
+                          {record.lineItems
+                            .slice(0, 3)
+                            .map(
+                              (it) =>
+                                `${it.qty > 1 ? `${it.qty}× ` : ""}${it.description} (${money(it.price, record.currency)})`,
+                            )
+                            .join(" · ")}
+                          {record.lineItems.length > 3
+                            ? ` +${record.lineItems.length - 3} more`
+                            : ""}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                    <span className="inline-flex items-center gap-1 font-medium text-foreground">
+                      <MethodIcon className="h-3.5 w-3.5 text-primary" />
+                      {record.method}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span className="inline-flex items-center gap-1 font-medium text-foreground">
+                      <CategoryIcon className="h-3.5 w-3.5 text-primary" />
+                      {record.category}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-num">{shortDate(record.date)}</span>
+                    {record.mathVerified && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="inline-flex items-center gap-1 font-medium text-positive">
+                          <Check className="h-3 w-3" />
+                          Math verified
+                        </span>
+                      </>
+                    )}
+                    {record.matchedRule && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="inline-flex items-center gap-1 font-medium text-primary">
+                          <Sparkles className="h-3 w-3" />
+                          Rule: {record.matchedRule}
+                        </span>
+                      </>
+                    )}
+                  </div>
+
+                  <p className="mt-1.5 truncate text-sm font-semibold text-foreground">
+                    {record.merchantOrPayer || "Scanned slip"}
+                    {record.description &&
+                    record.description !== record.merchantOrPayer
+                      ? ` — ${record.description}`
+                      : ""}
+                  </p>
+
+                  {/* Account + Direction + Method + OCR inspector controls */}
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-3">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <SlidingTabs
+                        size="xs"
+                        layoutGroup="scan-res-account"
+                        value={record.account}
+                        onChange={(v) => updateRecord({ account: v })}
+                        options={[
+                          { id: "Personal" as Account, label: "Personal" },
+                          { id: "Studio" as Account, label: "Studio" },
+                        ]}
+                      />
+                      <SlidingTabs
+                        size="xs"
+                        layoutGroup="scan-res-type"
+                        value={record.txType}
+                        onChange={(v) => updateRecord({ txType: v })}
+                        options={[
+                          { id: "expense", label: "Out" },
+                          { id: "income", label: "In" },
+                        ]}
+                      />
+                      <div className="flex items-center gap-1">
+                        {(record.txType === "income"
+                          ? PERSONAL_INCOME_METHODS
+                          : CARD_METHODS
+                        ).map((m) => {
+                          const active = record.method === m;
+                          return (
+                            <button
+                              key={m}
+                              type="button"
+                              onClick={() => updateRecord({ method: m })}
+                              className={cn(
+                                "min-h-[34px] rounded-lg border px-2.5 text-xs font-semibold transition-colors",
+                                active
+                                  ? "border-primary bg-primary text-primary-foreground"
+                                  : "border-border bg-card/60 text-muted-foreground hover:text-foreground",
+                              )}
+                            >
+                              {m}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    {rawText && (
+                      <button
+                        type="button"
+                        onClick={() => setShowRawText((v) => !v)}
+                        className="inline-flex min-h-[34px] items-center gap-1 px-2 text-xs font-medium text-primary hover:underline"
+                      >
+                        <span>OCR</span>
+                        <ChevronDown
                           className={cn(
-                            "font-num min-h-[38px] flex-1 rounded-xl border text-xs font-semibold transition-colors",
-                            record.currency === cur
-                              ? "border-primary bg-primary text-primary-foreground"
-                              : "border-border bg-card/50 text-muted-foreground hover:text-foreground",
+                            "h-3.5 w-3.5 transition-transform",
+                            showRawText && "rotate-180",
+                          )}
+                        />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Studio Income Invoice Matcher vs Unmatched Studio Income */}
+                  {record.account === "Studio" &&
+                    record.txType === "income" && (
+                      <div className="mt-3 space-y-2 rounded-xl border border-primary/35 bg-background/55 p-3">
+                        <p className="label-mono">Studio income destination</p>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateRecord({
+                                studioIncomeMode: "invoice",
+                                matchedInvoiceId:
+                                  record.matchedInvoiceId ||
+                                  openInvoices[0]?.inv.id ||
+                                  "",
+                              })
+                            }
+                            disabled={openInvoices.length === 0}
+                            className={cn(
+                              "rounded-xl border px-2.5 py-2 text-left text-xs font-semibold transition-colors disabled:opacity-45",
+                              record.studioIncomeMode === "invoice"
+                                ? "border-primary bg-primary/15 text-primary"
+                                : "border-border bg-card/50 text-muted-foreground hover:text-foreground",
+                            )}
+                          >
+                            Match Invoice ({openInvoices.length})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateRecord({
+                                studioIncomeMode: "unmatched",
+                                matchedInvoiceId: "",
+                              })
+                            }
+                            className={cn(
+                              "rounded-xl border px-2.5 py-2 text-left text-xs font-semibold transition-colors",
+                              record.studioIncomeMode !== "invoice"
+                                ? "border-primary bg-primary/15 text-primary"
+                                : "border-border bg-card/50 text-muted-foreground hover:text-foreground",
+                            )}
+                          >
+                            Unmatched Studio Income
+                          </button>
+                        </div>
+                        {record.studioIncomeMode === "invoice" &&
+                          openInvoices.length > 0 && (
+                            <select
+                              aria-label="Match Studio invoice"
+                              value={record.matchedInvoiceId || ""}
+                              onChange={(e) =>
+                                updateRecord({
+                                  matchedInvoiceId: e.target.value,
+                                })
+                              }
+                              className="field h-10 text-base sm:text-xs"
+                            >
+                              <option value="">Choose unpaid invoice…</option>
+                              {openInvoices.map(({ inv, view, clientName }) => (
+                                <option key={inv.id} value={inv.id}>
+                                  {inv.no} · {clientName} · Due{" "}
+                                  {money(view.balance, inv.currency)}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                      </div>
+                    )}
+
+                  {/* 1-Tap Category / Source Chips */}
+                  <div className="no-scrollbar mt-2.5 flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5">
+                    {activeCategoryChoices.map((cat) => {
+                      const Icon =
+                        record.txType === "income"
+                          ? incomeSourceIcon(cat)
+                          : categoryIcon(cat);
+                      const active = record.category === cat;
+                      return (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => updateRecord({ category: cat })}
+                          className={cn(
+                            "inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border px-3 py-1 text-xs font-semibold transition-colors",
+                            active
+                              ? "border-primary bg-primary/20 text-primary"
+                              : "border-border/80 bg-card/45 text-muted-foreground hover:text-foreground",
                           )}
                         >
-                          {cur}
+                          <Icon className="h-3.5 w-3.5 shrink-0" />
+                          <span>{cat}</span>
                         </button>
-                      ))}
-                    </div>
-                  </F>
-                  <F label="Date" className="col-span-1">
-                    <input
-                      aria-label="Receipt date"
-                      type="date"
-                      className="field font-num"
-                      value={record.date}
-                      onChange={(e) => updateRecord({ date: e.target.value })}
-                    />
-                  </F>
-                  <F label="Merchant / Payer" className="col-span-1">
-                    <input
-                      aria-label="Merchant or payer"
-                      className="field"
-                      value={record.merchantOrPayer}
-                      onChange={(e) =>
-                        updateRecord({ merchantOrPayer: e.target.value })
-                      }
-                    />
-                  </F>
-                  <F label="Reference / ID" className="col-span-1">
-                    <input
-                      aria-label="Transaction reference"
-                      className="field font-num"
-                      value={record.reference}
-                      onChange={(e) =>
-                        updateRecord({ reference: e.target.value })
-                      }
-                    />
-                  </F>
-                  {record.account === "Studio" &&
-                    record.txType === "expense" &&
-                    db.projects.length > 0 && (
-                      <F label="Project (optional)" className="col-span-1">
-                        <select
-                          aria-label="Studio project"
-                          className="field text-xs"
-                          value={record.projectId || ""}
-                          onChange={(e) =>
-                            updateRecord({ projectId: e.target.value })
-                          }
-                        >
-                          <option value="">General overhead</option>
-                          {db.projects.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.code} · {p.name}
-                            </option>
-                          ))}
-                        </select>
-                      </F>
-                    )}
-                  <F label="Note" className="col-span-2">
-                    <input
-                      aria-label="Transaction note"
-                      className="field"
-                      value={record.description}
-                      onChange={(e) =>
-                        updateRecord({ description: e.target.value })
-                      }
-                    />
-                  </F>
+                      );
+                    })}
+                  </div>
                 </div>
-              )}
 
-              {/* Action Bar */}
-              <div className="grid grid-cols-2 gap-2.5 border-t border-border/70 pt-3">
-                {record.saved ? (
-                  <>
-                    <div className="grid grid-cols-2 gap-2">
-                      <Btn
+                {/* Raw OCR Text Inspector */}
+                {showRawText && (
+                  <div className="space-y-2 rounded-2xl border border-border bg-muted/35 p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="label-mono">OCR text</span>
+                      <button
                         type="button"
-                        variant="danger"
-                        onClick={handleUndoDelete}
-                        className="px-2"
+                        onClick={handleReparseRaw}
+                        className="rounded-lg bg-primary px-2.5 py-1 text-[0.68rem] font-semibold text-primary-foreground transition-opacity hover:opacity-90"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        Undo
-                      </Btn>
-                      <Btn
-                        type="button"
-                        onClick={() => setEditing((e) => !e)}
-                        className="px-2"
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                        {editing ? "Less" : "Edit"}
-                      </Btn>
+                        Re-parse
+                      </button>
                     </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <Btn type="button" onClick={resetScan} className="px-2">
-                        <Camera className="h-3.5 w-3.5" />
-                        Next
+                    <textarea
+                      rows={3}
+                      value={rawText}
+                      onChange={(e) => setRawText(e.target.value)}
+                      placeholder="Edit detected text and tap Re-parse…"
+                      className="field w-full resize-y font-mono text-base sm:text-xs"
+                    />
+                  </div>
+                )}
+
+                {/* Low-confidence / Validation highlights notice */}
+                {lowConfSet.size > 0 && !record.saved && (
+                  <div className="flex items-start gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-foreground">
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+                    <div className="space-y-0.5">
+                      <p className="font-semibold">
+                        Check highlighted fields (
+                        {Array.from(lowConfSet).join(", ")})
+                      </p>
+                      {record.validationWarnings &&
+                        record.validationWarnings.length > 0 && (
+                          <p className="text-[0.7rem] text-muted-foreground">
+                            {record.validationWarnings[0]}
+                          </p>
+                        )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Full Editable Field Review with low-confidence highlighting */}
+                {(editing || !record.saved) && (
+                  <div className="grid grid-cols-2 gap-2.5 rounded-2xl border border-border bg-muted/35 p-3">
+                    <F
+                      label={
+                        lowConfSet.has("amount") ? "Amount · Check" : "Amount"
+                      }
+                      className={cn(
+                        "col-span-1",
+                        lowConfSet.has("amount") && "text-amber-400",
+                      )}
+                    >
+                      <input
+                        aria-label="Receipt amount"
+                        type="number"
+                        step="any"
+                        inputMode="decimal"
+                        data-low-confidence={
+                          lowConfSet.has("amount") ? "true" : undefined
+                        }
+                        className={cn(
+                          "field font-num text-base sm:text-sm",
+                          lowConfSet.has("amount") &&
+                            "border-amber-500/75 bg-amber-500/10 ring-1 ring-amber-500/35",
+                        )}
+                        value={record.amount || ""}
+                        onChange={(e) =>
+                          updateRecord({ amount: Number(e.target.value) || 0 })
+                        }
+                      />
+                    </F>
+                    <F
+                      label={
+                        lowConfSet.has("currency")
+                          ? "Currency · Check"
+                          : "Currency"
+                      }
+                      className={cn(
+                        "col-span-1",
+                        lowConfSet.has("currency") && "text-amber-400",
+                      )}
+                    >
+                      <div
+                        data-low-confidence={
+                          lowConfSet.has("currency") ? "true" : undefined
+                        }
+                        className={cn(
+                          "flex gap-1.5 rounded-xl pt-0.5",
+                          lowConfSet.has("currency") &&
+                            "ring-1 ring-amber-500/50 p-0.5",
+                        )}
+                      >
+                        {(["USD", "KHR"] as Currency[]).map((cur) => (
+                          <button
+                            key={cur}
+                            type="button"
+                            onClick={() => updateRecord({ currency: cur })}
+                            className={cn(
+                              "font-num min-h-[42px] flex-1 rounded-xl border text-xs font-semibold transition-colors",
+                              record.currency === cur
+                                ? "border-primary bg-primary text-primary-foreground"
+                                : "border-border bg-card/50 text-muted-foreground hover:text-foreground",
+                            )}
+                          >
+                            {cur}
+                          </button>
+                        ))}
+                      </div>
+                    </F>
+                    <F
+                      label={lowConfSet.has("date") ? "Date · Check" : "Date"}
+                      className={cn(
+                        "col-span-1",
+                        lowConfSet.has("date") && "text-amber-400",
+                      )}
+                    >
+                      <input
+                        aria-label="Receipt date"
+                        type="date"
+                        data-low-confidence={
+                          lowConfSet.has("date") ? "true" : undefined
+                        }
+                        className={cn(
+                          "field font-num text-base sm:text-sm",
+                          lowConfSet.has("date") &&
+                            "border-amber-500/75 bg-amber-500/10 ring-1 ring-amber-500/35",
+                        )}
+                        value={record.date}
+                        onChange={(e) => updateRecord({ date: e.target.value })}
+                      />
+                    </F>
+                    <F
+                      label={
+                        lowConfSet.has("merchant")
+                          ? "Merchant / Payer · Check"
+                          : "Merchant / Payer"
+                      }
+                      className={cn(
+                        "col-span-1",
+                        lowConfSet.has("merchant") && "text-amber-400",
+                      )}
+                    >
+                      <input
+                        aria-label="Merchant or payer"
+                        data-low-confidence={
+                          lowConfSet.has("merchant") ? "true" : undefined
+                        }
+                        className={cn(
+                          "field text-base sm:text-sm",
+                          lowConfSet.has("merchant") &&
+                            "border-amber-500/75 bg-amber-500/10 ring-1 ring-amber-500/35",
+                        )}
+                        value={record.merchantOrPayer}
+                        onChange={(e) =>
+                          updateRecord({ merchantOrPayer: e.target.value })
+                        }
+                      />
+                    </F>
+                    <F label="Reference / ID" className="col-span-1">
+                      <input
+                        aria-label="Transaction reference"
+                        className="field font-num text-base sm:text-sm"
+                        value={record.reference}
+                        onChange={(e) =>
+                          updateRecord({ reference: e.target.value })
+                        }
+                      />
+                    </F>
+                    {record.account === "Studio" &&
+                      record.txType === "expense" &&
+                      db.projects.length > 0 && (
+                        <F label="Project (optional)" className="col-span-1">
+                          <select
+                            aria-label="Studio project"
+                            className="field text-base sm:text-xs"
+                            value={record.projectId || ""}
+                            onChange={(e) =>
+                              updateRecord({ projectId: e.target.value })
+                            }
+                          >
+                            <option value="">General overhead</option>
+                            {db.projects.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.code} · {p.name}
+                              </option>
+                            ))}
+                          </select>
+                        </F>
+                      )}
+                    <F label="Note" className="col-span-2">
+                      <input
+                        aria-label="Transaction note"
+                        className="field text-base sm:text-sm"
+                        value={record.description}
+                        onChange={(e) =>
+                          updateRecord({ description: e.target.value })
+                        }
+                      />
+                    </F>
+                  </div>
+                )}
+
+                {/* Action Bar */}
+                <div className="grid grid-cols-2 gap-2.5 border-t border-border/70 pt-3">
+                  {record.saved ? (
+                    <>
+                      <div className="grid grid-cols-2 gap-2">
+                        <Btn
+                          type="button"
+                          variant="danger"
+                          onClick={handleUndoDelete}
+                          className="px-2"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Undo
+                        </Btn>
+                        <Btn
+                          type="button"
+                          onClick={() => setEditing((e) => !e)}
+                          className="px-2"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          {editing ? "Less" : "Edit"}
+                        </Btn>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <Btn type="button" onClick={resetScan} className="px-2">
+                          <Camera className="h-3.5 w-3.5" />
+                          Next
+                        </Btn>
+                        <Btn
+                          type="button"
+                          variant="gold"
+                          onClick={handleClose}
+                          className="px-2"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          Done
+                        </Btn>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <Btn type="button" onClick={resetScan}>
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        Rescan
                       </Btn>
                       <Btn
                         type="button"
                         variant="gold"
-                        onClick={handleClose}
-                        className="px-2"
+                        disabled={!canConfirmSave}
+                        onClick={confirmManualSave}
                       >
-                        <Check className="h-3.5 w-3.5" />
-                        Done
+                        <CheckCircle2 className="h-4 w-4" />
+                        Confirm &amp; Save
                       </Btn>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <Btn type="button" onClick={resetScan}>
-                      <RotateCcw className="h-3.5 w-3.5" />
-                      Rescan
-                    </Btn>
-                    <Btn
-                      type="button"
-                      variant="gold"
-                      disabled={!canConfirmSave}
-                      onClick={confirmManualSave}
-                    >
-                      <CheckCircle2 className="h-4 w-4" />
-                      Confirm &amp; Save
-                    </Btn>
-                  </>
-                )}
+                    </>
+                  )}
+                </div>
               </div>
             </div>
           )}
