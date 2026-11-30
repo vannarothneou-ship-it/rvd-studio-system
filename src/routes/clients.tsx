@@ -42,7 +42,7 @@ import {
   useDB,
   type Client,
 } from "@/lib/store";
-import { useUIStore } from "@/lib/ui-store";
+import { useRememberedFilter, useUIStore } from "@/lib/ui-store";
 
 export const Route = createFileRoute("/clients")({
   head: () => ({
@@ -64,7 +64,8 @@ export const Route = createFileRoute("/clients")({
   component: Page,
 });
 
-const INITIAL_LIMIT = 9;
+const INITIAL_LIMIT = 6;
+const CLI_VIEW_MODES: readonly ("grid" | "list")[] = ["grid", "list"];
 
 const fields: Field<Client>[] = [
   {
@@ -99,7 +100,11 @@ function Page() {
   const privacyHidden = useUIStore((s) => s.privacyHidden);
   const [q, setQ] = useState("");
   const debouncedQ = useDebouncedValue(q, 180);
-  const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
+  const [viewMode, setViewMode] = useRememberedFilter<"grid" | "list">(
+    "cli.viewMode",
+    "grid",
+    CLI_VIEW_MODES,
+  );
   const [showAll, setShowAll] = useState(false);
   const [editingLayout, setEditingLayout] = useState(false);
   const [edit, setEdit] = useState<Client | null>(null);

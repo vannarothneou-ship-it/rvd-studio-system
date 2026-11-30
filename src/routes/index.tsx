@@ -157,7 +157,7 @@ import {
   type StudioIncome,
   type WorkTask,
 } from "@/lib/store";
-import { useUIStore } from "@/lib/ui-store";
+import { useRememberedFilter, useUIStore } from "@/lib/ui-store";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/")({
@@ -189,6 +189,26 @@ const CASH_RANGES: { id: CashRange; label: string }[] = [
   { id: "12m", label: "12M" },
   { id: "all", label: "All" },
 ];
+const CASH_RANGE_IDS: readonly CashRange[] = [
+  "today",
+  "week",
+  "6m",
+  "12m",
+  "all",
+];
+const CHART_MODES: readonly ChartMode[] = ["area", "line", "bar"];
+const CHART_LENSES: readonly ChartLens[] = [
+  "flow",
+  "net",
+  "category",
+  "method",
+];
+const HEALTH_FILTERS: readonly ("all" | ProjectHealthStatus)[] = [
+  "all",
+  "healthy",
+  "at-risk",
+  "delayed",
+];
 
 type FeedScope = "all" | "Studio" | "Personal" | "Work";
 
@@ -201,9 +221,21 @@ function CommandDashboard() {
   const toggleHideBalances = useUIStore((s) => s.togglePrivacyHidden);
   const globalScope = useUIStore((s) => s.scope);
 
-  const [cashRange, setCashRange] = useState<CashRange>("today");
-  const [cashMode, setCashMode] = useState<ChartMode>("area");
-  const [cashLens, setCashLens] = useState<ChartLens>("flow");
+  const [cashRange, setCashRange] = useRememberedFilter<CashRange>(
+    "home.cashRange",
+    "today",
+    CASH_RANGE_IDS,
+  );
+  const [cashMode, setCashMode] = useRememberedFilter<ChartMode>(
+    "home.cashMode",
+    "area",
+    CHART_MODES,
+  );
+  const [cashLens, setCashLens] = useRememberedFilter<ChartLens>(
+    "home.cashLens",
+    "flow",
+    CHART_LENSES,
+  );
   const [feedScope, setFeedScope] = useState<FeedScope>(() =>
     globalScope === "Personal" || globalScope === "Studio"
       ? globalScope
@@ -217,9 +249,9 @@ function CommandDashboard() {
     );
   }, [globalScope]);
   const [feedExpanded, setFeedExpanded] = useState(false);
-  const [healthFilter, setHealthFilter] = useState<"all" | ProjectHealthStatus>(
-    "all",
-  );
+  const [healthFilter, setHealthFilter] = useRememberedFilter<
+    "all" | ProjectHealthStatus
+  >("home.healthFilter", "all", HEALTH_FILTERS);
   const [healthExpanded, setHealthExpanded] = useState(false);
   const [editingLayout, setEditingLayout] = useState(false);
 
@@ -681,6 +713,104 @@ function CommandDashboard() {
           ...d,
           workTasks: upsert(d.workTasks ?? [], removed),
         })),
+      );
+    }
+  };
+
+  const duplicateFeedItem = (item: (typeof unifiedFeed)[number]) => {
+    if (item.expense) {
+      const copy: Expense = {
+        ...item.expense,
+        id: uid(),
+        description: item.expense.description
+          ? `${item.expense.description} (Copy)`
+          : item.expense.vendor || item.expense.category,
+      };
+      setDB((d) => ({ ...d, expenses: [copy, ...d.expenses] }));
+      showUndoToast(
+        "Duplicated expense",
+        () =>
+          setDB((d) => ({
+            ...d,
+            expenses: d.expenses.filter((x) => x.id !== copy.id),
+          })),
+        { variant: "success" },
+      );
+    } else if (item.income) {
+      const copy: PersonalIncome = {
+        ...item.income,
+        id: uid(),
+        description: item.income.description
+          ? `${item.income.description} (Copy)`
+          : item.income.source,
+      };
+      setDB((d) => ({
+        ...d,
+        personalIncome: [copy, ...(d.personalIncome ?? [])],
+      }));
+      showUndoToast(
+        "Duplicated income",
+        () =>
+          setDB((d) => ({
+            ...d,
+            personalIncome: (d.personalIncome ?? []).filter(
+              (x) => x.id !== copy.id,
+            ),
+          })),
+        { variant: "success" },
+      );
+    } else if (item.studioIncome) {
+      const copy: StudioIncome = {
+        ...item.studioIncome,
+        id: uid(),
+        description: item.studioIncome.description
+          ? `${item.studioIncome.description} (Copy)`
+          : item.studioIncome.source,
+      };
+      setDB((d) => ({
+        ...d,
+        studioIncome: [copy, ...(d.studioIncome ?? [])],
+      }));
+      showUndoToast(
+        "Duplicated studio income",
+        () =>
+          setDB((d) => ({
+            ...d,
+            studioIncome: (d.studioIncome ?? []).filter(
+              (x) => x.id !== copy.id,
+            ),
+          })),
+        { variant: "success" },
+      );
+    } else if (item.workTask) {
+      const copy: WorkTask = {
+        ...item.workTask,
+        id: uid(),
+        code: nextCode(
+          "WRK-",
+          (db.workTasks ?? []).map((t) => t.code),
+          1,
+          2,
+        ),
+        title: `${item.workTask.title || item.workTask.code} (Copy)`,
+        status:
+          normalizeWorkStage(item.workTask.status) === "Completed"
+            ? "Design"
+            : item.workTask.status,
+        completedDate: "",
+      };
+      setDB((d) => ({
+        ...d,
+        workTasks: [copy, ...(d.workTasks ?? [])],
+      }));
+      showUndoToast(
+        `Duplicated ${item.workTask.title || item.workTask.code}`,
+        () =>
+          setDB((d) => ({
+            ...d,
+            workTasks: (d.workTasks ?? []).filter((x) => x.id !== copy.id),
+          })),
+        { variant: "success" },
       );
     }
   };
@@ -1329,6 +1459,14 @@ function CommandDashboard() {
                                     item.studioIncome ||
                                     item.workTask
                                       ? () => openFeedItem(item)
+                                      : undefined
+                                  }
+                                  onDuplicate={
+                                    item.expense ||
+                                    item.income ||
+                                    item.studioIncome ||
+                                    item.workTask
+                                      ? () => duplicateFeedItem(item)
                                       : undefined
                                   }
                                   onDelete={

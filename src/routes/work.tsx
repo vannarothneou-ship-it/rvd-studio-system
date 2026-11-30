@@ -17,6 +17,7 @@ import {
   Layers,
   List,
   Paperclip,
+  Pencil,
   Plus,
   Search,
   Sparkles,
@@ -93,6 +94,7 @@ import {
   type WorkPipelineStage,
   type WorkTask,
 } from "@/lib/store";
+import { useRememberedFilter } from "@/lib/ui-store";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/work")({
@@ -121,6 +123,21 @@ type WorkTab = "tasks" | "summary" | "gallery";
 type TasksViewMode = "list" | "projects" | "calendar";
 type OutputSourceFilter = "all" | "work" | "studio";
 type OutputStatusFilter = "all" | "completed" | "active";
+
+const RECENT_TASKS = 8;
+const WORK_TABS: readonly WorkTab[] = ["tasks", "summary", "gallery"];
+const TASK_VIEWS: readonly TasksViewMode[] = ["list", "projects", "calendar"];
+const STATUS_FILTERS: readonly ("All" | WorkPipelineStage)[] = [
+  "All",
+  ...WORK_PIPELINE_STAGES,
+];
+const OUT_SOURCES: readonly OutputSourceFilter[] = ["all", "work", "studio"];
+const OUT_STATUSES: readonly OutputStatusFilter[] = [
+  "all",
+  "completed",
+  "active",
+];
+const BOOL_FLAGS: readonly ("0" | "1")[] = ["0", "1"];
 
 function normalizeWorkStatus(raw: string): WorkPipelineStage {
   const s = raw.trim().toLowerCase();
@@ -249,8 +266,16 @@ function parseBulkWorkText(raw: string, existingCodes: string[]): WorkTask[] {
 function WorkPage() {
   const db = useDB((d) => d);
   const workTasks = useMemo(() => db.workTasks ?? [], [db.workTasks]);
-  const [tab, setTab] = useState<WorkTab>("tasks");
-  const [tasksView, setTasksView] = useState<TasksViewMode>("list");
+  const [tab, setTab] = useRememberedFilter<WorkTab>(
+    "work.tab",
+    "tasks",
+    WORK_TABS,
+  );
+  const [tasksView, setTasksView] = useRememberedFilter<TasksViewMode>(
+    "work.tasksView",
+    "list",
+    TASK_VIEWS,
+  );
 
   // Saved + active work projects (DBG, Connexion, OCIC, etc.)
   const projectNames = useMemo(() => {
@@ -279,22 +304,61 @@ function WorkPage() {
   const [quickDue, setQuickDue] = useState(() => today());
   const [quickProject, setQuickProject] = useState("");
 
-  // Work tasks filters
+  // Work tasks filters (remembered across reloads)
   const [query, setQuery] = useState("");
   const debouncedQuery = useDebouncedValue(query, 180);
-  const [projectFilter, setProjectFilter] = useState<string>("All");
-  const [statusFilter, setStatusFilter] = useState<"All" | WorkPipelineStage>(
+  const [projectFilter, setProjectFilter] = useRememberedFilter<string>(
+    "work.project",
     "All",
   );
-  const [typeFilter, setTypeFilter] = useState<string>("All");
-  const [onlyWithMedia, setOnlyWithMedia] = useState(false);
+  const [statusFilter, setStatusFilter] = useRememberedFilter<
+    "All" | WorkPipelineStage
+  >("work.status", "All", STATUS_FILTERS);
+  const [typeFilter, setTypeFilter] = useRememberedFilter<string>(
+    "work.type",
+    "All",
+  );
+  const [onlyWithMediaFlag, setOnlyWithMediaFlag] = useRememberedFilter<
+    "0" | "1"
+  >("work.mediaOnly", "0", BOOL_FLAGS);
+  const onlyWithMedia = onlyWithMediaFlag === "1";
+  const setOnlyWithMedia = (next: boolean | ((v: boolean) => boolean)) => {
+    const resolved = typeof next === "function" ? next(onlyWithMedia) : next;
+    setOnlyWithMediaFlag(resolved ? "1" : "0");
+  };
+  const [showAllTasks, setShowAllTasks] = useState(false);
+  const [inlineTaskId, setInlineTaskId] = useState<string | null>(null);
+  const [inlineTitleDraft, setInlineTitleDraft] = useState("");
+  const [inlineDueDraft, setInlineDueDraft] = useState("");
+  const [inlineArtDraft, setInlineArtDraft] = useState("1");
 
-  // Gallery filters
-  const [outSource, setOutSource] = useState<OutputSourceFilter>("all");
-  const [outStatus, setOutStatus] = useState<OutputStatusFilter>("all");
-  const [outProjectFilter, setOutProjectFilter] = useState<string>("All");
-  const [outType, setOutType] = useState<string>("All");
-  const [outMediaOnly, setOutMediaOnly] = useState(false);
+  // Gallery filters (remembered across reloads)
+  const [outSource, setOutSource] = useRememberedFilter<OutputSourceFilter>(
+    "work.outSource",
+    "all",
+    OUT_SOURCES,
+  );
+  const [outStatus, setOutStatus] = useRememberedFilter<OutputStatusFilter>(
+    "work.outStatus",
+    "all",
+    OUT_STATUSES,
+  );
+  const [outProjectFilter, setOutProjectFilter] = useRememberedFilter<string>(
+    "work.outProject",
+    "All",
+  );
+  const [outType, setOutType] = useRememberedFilter<string>(
+    "work.outType",
+    "All",
+  );
+  const [outMediaOnlyFlag, setOutMediaOnlyFlag] = useRememberedFilter<
+    "0" | "1"
+  >("work.outMediaOnly", "0", BOOL_FLAGS);
+  const outMediaOnly = outMediaOnlyFlag === "1";
+  const setOutMediaOnly = (next: boolean | ((v: boolean) => boolean)) => {
+    const resolved = typeof next === "function" ? next(outMediaOnly) : next;
+    setOutMediaOnlyFlag(resolved ? "1" : "0");
+  };
   const [outQuery, setOutQuery] = useState("");
   const debouncedOutQuery = useDebouncedValue(outQuery, 180);
 
@@ -590,6 +654,49 @@ function WorkPage() {
     );
   };
 
+  const duplicateTask = (task: WorkTask) => {
+    const copy: WorkTask = {
+      ...task,
+      id: uid(),
+      code: nextCode(
+        "WRK-",
+        workTasks.map((x) => x.code),
+        1,
+        2,
+      ),
+      title: `${task.title || task.code} (Copy)`,
+      status:
+        normalizeWorkStage(task.status) === "Completed"
+          ? "Design"
+          : task.status,
+      completedDate: "",
+    };
+    setDB((d) => ({
+      ...d,
+      workTasks: upsert(d.workTasks ?? [], copy),
+    }));
+    showUndoToast(
+      `Duplicated ${task.title || task.code}`,
+      () =>
+        setDB((d) => ({
+          ...d,
+          workTasks: (d.workTasks ?? []).filter((x) => x.id !== copy.id),
+        })),
+      { variant: "success" },
+    );
+  };
+
+  const startInlineEditTask = (task: WorkTask) => {
+    if (inlineTaskId === task.id) {
+      setInlineTaskId(null);
+      return;
+    }
+    setInlineTaskId(task.id);
+    setInlineTitleDraft(task.title);
+    setInlineDueDraft(task.dueDate || task.completedDate || today());
+    setInlineArtDraft(String(Math.max(1, Number(task.artworkCount) || 1)));
+  };
+
   const handleQuickAddTask = (e: React.FormEvent) => {
     e.preventDefault();
     const title = quickTitle.trim();
@@ -755,139 +862,241 @@ function WorkPage() {
     const proj = workTaskProjectName(t);
     const meta = workProjectMeta(proj);
     const ProjIcon = meta.icon;
+    const isInline = inlineTaskId === t.id;
 
     return (
       <li key={t.id}>
         <SwipeRow
           onEdit={() => setEditingTask(t)}
+          onDuplicate={() => duplicateTask(t)}
           onDelete={() => swipeDeleteTask(t)}
         >
-          <div className="flex flex-wrap items-center justify-between gap-3 py-3 transition-colors hover:bg-muted/35 sm:flex-nowrap sm:rounded-xl sm:px-2">
-            <div className="flex min-w-0 flex-1 items-center gap-3">
-              <button
-                type="button"
-                onClick={() => toggleTaskComplete(t)}
-                title={done ? "Reopen task" : "Mark as completed"}
-                aria-label={done ? "Reopen task" : "Mark as completed"}
-                className={cn(
-                  "shrink-0 rounded-lg p-1 transition-colors",
-                  done
-                    ? "text-positive hover:text-positive/80"
-                    : "text-muted-foreground hover:text-primary",
-                )}
-              >
-                {done ? (
-                  <CheckCircle2 className="h-5 w-5" />
-                ) : (
-                  <Circle className="h-5 w-5" />
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  if (t.media.length > 0) {
-                    setLightboxState({
-                      item: {
-                        id: t.id,
-                        source: "work",
-                        code: t.code,
-                        title: t.title,
-                        subtitle: proj || "Full-time design",
-                        projectGroup: proj || "General",
-                        designType: t.designType,
-                        status: stage,
-                        completed: done,
-                        date: dateShown,
-                        artworkCount: t.artworkCount,
-                        media: t.media,
-                        notes: t.notes,
-                        featured: Boolean(t.featured),
-                      },
-                    });
-                  } else {
-                    setEditingTask(t);
-                  }
-                }}
-                className="grid h-11 w-13 shrink-0 place-items-center overflow-hidden rounded-lg border border-border bg-muted/60 hover:border-primary/60"
-              >
-                {thumb?.dataUrl ? (
-                  <img
-                    src={thumb.dataUrl}
-                    alt={t.title}
-                    className="h-full w-full object-cover"
-                  />
-                ) : hasPdfOrDesign ? (
-                  <FileText className="h-4 w-4 text-primary" />
-                ) : (
-                  <ImageIcon className="h-4 w-4 text-muted-foreground/60" />
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setEditingTask(t)}
-                className="min-w-0 flex-1 text-left"
-              >
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-num text-xs text-muted-foreground">
-                    {t.code}
-                  </span>
-                  {proj && (
-                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-foreground/90">
-                      <ProjIcon
-                        className="h-3.5 w-3.5 shrink-0"
-                        style={{ color: meta.accent.dot }}
-                      />
-                      <span>{meta.shortCode}</span>
-                    </span>
-                  )}
-                  <span
-                    className={cn(
-                      "truncate text-sm font-semibold",
-                      done && "text-foreground/90",
-                    )}
-                  >
-                    {t.title || "Untitled task"}
-                  </span>
-                </div>
-                <p className="font-num mt-0.5 truncate text-xs text-muted-foreground">
-                  {t.designType}
-                  {t.conceptOnly ? " · Concept only" : ""}
-                  {t.startDate && t.dueDate && t.startDate !== t.dueDate
-                    ? ` · ${shortDate(t.startDate)} → ${shortDate(t.dueDate)}`
-                    : dateShown
-                      ? ` · ${done ? "Done" : "Due"} ${shortDate(dateShown)}`
-                      : ""}
-                </p>
-              </button>
-            </div>
-
-            <div className="flex shrink-0 items-center gap-2 pl-9 sm:pl-0">
-              <MediaCountBadge media={t.media} />
-              <span className="font-num text-xs font-medium text-muted-foreground">
-                {t.artworkCount} {t.artworkCount === 1 ? "pc" : "pcs"}
-              </span>
-              <Pill s={stage} />
-              {!done && (
+          <div className="rounded-xl px-1 py-2.5 transition-colors hover:bg-muted/35 sm:px-2">
+            <div className="flex flex-wrap items-center justify-between gap-3 sm:flex-nowrap">
+              <div className="flex min-w-0 flex-1 items-center gap-3">
                 <button
                   type="button"
-                  onClick={() => advanceTaskStage(t)}
-                  title={`Advance to ${nextStage}`}
-                  className="inline-flex min-h-[30px] items-center gap-1 rounded-md border border-primary/35 bg-primary/12 px-2 py-1 text-xs font-semibold text-primary transition-colors hover:bg-primary hover:text-primary-foreground"
+                  onClick={() => toggleTaskComplete(t)}
+                  title={done ? "Reopen task" : "Mark as completed"}
+                  aria-label={done ? "Reopen task" : "Mark as completed"}
+                  className={cn(
+                    "shrink-0 rounded-lg p-1 transition-colors",
+                    done
+                      ? "text-positive hover:text-positive/80"
+                      : "text-muted-foreground hover:text-primary",
+                  )}
                 >
-                  <span className="hidden sm:inline">{nextStage}</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
+                  {done ? (
+                    <CheckCircle2 className="h-5 w-5" />
+                  ) : (
+                    <Circle className="h-5 w-5" />
+                  )}
                 </button>
-              )}
-              <Btn
-                type="button"
-                onClick={() => setEditingTask(t)}
-                className="min-h-[32px] px-3 py-1 text-xs"
-              >
-                Edit
-              </Btn>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (t.media.length > 0) {
+                      setLightboxState({
+                        item: {
+                          id: t.id,
+                          source: "work",
+                          code: t.code,
+                          title: t.title,
+                          subtitle: proj || "Full-time design",
+                          projectGroup: proj || "General",
+                          designType: t.designType,
+                          status: stage,
+                          completed: done,
+                          date: dateShown,
+                          artworkCount: t.artworkCount,
+                          media: t.media,
+                          notes: t.notes,
+                          featured: Boolean(t.featured),
+                        },
+                      });
+                    } else {
+                      setEditingTask(t);
+                    }
+                  }}
+                  className="grid h-11 w-13 shrink-0 place-items-center overflow-hidden rounded-lg border border-border bg-muted/60 hover:border-primary/60"
+                >
+                  {thumb?.dataUrl ? (
+                    <img
+                      src={thumb.dataUrl}
+                      alt={t.title}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : hasPdfOrDesign ? (
+                    <FileText className="h-4 w-4 text-primary" />
+                  ) : (
+                    <ImageIcon className="h-4 w-4 text-muted-foreground/60" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setEditingTask(t)}
+                  className="min-w-0 flex-1 text-left"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-num text-xs text-muted-foreground">
+                      {t.code}
+                    </span>
+                    {proj && (
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-foreground/90">
+                        <ProjIcon
+                          className="h-3.5 w-3.5 shrink-0"
+                          style={{ color: meta.accent.dot }}
+                        />
+                        <span>{meta.shortCode}</span>
+                      </span>
+                    )}
+                    <span
+                      className={cn(
+                        "truncate text-sm font-semibold",
+                        done && "text-foreground/90",
+                      )}
+                    >
+                      {t.title || "Untitled task"}
+                    </span>
+                  </div>
+                  <p className="font-num mt-0.5 truncate text-xs text-muted-foreground">
+                    {t.designType}
+                    {t.conceptOnly ? " · Concept only" : ""}
+                    {t.startDate && t.dueDate && t.startDate !== t.dueDate
+                      ? ` · ${shortDate(t.startDate)} → ${shortDate(t.dueDate)}`
+                      : dateShown
+                        ? ` · ${done ? "Done" : "Due"} ${shortDate(dateShown)}`
+                        : ""}
+                  </p>
+                </button>
+              </div>
+
+              <div className="flex shrink-0 items-center gap-2 pl-9 sm:pl-0">
+                <MediaCountBadge media={t.media} />
+                <span className="font-num text-xs font-medium text-muted-foreground">
+                  {t.artworkCount} {t.artworkCount === 1 ? "pc" : "pcs"}
+                </span>
+                <Pill s={stage} />
+                <button
+                  type="button"
+                  onClick={() => startInlineEditTask(t)}
+                  aria-label={`Inline edit ${t.title || t.code}`}
+                  className={cn(
+                    "inline-flex min-h-[44px] items-center gap-1 rounded-lg border px-2.5 text-xs font-medium transition-colors sm:min-h-[32px]",
+                    isInline
+                      ? "border-primary bg-primary/15 text-primary"
+                      : "border-border bg-secondary text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  <span className="hidden md:inline">Inline</span>
+                </button>
+                {!done && (
+                  <button
+                    type="button"
+                    onClick={() => advanceTaskStage(t)}
+                    title={`Advance to ${nextStage}`}
+                    className="inline-flex min-h-[44px] items-center gap-1 rounded-md border border-primary/35 bg-primary/12 px-2 py-1 text-xs font-semibold text-primary transition-colors hover:bg-primary hover:text-primary-foreground sm:min-h-[30px]"
+                  >
+                    <span className="hidden sm:inline">{nextStage}</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                )}
+                <Btn
+                  type="button"
+                  onClick={() => setEditingTask(t)}
+                  className="min-h-[44px] px-3 py-1 text-xs sm:min-h-[32px]"
+                >
+                  Edit
+                </Btn>
+              </div>
             </div>
+
+            {isInline && (
+              <div className="mt-2.5 grid grid-cols-1 gap-2 rounded-xl border border-primary/30 bg-background/85 p-3 text-xs sm:grid-cols-4">
+                <label className="space-y-1 sm:col-span-2">
+                  <span className="label-mono block">Task title</span>
+                  <input
+                    value={inlineTitleDraft}
+                    onChange={(e) => setInlineTitleDraft(e.target.value)}
+                    className="field h-11 text-base sm:h-8 sm:text-xs"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="label-mono block">Stage</span>
+                  <select
+                    value={stage}
+                    onChange={(e) =>
+                      saveTask({
+                        ...t,
+                        status: e.target.value as WorkPipelineStage,
+                      })
+                    }
+                    className="field h-11 text-base sm:h-8 sm:text-xs"
+                  >
+                    {WORK_PIPELINE_STAGES.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="space-y-1">
+                    <span className="label-mono block">Date</span>
+                    <input
+                      type="date"
+                      value={inlineDueDraft}
+                      onChange={(e) => setInlineDueDraft(e.target.value)}
+                      className="field font-num h-11 text-base sm:h-8 sm:text-xs"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="label-mono block">Artworks</span>
+                    <input
+                      type="number"
+                      min={1}
+                      value={inlineArtDraft}
+                      onChange={(e) => setInlineArtDraft(e.target.value)}
+                      className="field font-num h-11 text-base sm:h-8 sm:text-xs"
+                    />
+                  </label>
+                </div>
+                <div className="flex justify-end gap-2 sm:col-span-4">
+                  <Btn
+                    type="button"
+                    onClick={() => setInlineTaskId(null)}
+                    className="min-h-[44px] px-3 text-xs sm:min-h-[32px]"
+                  >
+                    Cancel
+                  </Btn>
+                  <Btn
+                    type="button"
+                    variant="gold"
+                    onClick={() => {
+                      const nextTitle = inlineTitleDraft.trim() || t.title;
+                      const art = Math.max(1, Number(inlineArtDraft) || 1);
+                      saveTask({
+                        ...t,
+                        title: nextTitle,
+                        artworkCount: art,
+                        dueDate: inlineDueDraft || t.dueDate,
+                        completedDate:
+                          stage === "Completed"
+                            ? inlineDueDraft || t.completedDate
+                            : t.completedDate,
+                      });
+                      setInlineTaskId(null);
+                    }}
+                    className="min-h-[44px] px-3 text-xs sm:min-h-[32px]"
+                  >
+                    Save
+                  </Btn>
+                </div>
+              </div>
+            )}
           </div>
         </SwipeRow>
       </li>
@@ -1379,16 +1588,42 @@ function WorkPage() {
                   </div>
                 </div>
               ) : (
-                <VirtualList
-                  items={filteredTasks}
-                  getKey={(t) => t.id}
-                  estimateItemHeight={68}
-                  virtualizeThreshold={24}
-                  maxContainerHeight={620}
-                  className="divide-y divide-border"
-                  rawItems
-                  renderItem={(t) => renderTaskRow(t)}
-                />
+                <>
+                  <VirtualList
+                    items={
+                      showAllTasks
+                        ? filteredTasks
+                        : filteredTasks.slice(0, RECENT_TASKS)
+                    }
+                    getKey={(t) => t.id}
+                    estimateItemHeight={68}
+                    virtualizeThreshold={24}
+                    maxContainerHeight={620}
+                    className="divide-y divide-border"
+                    rawItems
+                    renderItem={(t) => renderTaskRow(t)}
+                  />
+                  {filteredTasks.length > RECENT_TASKS && (
+                    <div className="mt-3 flex items-center justify-between gap-3 border-t border-border/70 pt-3 text-xs text-muted-foreground">
+                      <span>
+                        Showing{" "}
+                        {showAllTasks
+                          ? filteredTasks.length
+                          : Math.min(RECENT_TASKS, filteredTasks.length)}{" "}
+                        of {filteredTasks.length} tasks
+                      </span>
+                      <Btn
+                        type="button"
+                        onClick={() => setShowAllTasks((v) => !v)}
+                        className="min-h-[44px] px-3.5 text-xs sm:min-h-[32px]"
+                      >
+                        {showAllTasks
+                          ? `Show recent ${RECENT_TASKS}`
+                          : `Show all (${filteredTasks.length})`}
+                      </Btn>
+                    </div>
+                  )}
+                </>
               )}
             </Glass>
           )}

@@ -82,6 +82,7 @@ import {
   type Goal,
   type StudioIncome,
 } from "@/lib/store";
+import { useRememberedFilter, useUIStore } from "@/lib/ui-store";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/studio")({
@@ -113,6 +114,14 @@ const RANGE_OPTIONS: { id: CashRange; label: string; desc: string }[] = [
   { id: "12m", label: "12M", desc: "last 12 months" },
   { id: "all", label: "All", desc: "all time" },
 ];
+const STUDIO_RANGE_IDS: readonly CashRange[] = [
+  "today",
+  "week",
+  "6m",
+  "12m",
+  "all",
+];
+const STUDIO_CHART_MODES: readonly ChartMode[] = ["area", "bar", "line"];
 
 const SYSTEM_WIDGET_CATALOG: { id: string; label: string; desc: string }[] = [
   {
@@ -175,8 +184,27 @@ const SYSTEM_WIDGET_CATALOG: { id: string; label: string; desc: string }[] = [
 function StudioDashboard() {
   const db = useDB((d) => d);
   const { openScanner } = useReceiptScanner();
-  const [range, setRange] = useState<CashRange>("today");
-  const [cashChartMode, setCashChartMode] = useState<ChartMode>("area");
+  const privacyHidden = useUIStore((s) => s.privacyHidden);
+  const maskMoney = useCallback(
+    (n: number, cur: "USD" | "KHR" = "USD", signed = false) =>
+      privacyHidden ? "••••" : money(n, cur, signed),
+    [privacyHidden],
+  );
+  const maskCompact = useCallback(
+    (n: number, cur: "USD" | "KHR" = "USD", signed = false) =>
+      privacyHidden ? "••••" : compactMoney(n, cur, signed),
+    [privacyHidden],
+  );
+  const [range, setRange] = useRememberedFilter<CashRange>(
+    "studio.range",
+    "today",
+    STUDIO_RANGE_IDS,
+  );
+  const [cashChartMode, setCashChartMode] = useRememberedFilter<ChartMode>(
+    "studio.chartMode",
+    "area",
+    STUDIO_CHART_MODES,
+  );
   const [inspectedCategory, setInspectedCategory] = useState<string | null>(
     null,
   );
@@ -185,7 +213,10 @@ function StudioDashboard() {
     useState<StudioIncome | null>(null);
   const [goalDraft, setGoalDraft] = useState<Goal | null>(null);
   const [editingLayout, setEditingLayout] = useState(false);
-  const [activeTab, setActiveTab] = useState<string>("overview");
+  const [activeTab, setActiveTab] = useRememberedFilter<string>(
+    "studio.activeTab",
+    "overview",
+  );
   const [newTabOpen, setNewTabOpen] = useState(false);
   const [newTabName, setNewTabName] = useState("");
   const [newTabWidgets, setNewTabWidgets] = useState<string[]>([
@@ -383,7 +414,7 @@ function StudioDashboard() {
         })),
       ]
         .sort((a, b) => b.date.localeCompare(a.date))
-        .slice(0, 7),
+        .slice(0, 6),
     [db, r],
   );
 
@@ -594,23 +625,23 @@ function StudioDashboard() {
               <Link to="/invoices" className="ios-tap">
                 <Stat
                   label="Open A/R"
-                  value={compactMoney(outstanding)}
-                  fullValue={money(outstanding)}
+                  value={maskCompact(outstanding)}
+                  fullValue={maskMoney(outstanding)}
                 />
               </Link>
               <Stat
                 label="Invoiced (All)"
-                value={compactMoney(studioSummaryAll.revenueInvoicedUSD)}
-                fullValue={money(studioSummaryAll.revenueInvoicedUSD)}
+                value={maskCompact(studioSummaryAll.revenueInvoicedUSD)}
+                fullValue={maskMoney(studioSummaryAll.revenueInvoicedUSD)}
               />
               <Stat
                 label="Est. Project Profit"
-                value={compactMoney(
+                value={maskCompact(
                   studioSummaryAll.estimatedProjectProfitUSD,
                   "USD",
                   true,
                 )}
-                fullValue={money(
+                fullValue={maskMoney(
                   studioSummaryAll.estimatedProjectProfitUSD,
                   "USD",
                   true,
@@ -623,13 +654,13 @@ function StudioDashboard() {
               />
               <Stat
                 label="Project Costs"
-                value={compactMoney(studioSummaryAll.directProjectCostsUSD)}
-                fullValue={money(studioSummaryAll.directProjectCostsUSD)}
+                value={maskCompact(studioSummaryAll.directProjectCostsUSD)}
+                fullValue={maskMoney(studioSummaryAll.directProjectCostsUSD)}
               />
               <Stat
                 label="Operating Overhead"
-                value={compactMoney(studioSummaryAll.operatingExpensesUSD)}
-                fullValue={money(studioSummaryAll.operatingExpensesUSD)}
+                value={maskCompact(studioSummaryAll.operatingExpensesUSD)}
+                fullValue={maskMoney(studioSummaryAll.operatingExpensesUSD)}
               />
               <Link to="/projects" className="ios-tap">
                 <Stat label="In production" value={String(inProductionCount)} />
@@ -639,7 +670,7 @@ function StudioDashboard() {
               <p className="mt-2 text-[0.7rem] text-muted-foreground">
                 Planning reserve ({studioSummaryAll.planningReservePct}% est.):{" "}
                 <span className="font-num font-semibold text-foreground">
-                  {money(studioSummaryAll.planningReserveUSD)}
+                  {maskMoney(studioSummaryAll.planningReserveUSD)}
                 </span>{" "}
                 (cash-flow buffer only, not tax liability)
               </p>
@@ -685,21 +716,21 @@ function StudioDashboard() {
                 <Stat
                   icon={ArrowDownLeft}
                   label="In"
-                  value={compactMoney(cashIn)}
-                  fullValue={money(cashIn)}
+                  value={maskCompact(cashIn)}
+                  fullValue={maskMoney(cashIn)}
                   tone="pos"
                 />
                 <Stat
                   icon={ArrowUpRight}
                   label="Out"
-                  value={compactMoney(cashOut)}
-                  fullValue={money(cashOut)}
+                  value={maskCompact(cashOut)}
+                  fullValue={maskMoney(cashOut)}
                 />
                 <Stat
                   icon={Activity}
                   label="Net"
-                  value={compactMoney(cashIn - cashOut, "USD", true)}
-                  fullValue={money(cashIn - cashOut, "USD", true)}
+                  value={maskCompact(cashIn - cashOut, "USD", true)}
+                  fullValue={maskMoney(cashIn - cashOut, "USD", true)}
                   tone={cashIn - cashOut >= 0 ? "pos" : "neg"}
                 />
               </div>
@@ -783,8 +814,8 @@ function StudioDashboard() {
             <div className="mb-4 grid grid-cols-3 gap-3 border-b border-border pb-4">
               <Stat
                 label={`Spent (${year})`}
-                value={compactMoney(studioYearExpenses)}
-                fullValue={money(studioYearExpenses)}
+                value={maskCompact(studioYearExpenses)}
+                fullValue={maskMoney(studioYearExpenses)}
                 tone="neg"
               />
               <Stat label="Categories" value={String(studioCats.length)} />
@@ -835,7 +866,7 @@ function StudioDashboard() {
                           </span>
                         </div>
                         <span className="font-num shrink-0 text-destructive">
-                          {money(-recordToUSD(e, r))}
+                          {maskMoney(-recordToUSD(e, r))}
                         </span>
                       </button>
                     </li>
@@ -994,8 +1025,8 @@ function StudioDashboard() {
                       )}
                     >
                       {a.kind === "inv"
-                        ? money(a.amt)
-                        : money(a.amt, "USD", true)}
+                        ? maskMoney(a.amt)
+                        : maskMoney(a.amt, "USD", true)}
                     </span>
                   </li>
                 );
@@ -1095,7 +1126,7 @@ function StudioDashboard() {
                       </Link>
                       <div className="flex shrink-0 items-center gap-2">
                         <span className="font-num font-semibold">
-                          {compactMoney(v.balanceUSD)}
+                          {maskCompact(v.balanceUSD)}
                         </span>
                         <Pill s={v.status} />
                         {v.balance > 0 && (
@@ -1151,9 +1182,9 @@ function StudioDashboard() {
                   <div className="flex items-center gap-2">
                     <span
                       className="font-num font-semibold"
-                      title={money(billed)}
+                      title={privacyHidden ? undefined : money(billed)}
                     >
-                      {compactMoney(billed)}
+                      {maskCompact(billed)}
                     </span>
                     <Pill s={c.status} />
                   </div>
@@ -1194,6 +1225,9 @@ function StudioDashboard() {
       year,
       goalValue,
       quickPayInvoice,
+      privacyHidden,
+      maskMoney,
+      maskCompact,
     ],
   );
 

@@ -351,6 +351,63 @@ export const activityLogSchema = z.object({
   summary: z.string(),
 });
 
+export const paymentRecordSchema = z.object({
+  id: z.string().min(1),
+  invoiceId: z.string().min(1),
+  date: z.string(),
+  /** Integer minor units: USD cents or KHR riel. */
+  amountMinor: z.number().int().nonnegative(),
+  currency: currencySchema,
+  exchangeRate: z.number().positive(),
+  /** Historical USD value stored as integer cents. */
+  usdMinor: z.number().int().nonnegative(),
+  method: z.string(),
+  reference: z.string().default(""),
+});
+
+export const attachmentSchema = fileRecordSchema;
+
+export const syncQueueEntitySchema = z.enum([
+  "snapshot",
+  "client",
+  "project",
+  "task",
+  "document",
+  "payment",
+  "transaction",
+  "account",
+  "category",
+  "budget",
+  "goal",
+  "reminder",
+  "attachment",
+  "note",
+  "event",
+  "settings",
+]);
+
+export const syncQueueOperationSchema = z.enum(["upsert", "delete"]);
+
+export const syncQueueStatusSchema = z.enum([
+  "pending",
+  "syncing",
+  "synced",
+  "failed",
+]);
+
+export const syncQueueItemSchema = z.object({
+  id: z.string().min(1),
+  entity: syncQueueEntitySchema,
+  entityId: z.string().min(1),
+  operation: syncQueueOperationSchema,
+  payload: z.unknown().optional(),
+  status: syncQueueStatusSchema.default("pending"),
+  attempts: z.number().int().nonnegative().default(0),
+  lastError: z.string().optional(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
 export const ledgerMetaSchema = z.object({
   key: z.string().min(1),
   value: z.unknown(),
@@ -368,10 +425,16 @@ export type CategoryRecord = z.infer<typeof categoryRecordSchema>;
 export type BudgetRecord = z.infer<typeof budgetRecordSchema>;
 export type GoalRecord = z.infer<typeof goalSchema>;
 export type DocumentRecord = z.infer<typeof documentSchema>;
+export type PaymentRecord = z.infer<typeof paymentRecordSchema>;
 export type FileRecord = z.infer<typeof fileRecordSchema>;
+export type AttachmentRecord = FileRecord;
 export type NoteRecord = z.infer<typeof noteSchema>;
 export type ReminderRecord = z.infer<typeof reminderSchema>;
 export type SettingsRecord = z.infer<typeof settingsRecordSchema>;
 export type ActivityLogRecord = z.infer<typeof activityLogSchema>;
+export type SyncQueueEntity = z.infer<typeof syncQueueEntitySchema>;
+export type SyncQueueOperation = z.infer<typeof syncQueueOperationSchema>;
+export type SyncQueueStatus = z.infer<typeof syncQueueStatusSchema>;
+export type SyncQueueItem = z.infer<typeof syncQueueItemSchema>;
 export type LedgerMetaRecord = z.infer<typeof ledgerMetaSchema>;
 export type RecurrencePattern = z.infer<typeof recurrenceSchema>;

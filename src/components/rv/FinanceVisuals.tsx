@@ -14,17 +14,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import { D3SeriesChart } from "@/components/rv/D3Primitives";
 import {
   buildCategoryTimeline,
   type CategoryTimelineRange,
@@ -51,6 +41,7 @@ import {
   type GoalContribution,
 } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { useUIStore } from "@/lib/ui-store";
 import {
   Btn,
   F,
@@ -232,6 +223,7 @@ export function BudgetShelf({
   compact?: boolean;
   limitScale?: number | undefined;
 }) {
+  const privacyHidden = useUIStore((s) => s.privacyHidden);
   const pacePct = limitScale > 1 ? 100 : monthPacePercent(month);
 
   const jars = useMemo(() => {
@@ -270,7 +262,11 @@ export function BudgetShelf({
             type="button"
             onClick={() => onSelectCategory(j.category)}
             style={{ animationDelay: `${idx * 45}ms` }}
-            title={`${j.category}: ${money(j.totalUSD)} / ${money(j.limit)}`}
+            title={
+              privacyHidden
+                ? j.category
+                : `${j.category}: ${money(j.totalUSD)} / ${money(j.limit)}`
+            }
             className="group rise flex flex-col items-center rounded-2xl border border-border/60 bg-muted/25 p-2.5 text-center transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/60 hover:bg-muted/50"
           >
             <LiquidJar
@@ -289,7 +285,7 @@ export function BudgetShelf({
               <span className="truncate">{j.category}</span>
             </span>
             <span className="font-num text-[0.68rem] tabular-nums text-muted-foreground">
-              {compactMoney(j.totalUSD)}
+              {privacyHidden ? "••••" : compactMoney(j.totalUSD)}
             </span>
             {(j.isOver || j.isFast) && (
               <span className="mt-0.5 text-[0.62rem] font-medium text-destructive">
@@ -329,7 +325,11 @@ export function BudgetShelf({
               type="button"
               onClick={() => onSelectCategory(j.category)}
               style={{ animationDelay: `${idx * 40}ms` }}
-              title={`${j.category}: ${money(j.totalUSD)} of ${money(j.limit)}`}
+              title={
+                privacyHidden
+                  ? j.category
+                  : `${j.category}: ${money(j.totalUSD)} of ${money(j.limit)}`
+              }
               className={cn(
                 "group rise flex flex-col items-center rounded-2xl border p-3 text-center transition-all duration-200 hover:-translate-y-0.5",
                 selectedCategory === j.category
@@ -354,7 +354,9 @@ export function BudgetShelf({
                 <span className="truncate">{j.category}</span>
               </span>
               <span className="mt-0.5 font-num text-[0.68rem] tabular-nums text-muted-foreground">
-                {compactMoney(j.totalUSD)} of {compactMoney(j.limit)}
+                {privacyHidden
+                  ? "••••"
+                  : `${compactMoney(j.totalUSD)} of ${compactMoney(j.limit)}`}
               </span>
               {j.isOver ? (
                 <span className="mt-1 text-[0.65rem] font-medium text-destructive">
@@ -420,7 +422,9 @@ export function BudgetShelf({
                         {j.category}
                       </p>
                       <p className="font-num text-[0.7rem] text-muted-foreground">
-                        {money(j.totalUSD)} / {money(j.limit)}
+                        {privacyHidden
+                          ? "••••"
+                          : `${money(j.totalUSD)} / ${money(j.limit)}`}
                       </p>
                     </div>
                     <span className="shrink-0 rounded-md border border-destructive/30 bg-destructive/15 px-2 py-0.5 font-num text-xs font-semibold text-destructive">
@@ -473,6 +477,7 @@ export function CategoryInspectorDrawer({
   onAddExpense?: (account: Account, category: string) => void;
   onEditExpense?: (expense: Expense) => void;
 }) {
+  const privacyHidden = useUIStore((s) => s.privacyHidden);
   const limit = category ? categoryLimit(db, account, category) : 0;
   const [limitInput, setLimitInput] = useState(String(limit));
   const [savedFlash, setSavedFlash] = useState(false);
@@ -724,11 +729,11 @@ export function CategoryInspectorDrawer({
             />
             <p className="mt-3 font-num text-xs text-muted-foreground">
               <strong className="text-foreground">
-                {money(timeline.totalUSD)}
+                {privacyHidden ? "••••" : money(timeline.totalUSD)}
               </strong>
               {timelineRange === "all"
                 ? ` across ${timeline.txCount} transactions`
-                : ` of ${money(timeline.scaledLimit)}`}
+                : ` of ${privacyHidden ? "••••" : money(timeline.scaledLimit)}`}
             </p>
             <span
               className={cn(
@@ -747,94 +752,44 @@ export function CategoryInspectorDrawer({
             <div className="mb-2 flex items-center justify-between gap-2">
               <span className="label-mono">{timeline.scopeLabel} trend</span>
               <span className="font-num text-[0.7rem] text-muted-foreground">
-                Avg {money(timeline.avgPerTx)} / tx
+                Avg {privacyHidden ? "••••" : money(timeline.avgPerTx)} / tx
               </span>
             </div>
             <div className="h-[150px] w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={timeline.points}
-                  margin={{ top: 8, right: 4, left: -24, bottom: 0 }}
-                >
-                  <CartesianGrid
-                    stroke="var(--border)"
-                    strokeDasharray="3 3"
-                    vertical={false}
-                    opacity={0.55}
-                  />
-                  <XAxis
-                    dataKey="label"
-                    tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
-                    axisLine={false}
-                    tickLine={false}
-                    interval={
-                      timelineRange === "1m"
-                        ? 5
-                        : timelineRange === "all" && timeline.points.length > 10
-                          ? Math.ceil(timeline.points.length / 6) - 1
-                          : 0
-                    }
-                  />
-                  <YAxis
-                    tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
-                    axisLine={false}
-                    tickLine={false}
-                    tickFormatter={(v) =>
-                      v === 0 ? "$0" : compactMoney(Number(v))
-                    }
-                  />
-                  <Tooltip
-                    cursor={{ fill: "var(--muted)", opacity: 0.45 }}
-                    content={({ active, payload }) => {
-                      if (!active || !payload?.length) return null;
-                      const pt = payload[0]?.payload as
-                        | { fullDate: string; amount: number; count: number }
-                        | undefined;
-                      if (!pt) return null;
-                      return (
-                        <div className="rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs">
-                          <p className="font-medium text-foreground">
-                            {pt.fullDate}
-                          </p>
-                          <p className="font-num font-bold text-primary">
-                            {money(pt.amount)}{" "}
-                            <span className="font-normal text-muted-foreground">
-                              · {pt.count} {pt.count === 1 ? "tx" : "txs"}
-                            </span>
-                          </p>
-                        </div>
-                      );
-                    }}
-                  />
-                  {isMultiMonthChart && limit > 0 && (
-                    <ReferenceLine
-                      y={limit}
-                      stroke="var(--muted-foreground)"
-                      strokeDasharray="4 4"
-                      strokeOpacity={0.7}
-                    />
-                  )}
-                  <Bar
-                    dataKey="amount"
-                    radius={[4, 4, 2, 2]}
-                    maxBarSize={timelineRange === "1m" ? 10 : 28}
-                  >
-                    {timeline.points.map((pt) => {
-                      const overLimit =
-                        isMultiMonthChart && limit > 0 && pt.amount > limit;
-                      return (
-                        <Cell
-                          key={pt.key}
-                          fill={
-                            overLimit ? "var(--destructive)" : "var(--primary)"
-                          }
-                          fillOpacity={pt.amount > 0 ? 0.9 : 0.25}
-                        />
-                      );
-                    })}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
+              <D3SeriesChart
+                rows={timeline.points}
+                mapRow={(pt) => {
+                  const overLimit =
+                    isMultiMonthChart && limit > 0 && pt.amount > limit;
+                  return {
+                    label: pt.label,
+                    primary: pt.amount,
+                    primaryColor: overLimit
+                      ? "var(--destructive)"
+                      : "var(--primary)",
+                    primaryOpacity: pt.amount > 0 ? 0.9 : 0.25,
+                  };
+                }}
+                mode="bar"
+                height={150}
+                yAxisWidth={38}
+                referenceY={isMultiMonthChart && limit > 0 ? limit : undefined}
+                maxBarWidth={timelineRange === "1m" ? 10 : 28}
+                formatY={(v) =>
+                  privacyHidden ? "" : v === 0 ? "$0" : compactMoney(v)
+                }
+                renderTooltip={(pt) => (
+                  <div className="rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs shadow-lg">
+                    <p className="font-medium text-foreground">{pt.fullDate}</p>
+                    <p className="font-num font-bold text-primary">
+                      {privacyHidden ? "••••" : money(pt.amount)}{" "}
+                      <span className="font-normal text-muted-foreground">
+                        · {pt.count} {pt.count === 1 ? "tx" : "txs"}
+                      </span>
+                    </p>
+                  </div>
+                )}
+              />
             </div>
           </div>
 
@@ -922,12 +877,13 @@ export function CategoryInspectorDrawer({
                               : "text-muted-foreground",
                         )}
                       >
-                        {comparison.diffUSD > 0 ? "+" : ""}
-                        {money(comparison.diffUSD)}
+                        {privacyHidden
+                          ? "••••"
+                          : `${comparison.diffUSD > 0 ? "+" : ""}${money(comparison.diffUSD)}`}
                       </span>
                     )}
                     <span className="text-muted-foreground">
-                      {money(comparison.valueUSD)}
+                      {privacyHidden ? "••••" : money(comparison.valueUSD)}
                     </span>
                   </span>
                 </div>
@@ -1041,7 +997,7 @@ export function CategoryInspectorDrawer({
                             </p>
                           </div>
                           <span className="shrink-0 font-num text-xs font-semibold text-destructive">
-                            -{money(usd)}
+                            {privacyHidden ? "••••" : `-${money(usd)}`}
                           </span>
                         </button>
                       </li>
@@ -1156,6 +1112,7 @@ export function GoalRingCard({
   onQuickAdd?: ((delta: number) => void) | undefined;
   delay?: number;
 }) {
+  const privacyHidden = useUIStore((s) => s.privacyHidden);
   const [mounted, setMounted] = useState(false);
   useEffect(() => {
     const t = requestAnimationFrame(() => setMounted(true));
@@ -1188,7 +1145,9 @@ export function GoalRingCard({
           </p>
           <p className="font-num mt-0.5 truncate text-[0.68rem] text-muted-foreground">
             {planAmt > 0
-              ? `${compactMoney(planAmt)}${CADENCE_SHORT[cadence]}`
+              ? privacyHidden
+                ? `••••${CADENCE_SHORT[cadence]}`
+                : `${compactMoney(planAmt)}${CADENCE_SHORT[cadence]}`
               : accountLabel
                 ? accountLabel
                 : goal.targetDate
@@ -1250,19 +1209,27 @@ export function GoalRingCard({
           className="absolute inset-0 flex flex-col items-center justify-center px-3 text-center"
           title={
             isMoney
-              ? `${money(current)} of ${money(goal.target)}`
+              ? privacyHidden
+                ? goal.name || "Goal"
+                : `${money(current)} of ${money(goal.target)}`
               : `${current} of ${goal.target}`
           }
         >
           <AnimatedNumber
             value={current}
+            isMonetary={isMoney}
             format={(n) =>
               isMoney ? compactMoney(Math.round(n)) : String(Math.round(n))
             }
             className="font-num text-base font-bold leading-tight"
           />
           <span className="font-num mt-0.5 text-[0.66rem] text-muted-foreground">
-            of {isMoney ? compactMoney(goal.target) : goal.target}
+            of{" "}
+            {isMoney
+              ? privacyHidden
+                ? "••••"
+                : compactMoney(goal.target)
+              : goal.target}
           </span>
         </div>
       </button>

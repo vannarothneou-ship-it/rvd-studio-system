@@ -618,6 +618,7 @@ export function QuickAddSheet() {
                   ref={amountRef}
                   type="text"
                   inputMode="decimal"
+                  aria-label="Amount"
                   value={amtText}
                   onChange={(e) =>
                     setAmtText(e.target.value.replace(/[^0-9.]/g, ""))

@@ -109,6 +109,7 @@ import {
   type ProjectHealthStatus,
   type ShowcaseWorkItem,
 } from "@/lib/store";
+import { useRememberedFilter, useUIStore } from "@/lib/ui-store";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/projects")({
@@ -134,8 +135,20 @@ export const Route = createFileRoute("/projects")({
 });
 
 type ViewMode = "board" | "timeline" | "calendar" | "list";
+const VIEW_MODES: readonly ViewMode[] = [
+  "board",
+  "timeline",
+  "calendar",
+  "list",
+];
+const HEALTH_FILTERS: readonly ("all" | ProjectHealthStatus)[] = [
+  "all",
+  "healthy",
+  "at-risk",
+  "delayed",
+];
 const BOARD_COL_LIMIT = 5;
-const LIST_LIMIT = 12;
+const LIST_LIMIT = 6;
 const BOARD_CONFIG_STORAGE_KEY = "rv-project-boards-v1";
 
 interface BoardColorPreset {
@@ -337,13 +350,18 @@ function Page() {
   const db = useDB((d) => d);
   const nav = useNavigate();
   const isDesktopMd = useIsDesktopMd();
-  const [view, setView] = useState<ViewMode>("board");
-  const [f, setF] = useState("All");
+  const privacyHidden = useUIStore((s) => s.privacyHidden);
+  const [view, setView] = useRememberedFilter<ViewMode>(
+    "proj.view",
+    "board",
+    VIEW_MODES,
+  );
+  const [f, setF] = useRememberedFilter<string>("proj.f", "All");
   const [query, setQuery] = useState("");
   const debouncedQuery = useDebouncedValue(query, 180);
-  const [healthFilter, setHealthFilter] = useState<"all" | ProjectHealthStatus>(
-    "all",
-  );
+  const [healthFilter, setHealthFilter] = useRememberedFilter<
+    "all" | ProjectHealthStatus
+  >("proj.healthFilter", "all", HEALTH_FILTERS);
   const [boardConfigs, setBoardConfigs] =
     useState<Record<string, BoardConfig>>(loadBoardConfigs);
   const [boardsPanelOpen, setBoardsPanelOpen] = useState(false);
@@ -592,6 +610,35 @@ function Page() {
       );
     },
     [db],
+  );
+
+  const duplicateProject = useCallback(
+    (p: Project) => {
+      const copy: Project = {
+        ...p,
+        id: uid(),
+        code: nextCode(
+          "RVD-",
+          db.projects.map((x) => x.code),
+          101,
+          3,
+        ),
+        name: `${p.name || p.code} (Copy)`,
+        status: "Inquiry",
+        delivered: "",
+      };
+      setDB((d) => updateProject(d, copy));
+      showUndoToast(
+        `Duplicated ${p.name || p.code}`,
+        () =>
+          setDB((d) => ({
+            ...d,
+            projects: d.projects.filter((x) => x.id !== copy.id),
+          })),
+        { variant: "success" },
+      );
+    },
+    [db.projects],
   );
 
   const saveInlinePatch = useCallback(
@@ -848,8 +895,8 @@ function Page() {
           <Glass delay={60} className="h-full">
             <Stat
               label="Pipeline"
-              value={compactMoney(pipelineTotal)}
-              fullValue={money(pipelineTotal)}
+              value={privacyHidden ? "••••" : compactMoney(pipelineTotal)}
+              fullValue={privacyHidden ? "••••" : money(pipelineTotal)}
             />
           </Glass>
         ),
@@ -1274,6 +1321,7 @@ function Page() {
                                     docsCount={billing.docs.length}
                                     paidUSD={billing.paid}
                                     health={health}
+                                    privacyHidden={privacyHidden}
                                     isInlineEditing={inlineEditId === p.id}
                                     onToggleInlineEdit={() =>
                                       setInlineEditId((cur) =>
@@ -1335,7 +1383,7 @@ function Page() {
                         {activeDragged.name || "Untitled"}
                       </p>
                       <p className="font-num mt-1 text-xs text-primary">
-                        {money(activeDragged.quote)}
+                        {privacyHidden ? "••••" : money(activeDragged.quote)}
                       </p>
                     </div>
                   ) : null}
@@ -1350,6 +1398,7 @@ function Page() {
                 services={db.services}
                 boardConfigs={boardConfigs}
                 todayStr={t}
+                privacyHidden={privacyHidden}
                 getBilling={projectBilling}
                 onSelectProject={(p) => setEdit(p)}
                 onAdjustDates={(p, start, due) => {
@@ -1598,6 +1647,7 @@ function Page() {
                           <StaggerItem index={k}>
                             <SwipeRow
                               onEdit={() => setEdit(p)}
+                              onDuplicate={() => duplicateProject(p)}
                               onDelete={() => deleteProjectFromList(p)}
                             >
                               <div className="rounded-lg px-2 py-2.5 hover:bg-muted/70">
@@ -1650,16 +1700,24 @@ function Page() {
                                   <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 sm:gap-2.5">
                                     <div className="text-right">
                                       <p className="font-num text-sm">
-                                        {money(p.quote)}
+                                        {privacyHidden
+                                          ? "••••"
+                                          : money(p.quote)}
                                       </p>
                                       {billing.paid > 0 && (
                                         <p className="text-xs text-positive tabular-nums">
-                                          {money(billing.paid)} paid
+                                          {privacyHidden
+                                            ? "••••"
+                                            : money(billing.paid)}{" "}
+                                          paid
                                         </p>
                                       )}
                                       {c > 0 && (
                                         <p className="text-xs text-muted-foreground tabular-nums">
-                                          margin {money(p.quote - c)}
+                                          margin{" "}
+                                          {privacyHidden
+                                            ? "••••"
+                                            : money(p.quote - c)}
                                         </p>
                                       )}
                                     </div>
@@ -1794,6 +1852,8 @@ function Page() {
       blank,
       advanceProjectStage,
       deleteProjectFromList,
+      duplicateProject,
+      privacyHidden,
       inlineEditId,
       saveInlinePatch,
       openProjectLightbox,
@@ -2264,6 +2324,7 @@ function BoardCard({
   docsCount,
   paidUSD,
   health,
+  privacyHidden = false,
   isInlineEditing,
   onToggleInlineEdit,
   onInlinePatch,
@@ -2276,6 +2337,7 @@ function BoardCard({
   docsCount: number;
   paidUSD: number;
   health: ProjectHealth;
+  privacyHidden?: boolean;
   isInlineEditing: boolean;
   onToggleInlineEdit: () => void;
   onInlinePatch: (patch: Partial<Project>, message?: string) => void;
@@ -2369,10 +2431,10 @@ function BoardCard({
             : health.reason}
         </span>
         <span className="font-num font-medium">
-          {compactMoney(project.quote)}
+          {privacyHidden ? "••••" : compactMoney(project.quote)}
           {paidUSD > 0 ? (
             <span className="ml-1 text-positive">
-              ({compactMoney(paidUSD)})
+              ({privacyHidden ? "••••" : compactMoney(paidUSD)})
             </span>
           ) : null}
         </span>
@@ -2462,6 +2524,7 @@ function ProjectTimelineView({
   services,
   boardConfigs,
   todayStr,
+  privacyHidden = false,
   getBilling,
   onSelectProject,
   onAdjustDates,
@@ -2471,6 +2534,7 @@ function ProjectTimelineView({
   services: { id: string; timeline: string }[];
   boardConfigs: Record<string, BoardConfig>;
   todayStr: string;
+  privacyHidden?: boolean;
   getBilling: (p: Project) => { billed: number; paid: number };
   onSelectProject: (p: Project) => void;
   onAdjustDates: (p: Project, start: string, due: string) => void;
@@ -2681,7 +2745,7 @@ function ProjectTimelineView({
                           late ? "text-destructive" : "text-foreground",
                         )}
                       >
-                        {compactMoney(p.quote)}
+                        {privacyHidden ? "••••" : compactMoney(p.quote)}
                       </span>
                     </div>
                     <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-border/50 pt-2">
@@ -2883,7 +2947,7 @@ function ProjectTimelineView({
                                   ? "var(--destructive)"
                                   : color.headerBorder,
                               }}
-                              title={`${p.code} ${p.name} · ${p.status} (${shortDate(startIso)} – ${shortDate(dueIso)}) · ${compactMoney(p.quote)}`}
+                              title={`${p.code} ${p.name} · ${p.status} (${shortDate(startIso)} – ${shortDate(dueIso)})${privacyHidden ? "" : ` · ${compactMoney(p.quote)}`}`}
                               className="group absolute top-1/2 z-20 flex h-7 -translate-y-1/2 items-center overflow-hidden rounded-lg border px-2.5 text-left shadow-sm transition-transform hover:scale-[1.015]"
                             >
                               {/* Progress Fill */}
@@ -2914,7 +2978,11 @@ function ProjectTimelineView({
                                       )}
                                     />
                                   )}
-                                  <span>{compactMoney(p.quote)}</span>
+                                  <span>
+                                    {privacyHidden
+                                      ? "••••"
+                                      : compactMoney(p.quote)}
+                                  </span>
                                 </span>
                               </span>
                             </button>

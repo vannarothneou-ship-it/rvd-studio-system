@@ -6,11 +6,12 @@ import {
   useTransform,
   type PanInfo,
 } from "motion/react";
-import { Check, Pencil, Trash2 } from "lucide-react";
+import { Check, Copy, Pencil, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { RowMenu } from "@/components/rv/RowMenu";
 
 const ACTION_W = 88;
+const DUAL_ACTION_W = 136;
 const COMMIT_AT = 168;
 
 function haptic(ms = 8) {
@@ -24,7 +25,7 @@ function haptic(ms = 8) {
 /**
  * iOS-style swipe row.
  * - swipe left  → reveals red Delete (swipe far = delete immediately)
- * - swipe right → reveals primary action (e.g. Pay, swipe far = commit) or Edit
+ * - swipe right → reveals primary action (e.g. Pay, swipe far = commit) or Edit / Duplicate
  * - long-press / right-click → opens RowMenu
  * - tap while open closes it; tap while closed calls onTap
  * The row is marked data-no-swipe so the page-level tab swipe never fires.
@@ -35,6 +36,7 @@ export function SwipeRow({
   primaryLabel = "Pay",
   onDelete,
   onEdit,
+  onDuplicate,
   onTap,
   className,
 }: {
@@ -43,6 +45,7 @@ export function SwipeRow({
   primaryLabel?: string | undefined;
   onDelete?: (() => void) | undefined;
   onEdit?: (() => void) | undefined;
+  onDuplicate?: (() => void) | undefined;
   onTap?: (() => void) | undefined;
   className?: string | undefined;
 }) {
@@ -61,11 +64,18 @@ export function SwipeRow({
     };
   }, []);
 
-  const hasRightSwipe = Boolean(onPrimary || onEdit);
+  const hasRightSwipe = Boolean(onPrimary || onEdit || onDuplicate);
+  const hasDualRight = Boolean(!onPrimary && onEdit && onDuplicate);
+  const rightActionW = hasDualRight ? DUAL_ACTION_W : ACTION_W;
+
   const delOpacity = useTransform(x, [-ACTION_W, -20, 0], [1, 0.72, 0]);
   const delScale = useTransform(x, [-COMMIT_AT, -ACTION_W, 0], [1.18, 1, 0.78]);
-  const editOpacity = useTransform(x, [0, 20, ACTION_W], [0, 0.72, 1]);
-  const editScale = useTransform(x, [0, ACTION_W, COMMIT_AT], [0.78, 1, 1.15]);
+  const editOpacity = useTransform(x, [0, 20, rightActionW], [0, 0.72, 1]);
+  const editScale = useTransform(
+    x,
+    [0, rightActionW, COMMIT_AT],
+    [0.78, 1, 1.15],
+  );
 
   const settle = (to: number) =>
     animate(x, to, { type: "spring", stiffness: 580, damping: 42, mass: 0.85 });
@@ -107,8 +117,8 @@ export function SwipeRow({
       settle(-ACTION_W);
     } else if (onPrimary && (cur > COMMIT_AT || fling > 850)) {
       commitPrimary();
-    } else if (hasRightSwipe && (cur > ACTION_W / 2 || fling > 320)) {
-      settle(ACTION_W);
+    } else if (hasRightSwipe && (cur > rightActionW / 2 || fling > 320)) {
+      settle(rightActionW);
     } else {
       settle(0);
     }
@@ -128,7 +138,7 @@ export function SwipeRow({
       transition={{ duration: 0.18, ease: [0.32, 0.72, 0, 1] }}
       className={cn("relative overflow-hidden rounded-xl", className)}
     >
-      {/* Right-swipe primary / Edit action */}
+      {/* Right-swipe primary / Edit / Duplicate actions */}
       {onPrimary ? (
         <m.button
           type="button"
@@ -147,6 +157,40 @@ export function SwipeRow({
             </span>
           </m.span>
         </m.button>
+      ) : hasDualRight ? (
+        <m.div
+          style={{ opacity: editOpacity, width: DUAL_ACTION_W }}
+          className="absolute inset-y-0 left-0 flex items-stretch overflow-hidden"
+        >
+          <button
+            type="button"
+            aria-label="Edit"
+            onClick={() => {
+              settle(0);
+              onEdit?.();
+            }}
+            className="flex flex-1 flex-col items-center justify-center gap-0.5 bg-primary text-primary-foreground transition-opacity hover:opacity-90"
+          >
+            <Pencil className="h-4 w-4" />
+            <span className="text-[0.62rem] font-semibold tracking-tight">
+              Edit
+            </span>
+          </button>
+          <button
+            type="button"
+            aria-label="Duplicate"
+            onClick={() => {
+              settle(0);
+              onDuplicate?.();
+            }}
+            className="flex flex-1 flex-col items-center justify-center gap-0.5 border-l border-border/40 bg-secondary text-foreground transition-colors hover:bg-accent"
+          >
+            <Copy className="h-4 w-4 text-primary" />
+            <span className="text-[0.62rem] font-semibold tracking-tight">
+              Duplicate
+            </span>
+          </button>
+        </m.div>
       ) : onEdit ? (
         <m.button
           type="button"
@@ -165,6 +209,27 @@ export function SwipeRow({
             <Pencil className="h-4 w-4" />
             <span className="text-[0.62rem] font-semibold tracking-tight">
               Edit
+            </span>
+          </m.span>
+        </m.button>
+      ) : onDuplicate ? (
+        <m.button
+          type="button"
+          aria-label="Duplicate"
+          style={{ opacity: editOpacity, width: ACTION_W }}
+          onClick={() => {
+            settle(0);
+            onDuplicate();
+          }}
+          className="absolute inset-y-0 left-0 flex flex-col items-center justify-center gap-0.5 bg-secondary text-foreground"
+        >
+          <m.span
+            style={{ scale: editScale }}
+            className="flex flex-col items-center gap-0.5"
+          >
+            <Copy className="h-4 w-4 text-primary" />
+            <span className="text-[0.62rem] font-semibold tracking-tight">
+              Duplicate
             </span>
           </m.span>
         </m.button>
@@ -197,7 +262,7 @@ export function SwipeRow({
         dragConstraints={{ left: 0, right: 0 }}
         dragElastic={{
           left: onDelete ? 0.52 : 0,
-          right: onPrimary ? 0.52 : onEdit ? 0.38 : 0,
+          right: onPrimary ? 0.52 : hasRightSwipe ? 0.38 : 0,
         }}
         style={{ x, touchAction: "pan-y" }}
         whileTap={{ scale: 0.988 }}
@@ -223,6 +288,7 @@ export function SwipeRow({
           onPrimary={onPrimary}
           primaryLabel={primaryLabel}
           onEdit={onEdit}
+          onDuplicate={onDuplicate}
           onDelete={onDelete ? remove : undefined}
         >
           {children}

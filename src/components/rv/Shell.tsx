@@ -252,7 +252,7 @@ function ShellInner({ children }: { children: ReactNode }) {
     if (!target) return;
     if (
       target.closest(
-        '[role="dialog"], input, textarea, select, [data-no-swipe], .recharts-wrapper, .fc',
+        '[role="dialog"], input, textarea, select, [data-no-swipe], .fc',
       )
     ) {
       swipeStartRef.current = null;

@@ -1,17 +1,6 @@
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  Pie,
-  PieChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import { D3DonutChart, D3StackedBarChart } from "@/components/rv/D3Primitives";
 import {
   ArrowUpRight,
   ChevronDown,
@@ -816,6 +805,7 @@ export function PortfolioSummaryView({
   const [draftHeadline, setDraftHeadline] = useState(headline);
   const [draftBio, setDraftBio] = useState(bio);
   const [chartView, setChartView] = useState<"bar" | "pie">("bar");
+  const [activeTypeSlice, setActiveTypeSlice] = useState<string | null>(null);
 
   const featuredItems = useMemo(() => {
     const starred = items.filter((i) => i.featured);
@@ -1231,47 +1221,42 @@ export function PortfolioSummaryView({
             <Empty>No design items to chart yet.</Empty>
           ) : chartView === "pie" ? (
             <div className="grid items-center gap-4 sm:grid-cols-[200px_minmax(0,1fr)]">
-              <div className="mx-auto h-52 w-52">
-                <ResponsiveContainer width={208} height={208}>
-                  <PieChart>
-                    <Pie
-                      data={typeChartData}
-                      dataKey="totalProjects"
-                      nameKey="designType"
-                      innerRadius={56}
-                      outerRadius={86}
-                      paddingAngle={3}
-                      cornerRadius={5}
-                      stroke="none"
-                    >
-                      {typeChartData.map((row) => (
-                        <Cell key={row.designType} fill={row.color} />
-                      ))}
-                    </Pie>
-                    <Tooltip
-                      content={({ active, payload }) => {
-                        if (!active || !payload?.length) return null;
-                        const r = payload[0]?.payload as
-                          (typeof typeChartData)[number] | undefined;
-                        if (!r) return null;
-                        return (
-                          <div className="rounded-xl border border-border bg-popover px-3 py-2 text-xs shadow-xl">
-                            <p className="font-medium text-foreground">
-                              {r.designType}
-                            </p>
-                            <p className="font-num mt-0.5 text-primary">
-                              {r.totalProjects} projects · {r.artworkCount}{" "}
-                              artworks
-                            </p>
-                            <p className="font-num text-[0.68rem] text-muted-foreground">
-                              Work {r.workProjects} · Studio {r.studioProjects}
-                            </p>
-                          </div>
-                        );
-                      }}
-                    />
-                  </PieChart>
-                </ResponsiveContainer>
+              <div className="mx-auto">
+                <D3DonutChart
+                  slices={typeChartData.map((row) => ({
+                    id: row.designType,
+                    value: row.totalProjects,
+                    color: row.color,
+                  }))}
+                  size={208}
+                  innerRadius={56}
+                  outerRadius={86}
+                  activeId={activeTypeSlice}
+                  onSliceTap={(slice) =>
+                    setActiveTypeSlice((cur) =>
+                      cur === slice.id ? null : slice.id,
+                    )
+                  }
+                  renderTooltip={(slice) => {
+                    const r = typeChartData.find(
+                      (x) => x.designType === slice.id,
+                    );
+                    if (!r) return null;
+                    return (
+                      <div className="rounded-xl border border-border bg-popover px-3 py-2 text-xs shadow-xl">
+                        <p className="font-medium text-foreground">
+                          {r.designType}
+                        </p>
+                        <p className="font-num mt-0.5 text-primary">
+                          {r.totalProjects} projects · {r.artworkCount} artworks
+                        </p>
+                        <p className="font-num text-[0.68rem] text-muted-foreground">
+                          Work {r.workProjects} · Studio {r.studioProjects}
+                        </p>
+                      </div>
+                    );
+                  }}
+                />
               </div>
               <ul className="space-y-1.5">
                 {typeChartData.map((row) => (
@@ -1297,70 +1282,31 @@ export function PortfolioSummaryView({
             </div>
           ) : (
             <div className="h-60 w-full">
-              <ResponsiveContainer width="100%" height={240}>
-                <BarChart
-                  data={typeChartData}
-                  layout="vertical"
-                  margin={{ top: 4, right: 16, left: 4, bottom: 4 }}
-                >
-                  <CartesianGrid
-                    stroke="var(--border)"
-                    strokeDasharray="3 6"
-                    horizontal={false}
-                  />
-                  <XAxis
-                    type="number"
-                    allowDecimals={false}
-                    tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    type="category"
-                    dataKey="shortName"
-                    width={126}
-                    tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <Tooltip
-                    content={({ active, payload }) => {
-                      if (!active || !payload?.length) return null;
-                      const r = payload[0]?.payload as
-                        (typeof typeChartData)[number] | undefined;
-                      if (!r) return null;
-                      return (
-                        <div className="rounded-xl border border-border bg-popover px-3 py-2 text-xs shadow-xl">
-                          <p className="font-medium text-foreground">
-                            {r.designType}
-                          </p>
-                          <p className="font-num mt-0.5 text-primary">
-                            Work: {r.workProjects} · Studio: {r.studioProjects}
-                          </p>
-                          <p className="font-num text-[0.68rem] text-muted-foreground">
-                            {r.completedProjects} completed · {r.artworkCount}{" "}
-                            artworks
-                          </p>
-                        </div>
-                      );
-                    }}
-                  />
-                  <Bar
-                    dataKey="studioProjects"
-                    name="Freelance Studio"
-                    stackId="a"
-                    fill="var(--primary)"
-                    radius={[0, 0, 0, 0]}
-                  />
-                  <Bar
-                    dataKey="workProjects"
-                    name="Full-Time Work"
-                    stackId="a"
-                    fill="var(--chart-3)"
-                    radius={[0, 6, 6, 0]}
-                  />
-                </BarChart>
-              </ResponsiveContainer>
+              <D3StackedBarChart
+                rows={typeChartData}
+                mapRow={(row) => ({
+                  label: row.shortName,
+                  a: row.studioProjects,
+                  b: row.workProjects,
+                })}
+                layout="horizontal"
+                height={240}
+                labelWidth={120}
+                renderTooltip={(r) => (
+                  <div className="rounded-xl border border-border bg-popover px-3 py-2 text-xs shadow-xl">
+                    <p className="font-medium text-foreground">
+                      {r.designType}
+                    </p>
+                    <p className="font-num mt-0.5 text-primary">
+                      Work: {r.workProjects} · Studio: {r.studioProjects}
+                    </p>
+                    <p className="font-num text-[0.68rem] text-muted-foreground">
+                      {r.completedProjects} completed · {r.artworkCount}{" "}
+                      artworks
+                    </p>
+                  </div>
+                )}
+              />
             </div>
           )}
         </Glass>
@@ -1389,67 +1335,27 @@ export function PortfolioSummaryView({
           </div>
 
           <div className="h-60 w-full">
-            <ResponsiveContainer width="100%" height={240}>
-              <BarChart
-                data={monthlyTrend}
-                margin={{ top: 8, right: 12, left: 0, bottom: 2 }}
-              >
-                <CartesianGrid
-                  stroke="var(--border)"
-                  strokeDasharray="3 6"
-                  vertical={false}
-                />
-                <XAxis
-                  dataKey="label"
-                  tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
-                  axisLine={false}
-                  tickLine={false}
-                  minTickGap={24}
-                />
-                <YAxis
-                  width={34}
-                  allowDecimals={false}
-                  tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <Tooltip
-                  content={({ active, payload }) => {
-                    if (!active || !payload?.length) return null;
-                    const row = payload[0]?.payload as
-                      (typeof monthlyTrend)[number] | undefined;
-                    if (!row) return null;
-                    return (
-                      <div className="rounded-xl border border-border bg-popover px-3 py-2 text-xs shadow-xl">
-                        <p className="font-medium text-foreground">
-                          {row.fullDate}
-                        </p>
-                        <p className="font-num mt-0.5 text-primary">
-                          Completed: {row.total} ({row.artworks} artworks)
-                        </p>
-                        <p className="font-num text-[0.68rem] text-muted-foreground">
-                          Studio {row.studio} · Full-Time Work {row.work}
-                        </p>
-                      </div>
-                    );
-                  }}
-                />
-                <Bar
-                  dataKey="studio"
-                  name="Studio"
-                  stackId="out"
-                  fill="var(--primary)"
-                  radius={[0, 0, 0, 0]}
-                />
-                <Bar
-                  dataKey="work"
-                  name="Work"
-                  stackId="out"
-                  fill="var(--chart-3)"
-                  radius={[6, 6, 0, 0]}
-                />
-              </BarChart>
-            </ResponsiveContainer>
+            <D3StackedBarChart
+              rows={monthlyTrend}
+              mapRow={(row) => ({
+                label: row.label,
+                a: row.studio,
+                b: row.work,
+              })}
+              layout="vertical"
+              height={240}
+              renderTooltip={(row) => (
+                <div className="rounded-xl border border-border bg-popover px-3 py-2 text-xs shadow-xl">
+                  <p className="font-medium text-foreground">{row.fullDate}</p>
+                  <p className="font-num mt-0.5 text-primary">
+                    Completed: {row.total} ({row.artworks} artworks)
+                  </p>
+                  <p className="font-num text-[0.68rem] text-muted-foreground">
+                    Studio {row.studio} · Full-Time Work {row.work}
+                  </p>
+                </div>
+              )}
+            />
           </div>
         </Glass>
       </div>

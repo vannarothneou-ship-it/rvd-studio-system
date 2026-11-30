@@ -4,12 +4,16 @@ import { toast } from "sonner";
 import {
   AlertTriangle,
   Bell,
+  Cloud,
+  CloudOff,
   Database,
   Download,
   Eye,
   EyeOff,
   Info,
+  LogOut,
   Plus,
+  RefreshCw,
   RotateCcw,
   Send,
   Smartphone,
@@ -40,6 +44,17 @@ import {
   isBackupNudgeDismissedRecently,
   ledgerRepository,
 } from "@/lib/repository";
+import {
+  createSupabaseRepositoryAdapter,
+  fetchSupabaseServerStatus,
+  getSupabaseSession,
+  signInSupabase,
+  signOutSupabase,
+  signUpSupabase,
+  subscribeSupabaseSession,
+  type SupabaseServerStatus,
+  type SupabaseSession,
+} from "@/lib/supabase-adapter";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   PILLARS,
@@ -126,6 +141,14 @@ function Page() {
     hasDefaultChatId: boolean;
   } | null>(null);
   const [tgSending, setTgSending] = useState(false);
+  const [supabaseStatus, setSupabaseStatus] =
+    useState<SupabaseServerStatus | null>(null);
+  const [supabaseSession, setSupabaseSessionState] =
+    useState<SupabaseSession | null>(() => getSupabaseSession());
+  const [cloudEmail, setCloudEmail] = useState("");
+  const [cloudPassword, setCloudPassword] = useState("");
+  const [cloudBusy, setCloudBusy] = useState(false);
+  const [pendingSyncCount, setPendingSyncCount] = useState(0);
 
   useEffect(() => {
     setRateDraft(String(s.khrRate));
@@ -133,6 +156,28 @@ function Page() {
 
   useEffect(() => {
     void fetchTelegramServerStatus().then(setTgServerStatus);
+    void fetchSupabaseServerStatus().then(setSupabaseStatus);
+    void ledgerRepository.getPendingSyncCount().then(setPendingSyncCount);
+    const unsubSession = subscribeSupabaseSession((nextSession) => {
+      setSupabaseSessionState(nextSession);
+      ledgerRepository.setSyncAdapter(
+        nextSession ? createSupabaseRepositoryAdapter() : null,
+      );
+    });
+    const unsubQueue = ledgerRepository.subscribeSyncQueue((items) => {
+      setPendingSyncCount(
+        items.filter(
+          (i) =>
+            i.status === "pending" ||
+            i.status === "failed" ||
+            i.status === "syncing",
+        ).length,
+      );
+    });
+    return () => {
+      unsubSession();
+      unsubQueue();
+    };
   }, []);
 
   const refreshHealth = useCallback(async () => {
@@ -216,6 +261,83 @@ function Page() {
       }
     } finally {
       setTgSending(false);
+    }
+  };
+
+  const handleCloudAuth = async (mode: "signIn" | "signUp") => {
+    if (!cloudEmail.trim() || cloudPassword.length < 6) {
+      toast.error("Enter a valid email and at least a 6-character password.");
+      return;
+    }
+    setCloudBusy(true);
+    try {
+      if (mode === "signIn") {
+        const res = await signInSupabase(cloudEmail.trim(), cloudPassword);
+        if (!res.ok) {
+          toast.error(res.error);
+          return;
+        }
+        setCloudPassword("");
+        ledgerRepository.setSyncAdapter(createSupabaseRepositoryAdapter());
+        toast.success(`Signed in as ${res.session.user.email ?? "owner"}.`);
+      } else {
+        const res = await signUpSupabase(cloudEmail.trim(), cloudPassword);
+        if (!res.ok) {
+          toast.error(res.error);
+          return;
+        }
+        setCloudPassword("");
+        if (res.needsEmailConfirmation) {
+          toast.info("Check your email to confirm your cloud sync account.");
+        } else {
+          ledgerRepository.setSyncAdapter(createSupabaseRepositoryAdapter());
+          toast.success("Cloud sync account created and connected.");
+        }
+      }
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const handleCloudSyncNow = async () => {
+    setCloudBusy(true);
+    try {
+      const res = await ledgerRepository.flushSyncQueue();
+      const count = await ledgerRepository.getPendingSyncCount();
+      setPendingSyncCount(count);
+      if (res.error) {
+        toast.error(res.error);
+      } else {
+        await ledgerRepository.clearSyncedQueueItems();
+        toast.success(
+          `Synced to Supabase (${res.flushed} queued item${res.flushed === 1 ? "" : "s"} flushed).`,
+        );
+      }
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const handleCloudPull = async () => {
+    setCloudBusy(true);
+    try {
+      savePreRestoreSnapshot();
+      setCanUndoRestore(hasPreRestoreSnapshot());
+      const pulled = await ledgerRepository.pullFromCloud();
+      if (!pulled) {
+        toast.info("No cloud snapshot found yet for this account.");
+      } else {
+        await queryClient.invalidateQueries({
+          queryKey: LEDGER_QUERY_KEYS.root,
+        });
+        toast.success("Pulled latest snapshot from Supabase.");
+      }
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not pull cloud snapshot.",
+      );
+    } finally {
+      setCloudBusy(false);
     }
   };
   const txt = (k: keyof Settings, label: string, wide = false) => (
@@ -600,6 +722,134 @@ function Page() {
             </Btn>
           )}
         </div>
+      </Glass>
+
+      <Glass className="mb-4 min-w-0">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-primary/35 bg-primary/15 text-primary">
+              {supabaseSession ? (
+                <Cloud className="h-4 w-4" />
+              ) : (
+                <CloudOff className="h-4 w-4" />
+              )}
+            </span>
+            <div className="min-w-0">
+              <h2 className="truncate font-display text-lg font-bold">
+                Cloud Sync (Supabase) &amp; Offline Queue
+              </h2>
+              <p className="truncate text-xs text-muted-foreground">
+                Dexie IndexedDB remains instant offline; changes queue for
+                row-level-secured Supabase sync
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-[0.72rem]">
+            <span
+              className={
+                supabaseStatus?.configured
+                  ? "rounded-lg border border-positive/35 bg-positive/12 px-2 py-0.5 font-medium text-positive"
+                  : "rounded-lg border border-border bg-secondary px-2 py-0.5 font-medium text-muted-foreground"
+              }
+            >
+              {supabaseStatus === null
+                ? "Checking server…"
+                : supabaseStatus.configured
+                  ? "Supabase configured"
+                  : "Local-only (cloud backend not configured)"}
+            </span>
+            <span className="rounded-lg border border-border bg-secondary px-2 py-0.5 font-num font-medium text-foreground">
+              Queue: {pendingSyncCount} pending
+            </span>
+          </div>
+        </div>
+
+        {supabaseSession ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/75 bg-muted/25 p-3.5">
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-foreground">
+                Connected as{" "}
+                {supabaseSession.user.email ?? supabaseSession.user.id}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Session stored in memory only · Bucket:{" "}
+                {supabaseStatus?.storageBucket ?? "rothvan-attachments"}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Btn
+                type="button"
+                variant="gold"
+                disabled={cloudBusy}
+                onClick={() => void handleCloudSyncNow()}
+                className="min-h-[44px] px-3 text-xs"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${cloudBusy ? "animate-spin" : ""}`}
+                />
+                Sync Now
+              </Btn>
+              <Btn
+                type="button"
+                disabled={cloudBusy}
+                onClick={() => void handleCloudPull()}
+                className="min-h-[44px] px-3 text-xs"
+              >
+                <Download className="h-3.5 w-3.5 text-primary" />
+                Pull Snapshot
+              </Btn>
+              <Btn
+                type="button"
+                disabled={cloudBusy}
+                onClick={() => void signOutSupabase()}
+                className="min-h-[44px] px-3 text-xs"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                Sign Out
+              </Btn>
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-3 rounded-2xl border border-border/75 bg-muted/25 p-3.5 sm:grid-cols-3">
+            <F label="Cloud account email">
+              <input
+                type="email"
+                className="field"
+                placeholder="owner@rothvan.studio"
+                value={cloudEmail}
+                onChange={(e) => setCloudEmail(e.target.value)}
+              />
+            </F>
+            <F label="Password (6+ chars)">
+              <input
+                type="password"
+                className="field"
+                placeholder="••••••••"
+                value={cloudPassword}
+                onChange={(e) => setCloudPassword(e.target.value)}
+              />
+            </F>
+            <div className="flex items-end gap-2">
+              <Btn
+                type="button"
+                variant="gold"
+                disabled={cloudBusy || supabaseStatus?.configured === false}
+                onClick={() => void handleCloudAuth("signIn")}
+                className="min-h-[44px] flex-1 justify-center text-xs"
+              >
+                Sign In
+              </Btn>
+              <Btn
+                type="button"
+                disabled={cloudBusy || supabaseStatus?.configured === false}
+                onClick={() => void handleCloudAuth("signUp")}
+                className="min-h-[44px] flex-1 justify-center text-xs"
+              >
+                Create Account
+              </Btn>
+            </div>
+          </div>
+        )}
       </Glass>
 
       <Glass className="mb-4 min-w-0">

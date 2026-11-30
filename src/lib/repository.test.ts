@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import Dexie from "dexie";
 import { RothVanLedgerDB } from "./db";
+import { runVersionedSchemaMigrations } from "./migration";
 import {
   RothVanRepository,
   computeBackupStatus,
   type RepositorySyncAdapter,
 } from "./repository";
-import { SCHEMA_VERSION } from "./store";
+import { SCHEMA_VERSION, emptyDB } from "./store";
 
 describe("RothVanRepository over Dexie", () => {
   let dexieDb: RothVanLedgerDB;
@@ -55,6 +57,146 @@ describe("RothVanRepository over Dexie", () => {
     await dexie2.delete();
   });
 
+  it("upgrades existing Dexie v1 IndexedDB to v2 without wiping data and backfills payments", async () => {
+    const dbName = `rothvan-upgrade-test-${Math.random()}`;
+    const v1 = new Dexie(dbName);
+    v1.version(1).stores({
+      clients: "id, code, name, status",
+      services: "id, code, pillar, name",
+      projects: "id, code, clientId, status, due",
+      tasks: "id, code, status, projectName, dueDate",
+      events: "id, date, scope, kind, projectId",
+      accounts: "id, scope, method",
+      transactions:
+        "id, txKind, scope, date, categoryOrSource, invoiceId, projectId",
+      categories: "id, scope, kind, name",
+      budgets: "id, scope, category",
+      goals: "id, account, kind",
+      documents: "id, no, kind, clientId, projectId, issue, due",
+      files: "id, kind, linkedType, linkedId, createdAt",
+      notes: "id, scope, pinned, linkedProjectId, updatedAt",
+      reminders: "id, date, category",
+      settings: "id",
+      activityLog: "id, timestamp, action, entity, entityId",
+      caseStudies: "id, itemId, source, updatedAt",
+      learnedRules: "id, pattern, txType",
+      meta: "key",
+    });
+    await v1.open();
+    await v1.table("clients").put({
+      id: "c-v1",
+      code: "CL-001",
+      name: "V1 Preserved Client",
+      type: "SME",
+      industry: "Retail",
+      contact: "Dara",
+      email: "",
+      telegram: "",
+      phone: "",
+      source: "Referral",
+      status: "Active",
+      notes: "",
+    });
+    await v1.table("transactions").put({
+      id: "pay:p-v1",
+      legacyId: "p-v1",
+      txKind: "invoice-payment",
+      scope: "Studio",
+      date: "2026-11-01",
+      amountMinor: 25000,
+      currency: "USD",
+      exchangeRate: 4100,
+      usdMinor: 25000,
+      categoryOrSource: "Client Payment",
+      accountMethod: "KHQR",
+      description: "Deposit",
+      invoiceId: "inv-v1",
+      reference: "ABA-123",
+    });
+    await v1.table("settings").put({
+      ...emptyDB().settings,
+      id: "default",
+    });
+    await v1.table("meta").put({ key: "migration_v5_complete", value: true });
+    v1.close();
+
+    const upgraded = new RothVanLedgerDB(dbName);
+    await upgraded.open();
+    const preservedClient = await upgraded.clients.get("c-v1");
+    const backfilledPayment = await upgraded.payments.get("p-v1");
+    expect(preservedClient?.name).toBe("V1 Preserved Client");
+    expect(backfilledPayment?.amountMinor).toBe(25000);
+    expect(backfilledPayment?.invoiceId).toBe("inv-v1");
+
+    await upgraded.delete();
+  });
+
+  it("queues offline mutations in syncQueue, handles failed sync retries, and flushes cleanly", async () => {
+    await repo.initialize();
+    repo.setSyncQueueActive(true);
+
+    await repo.addNote({
+      title: "Offline queued note",
+      scope: "Studio",
+    });
+
+    let pendingCount = await repo.getPendingSyncCount();
+    expect(pendingCount).toBeGreaterThanOrEqual(1);
+
+    // Offline / failing adapter preserves item as failed with attempt count
+    const failingAdapter: RepositorySyncAdapter = {
+      id: "supabase",
+      pushSnapshot: vi.fn().mockRejectedValue(new Error("Network offline")),
+      pullSnapshot: vi.fn().mockResolvedValue(null),
+    };
+    repo.setSyncAdapter(failingAdapter);
+    const failedRes = await repo.flushSyncQueue();
+    expect(failedRes.flushed).toBe(0);
+    expect(failedRes.failed).toBeGreaterThanOrEqual(1);
+    expect(failedRes.error).toContain("Network offline");
+
+    const failedQueue = await repo.getSyncQueue("failed");
+    expect(failedQueue.length).toBeGreaterThanOrEqual(1);
+    expect(failedQueue[0]?.attempts).toBe(1);
+
+    // Online recovery flushes pending/failed items cleanly
+    const healthyAdapter: RepositorySyncAdapter = {
+      id: "supabase",
+      pushSnapshot: vi
+        .fn()
+        .mockResolvedValue({ syncedAt: "2026-11-28T12:00:00.000Z" }),
+      pullSnapshot: vi.fn().mockResolvedValue(null),
+    };
+    repo.setSyncAdapter(healthyAdapter);
+    const okRes = await repo.flushSyncQueue();
+    expect(okRes.flushed).toBeGreaterThanOrEqual(1);
+    expect(okRes.failed).toBe(0);
+    expect(okRes.syncedAt).toBe("2026-11-28T12:00:00.000Z");
+
+    pendingCount = await repo.getPendingSyncCount();
+    expect(pendingCount).toBe(0);
+  });
+
+  it("upgrades legacy v1 backup payloads sequentially to v5 via runVersionedSchemaMigrations", () => {
+    const legacyV1 = {
+      schemaVersion: 1,
+      clients: [],
+      services: [],
+      projects: [],
+      invoices: [],
+      payments: [],
+      expenses: [],
+      goals: [],
+      settings: emptyDB().settings,
+    };
+    const { payload, appliedVersions } = runVersionedSchemaMigrations(legacyV1);
+    expect(appliedVersions).toEqual([2, 3, 4, 5]);
+    expect(payload["schemaVersion"]).toBe(SCHEMA_VERSION);
+    expect(Array.isArray(payload["notes"])).toBe(true);
+    expect(Array.isArray(payload["events"])).toBe(true);
+    expect(Array.isArray(payload["activityLog"])).toBe(true);
+  });
+
   it("nudges when backup is missing or older than 7 days", () => {
     expect(computeBackupStatus(null).needsBackupNudge).toBe(true);
     const eightDaysAgo = new Date(Date.now() - 8 * 86_400_000).toISOString();
@@ -66,20 +208,38 @@ describe("RothVanRepository over Dexie", () => {
     expect(computeBackupStatus(twoDaysAgo).needsBackupNudge).toBe(false);
   });
 
-  it("supports pluggable cloud sync adapter without touching UI screens", async () => {
+  it("supports pluggable cloud sync adapter and pullFromCloud", async () => {
     await repo.initialize();
+    const snap = await repo.getSnapshot();
+    const remoteSnap = {
+      ...snap,
+      notes: [
+        {
+          id: "note-remote-1",
+          title: "Synced from Supabase",
+          body: "Cloud row",
+          scope: "Studio" as const,
+          pinned: false,
+          createdAt: "2026-11-28T10:00:00.000Z",
+          updatedAt: "2026-11-28T10:00:00.000Z",
+        },
+      ],
+    };
     const pushSnapshot = vi
       .fn()
       .mockResolvedValue({ syncedAt: "2026-11-25T10:00:00.000Z" });
     const adapter: RepositorySyncAdapter = {
       id: "supabase-stub",
       pushSnapshot,
-      pullSnapshot: vi.fn().mockResolvedValue(null),
+      pullSnapshot: vi.fn().mockResolvedValue(remoteSnap),
       onActivity: vi.fn(),
     };
     repo.setSyncAdapter(adapter);
     const res = await repo.pushToCloud();
     expect(res?.syncedAt).toBe("2026-11-25T10:00:00.000Z");
     expect(pushSnapshot).toHaveBeenCalledTimes(1);
+
+    const pulled = await repo.pullFromCloud();
+    expect(pulled?.notes?.some((n) => n.id === "note-remote-1")).toBe(true);
   });
 });

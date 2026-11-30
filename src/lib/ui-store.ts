@@ -1,3 +1,4 @@
+import { useCallback } from "react";
 import { create } from "zustand";
 
 export type GlobalScope = "All" | "Personal" | "Studio";
@@ -12,6 +13,7 @@ interface UIState {
   quickAddTab: QuickAddTab;
   paletteOpen: boolean;
   hydrated: boolean;
+  filters: Record<string, string>;
   hydrateFromStorage: () => void;
   setScope: (scope: GlobalScope) => void;
   toggleScope: () => void;
@@ -23,11 +25,42 @@ interface UIState {
   closeQuickAdd: () => void;
   setQuickAddTab: (tab: QuickAddTab) => void;
   setPaletteOpen: (open: boolean) => void;
+  setFilter: (key: string, value: string) => void;
+  resetFilters: (prefix?: string) => void;
 }
 
 const SCOPE_KEY = "rv-global-scope";
 const PRIVACY_KEY = "rv-hide-bal";
 const THEME_KEY = "rv-theme";
+export const FILTERS_KEY = "rv-filters-v1";
+
+function loadStoredFilters(): Record<string, string> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(FILTERS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return {};
+    }
+    const clean: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === "string") clean[k] = v;
+    }
+    return clean;
+  } catch {
+    return {};
+  }
+}
+
+function saveStoredFilters(filters: Record<string, string>) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(FILTERS_KEY, JSON.stringify(filters));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function applyThemeToDom(theme: "dark" | "light") {
   if (typeof document === "undefined") return;
@@ -47,6 +80,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   quickAddTab: "expense",
   paletteOpen: false,
   hydrated: false,
+  filters: loadStoredFilters(),
 
   hydrateFromStorage: () => {
     if (typeof window === "undefined" || get().hydrated) return;
@@ -56,8 +90,9 @@ export const useUIStore = create<UIState>((set, get) => ({
     const privacyHidden = localStorage.getItem(PRIVACY_KEY) === "1";
     const theme: "dark" | "light" =
       localStorage.getItem(THEME_KEY) === "light" ? "light" : "dark";
+    const filters = loadStoredFilters();
     applyThemeToDom(theme);
-    set({ scope, privacyHidden, theme, hydrated: true });
+    set({ scope, privacyHidden, theme, filters, hydrated: true });
   },
 
   setScope: (scope) => {
@@ -104,4 +139,63 @@ export const useUIStore = create<UIState>((set, get) => ({
   setQuickAddTab: (quickAddTab) => set({ quickAddTab }),
 
   setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
+
+  setFilter: (key, value) => {
+    set((state) => {
+      if (state.filters[key] === value) return state;
+      const next = { ...state.filters, [key]: value };
+      saveStoredFilters(next);
+      return { filters: next };
+    });
+  },
+
+  resetFilters: (prefix) => {
+    set((state) => {
+      const next: Record<string, string> = {};
+      if (prefix) {
+        for (const [k, v] of Object.entries(state.filters)) {
+          if (!k.startsWith(prefix)) next[k] = v;
+        }
+      }
+      saveStoredFilters(next);
+      return { filters: next };
+    });
+  },
 }));
+
+/**
+ * Persisted filter state remembered across route changes and page reloads.
+ */
+export function useRememberedFilter<T extends string>(
+  key: string,
+  defaultValue: T,
+  allowedValues?: readonly T[],
+): [T, (next: T | ((prev: T) => T)) => void] {
+  const raw = useUIStore((s) => s.filters[key]);
+  const setFilter = useUIStore((s) => s.setFilter);
+
+  const isAllowed = (val: string | undefined): val is T => {
+    if (val === undefined) return false;
+    if (!allowedValues) return true;
+    return (allowedValues as readonly string[]).includes(val);
+  };
+
+  const value: T = isAllowed(raw) ? raw : defaultValue;
+
+  const setValue = useCallback(
+    (next: T | ((prev: T) => T)) => {
+      const curRaw = useUIStore.getState().filters[key];
+      const cur: T =
+        curRaw !== undefined &&
+        (!allowedValues ||
+          (allowedValues as readonly string[]).includes(curRaw))
+          ? (curRaw as T)
+          : defaultValue;
+      const resolved = typeof next === "function" ? next(cur) : next;
+      setFilter(key, resolved);
+    },
+    [key, defaultValue, allowedValues, setFilter],
+  );
+
+  return [value, setValue];
+}

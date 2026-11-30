@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import * as CM from "@radix-ui/react-context-menu";
-import { Check, Pencil, Trash2 } from "lucide-react";
+import { Check, Copy, Pencil, Trash2 } from "lucide-react";
 
 /**
  * Press-and-hold (touch) or right-click (desktop) menu for list rows.
@@ -11,15 +11,19 @@ export function RowMenu({
   onPrimary,
   primaryLabel = "Complete",
   onEdit,
+  onDuplicate,
   onDelete,
 }: {
   children: ReactNode;
   onPrimary?: (() => void) | undefined;
   primaryLabel?: string | undefined;
   onEdit?: (() => void) | undefined;
+  onDuplicate?: (() => void) | undefined;
   onDelete?: (() => void) | undefined;
 }) {
-  if (!onPrimary && !onEdit && !onDelete) return <>{children}</>;
+  if (!onPrimary && !onEdit && !onDuplicate && !onDelete) {
+    return <>{children}</>;
+  }
   const item =
     "flex min-h-[44px] cursor-pointer select-none items-center gap-2.5 rounded-xl px-3 text-sm outline-none data-[highlighted]:bg-accent sm:min-h-[36px]";
   return (
@@ -39,6 +43,12 @@ export function RowMenu({
             <CM.Item className={item} onSelect={onEdit}>
               <Pencil className="h-4 w-4 text-primary" />
               Edit
+            </CM.Item>
+          ) : null}
+          {onDuplicate ? (
+            <CM.Item className={item} onSelect={onDuplicate}>
+              <Copy className="h-4 w-4 text-primary" />
+              Duplicate
             </CM.Item>
           ) : null}
           {onDelete ? (

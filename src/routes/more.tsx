@@ -8,6 +8,7 @@ import {
   FileText,
   FolderKanban,
   Layers3,
+  Pencil,
   Plus,
   Settings,
   StickyNote,
@@ -18,6 +19,7 @@ import {
 } from "lucide-react";
 import { Btn, Glass, PageHeader } from "@/components/rv/ui";
 import { StaggerItem } from "@/components/rv/MotionPrimitives";
+import { SwipeRow } from "@/components/rv/SwipeRow";
 import { EmptyState } from "@/components/rv/Skeletons";
 import { VirtualList } from "@/components/rv/VirtualList";
 import {
@@ -25,7 +27,8 @@ import {
   dismissBackupNudgeFor24h,
   isBackupNudgeDismissedRecently,
 } from "@/lib/backup-status";
-import { setDB, shortDate, useDB } from "@/lib/store";
+import type { NoteRecord } from "@/lib/schemas";
+import { setDB, shortDate, uid, useDB } from "@/lib/store";
 import { showUndoToast } from "@/lib/undo";
 import { useUIStore } from "@/lib/ui-store";
 
@@ -111,6 +114,11 @@ function MorePage() {
 
   const [showAllNotes, setShowAllNotes] = useState(false);
   const [showAllActivity, setShowAllActivity] = useState(false);
+  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+  const [noteTitleDraft, setNoteTitleDraft] = useState("");
+  const [noteBodyDraft, setNoteBodyDraft] = useState("");
+  const [noteScopeDraft, setNoteScopeDraft] =
+    useState<NoteRecord["scope"]>("Personal");
 
   const backupStatus = useMemo(
     () => computeBackupStatus(db.lastBackupAt),
@@ -118,8 +126,65 @@ function MorePage() {
   );
   const notes = db.notes ?? [];
   const allActivity = db.activityLog ?? [];
-  const visibleNotes = showAllNotes ? notes : notes.slice(0, 10);
-  const activity = showAllActivity ? allActivity : allActivity.slice(0, 8);
+  const visibleNotes = showAllNotes ? notes : notes.slice(0, 6);
+  const activity = showAllActivity ? allActivity : allActivity.slice(0, 6);
+
+  const startInlineNoteEdit = (note: NoteRecord) => {
+    if (editingNoteId === note.id) {
+      setEditingNoteId(null);
+      return;
+    }
+    setEditingNoteId(note.id);
+    setNoteTitleDraft(note.title);
+    setNoteBodyDraft(note.body);
+    setNoteScopeDraft(note.scope);
+  };
+
+  const saveInlineNote = (note: NoteRecord) => {
+    const cleanTitle = noteTitleDraft.trim() || note.title || "Untitled note";
+    const updated: NoteRecord = {
+      ...note,
+      title: cleanTitle,
+      body: noteBodyDraft,
+      scope: noteScopeDraft,
+      updatedAt: new Date().toISOString(),
+    };
+    setDB((d) => ({
+      ...d,
+      notes: (d.notes ?? []).map((n) => (n.id === note.id ? updated : n)),
+    }));
+    setEditingNoteId(null);
+    showUndoToast(`Updated "${cleanTitle}"`, () =>
+      setDB((d) => ({
+        ...d,
+        notes: (d.notes ?? []).map((n) => (n.id === note.id ? note : n)),
+      })),
+    );
+  };
+
+  const duplicateNote = (note: NoteRecord) => {
+    const nowIso = new Date().toISOString();
+    const copy: NoteRecord = {
+      ...note,
+      id: uid(),
+      title: `${note.title} (Copy)`,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    setDB((d) => ({
+      ...d,
+      notes: [copy, ...(d.notes ?? [])],
+    }));
+    showUndoToast(
+      `Duplicated "${note.title}"`,
+      () =>
+        setDB((d) => ({
+          ...d,
+          notes: (d.notes ?? []).filter((n) => n.id !== copy.id),
+        })),
+      { variant: "success" },
+    );
+  };
 
   const removeNote = (id: string) => {
     const removed = notes.find((n) => n.id === id);
@@ -260,41 +325,115 @@ function MorePage() {
                 className="divide-y divide-border/60"
                 renderItem={(note, idx) => (
                   <StaggerItem index={idx}>
-                    <div className="flex items-start justify-between gap-3 py-2.5">
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-foreground">
-                          {note.title}
-                        </p>
-                        {note.body && (
-                          <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
-                            {note.body}
-                          </p>
+                    <SwipeRow
+                      onEdit={() => startInlineNoteEdit(note)}
+                      onDuplicate={() => duplicateNote(note)}
+                      onDelete={() => removeNote(note.id)}
+                    >
+                      <div className="py-2.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => startInlineNoteEdit(note)}
+                            className="min-w-0 flex-1 text-left"
+                          >
+                            <p className="truncate text-sm font-semibold text-foreground">
+                              {note.title}
+                            </p>
+                            {note.body && editingNoteId !== note.id && (
+                              <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
+                                {note.body}
+                              </p>
+                            )}
+                            <p className="font-num mt-1 text-[0.68rem] text-muted-foreground">
+                              {note.scope} ·{" "}
+                              {shortDate(note.updatedAt.slice(0, 10))}
+                            </p>
+                          </button>
+                          <div className="flex shrink-0 items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => startInlineNoteEdit(note)}
+                              aria-label={`Edit note ${note.title}`}
+                              className="grid h-11 w-11 place-items-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground sm:h-9 sm:w-9"
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => removeNote(note.id)}
+                              aria-label={`Delete note ${note.title}`}
+                              className="grid h-11 w-11 place-items-center rounded-xl text-muted-foreground hover:bg-destructive/10 hover:text-destructive sm:h-9 sm:w-9"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {editingNoteId === note.id && (
+                          <div className="mt-2.5 space-y-2 rounded-xl border border-primary/30 bg-background/85 p-3 text-xs">
+                            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                              <input
+                                value={noteTitleDraft}
+                                onChange={(e) =>
+                                  setNoteTitleDraft(e.target.value)
+                                }
+                                placeholder="Note title"
+                                className="field h-11 text-base sm:col-span-2 sm:h-8 sm:text-xs"
+                              />
+                              <select
+                                value={noteScopeDraft}
+                                onChange={(e) =>
+                                  setNoteScopeDraft(
+                                    e.target.value as NoteRecord["scope"],
+                                  )
+                                }
+                                className="field h-11 text-base sm:h-8 sm:text-xs"
+                              >
+                                <option value="Personal">Personal</option>
+                                <option value="Studio">Studio</option>
+                                <option value="Work">Work</option>
+                              </select>
+                            </div>
+                            <textarea
+                              rows={2}
+                              value={noteBodyDraft}
+                              onChange={(e) => setNoteBodyDraft(e.target.value)}
+                              placeholder="Note body…"
+                              className="field min-h-[60px] text-base sm:text-xs"
+                            />
+                            <div className="flex justify-end gap-2">
+                              <Btn
+                                type="button"
+                                onClick={() => setEditingNoteId(null)}
+                                className="min-h-[44px] px-3 text-xs sm:min-h-[32px]"
+                              >
+                                Cancel
+                              </Btn>
+                              <Btn
+                                type="button"
+                                variant="gold"
+                                onClick={() => saveInlineNote(note)}
+                                className="min-h-[44px] px-3 text-xs sm:min-h-[32px]"
+                              >
+                                Save
+                              </Btn>
+                            </div>
+                          </div>
                         )}
-                        <p className="font-num mt-1 text-[0.68rem] text-muted-foreground">
-                          {note.scope} ·{" "}
-                          {shortDate(note.updatedAt.slice(0, 10))}
-                        </p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => removeNote(note.id)}
-                        aria-label={`Delete note ${note.title}`}
-                        className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-muted-foreground hover:bg-destructive/10 hover:text-destructive sm:h-10 sm:w-10"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
+                    </SwipeRow>
                   </StaggerItem>
                 )}
               />
-              {notes.length > 10 && (
+              {notes.length > 6 && (
                 <button
                   type="button"
                   onClick={() => setShowAllNotes((v) => !v)}
-                  className="mt-2 inline-flex min-h-[36px] items-center text-xs font-medium text-primary hover:underline"
+                  className="mt-2 inline-flex min-h-[44px] items-center text-xs font-medium text-primary hover:underline sm:min-h-[36px]"
                 >
                   {showAllNotes
-                    ? "Show recent 10"
+                    ? "Show recent 6"
                     : `Show all (${notes.length})`}
                 </button>
               )}
@@ -310,13 +449,13 @@ function MorePage() {
                 Recent Activity Log
               </h2>
             </div>
-            {allActivity.length > 8 && (
+            {allActivity.length > 6 && (
               <button
                 type="button"
                 onClick={() => setShowAllActivity((v) => !v)}
-                className="inline-flex min-h-[36px] items-center text-xs font-medium text-primary hover:underline"
+                className="inline-flex min-h-[44px] items-center text-xs font-medium text-primary hover:underline sm:min-h-[36px]"
               >
-                {showAllActivity ? "Recent 8" : `All (${allActivity.length})`}
+                {showAllActivity ? "Recent 6" : `All (${allActivity.length})`}
               </button>
             )}
           </div>

@@ -36,6 +36,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { money, today, type Expense } from "@/lib/store";
+import { useUIStore } from "@/lib/ui-store";
 
 const CATEGORY_ICON_MAP: Record<string, LucideIcon> = {
   Food: Utensils,
@@ -136,12 +137,15 @@ export function AnimatedNumber({
   format = (n) => money(n),
   duration = 180,
   className,
+  isMonetary = true,
 }: {
   value: number;
   format?: (n: number) => string;
   duration?: number;
   className?: string;
+  isMonetary?: boolean;
 }) {
+  const privacyHidden = useUIStore((s) => s.privacyHidden);
   const [display, setDisplay] = useState(value);
   const prevRef = useRef(value);
 
@@ -173,7 +177,11 @@ export function AnimatedNumber({
     return () => cancelAnimationFrame(raf);
   }, [value, duration]);
 
-  return <span className={className}>{format(display)}</span>;
+  return (
+    <span className={className}>
+      {isMonetary && privacyHidden ? "••••" : format(display)}
+    </span>
+  );
 }
 
 export function monthPacePercent(month: string): number {

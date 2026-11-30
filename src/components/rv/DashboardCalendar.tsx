@@ -88,16 +88,13 @@ import {
   recurrenceLabel,
   resolveRecurrence,
 } from "@/lib/reminders";
+import { buildDerivedCalendarItems } from "@/lib/calendar-derived";
 import {
   DEFAULT_WORK_PROJECTS,
   DESIGN_TYPES,
   PROJECT_STATUSES,
   WORK_PIPELINE_STAGES,
   addDays,
-  documentKind,
-  invoiceView,
-  isInvoice,
-  money,
   nextWorkStage,
   normalizeWorkStage,
   projectDeleteBlocker,
@@ -497,64 +494,27 @@ export function DashboardCalendarCard({
 
   const dueFinanceItems = useMemo(() => {
     if (!holidayToggles.financeDue) return [];
-    const clientMap = new Map(db.clients.map((c) => [c.id, c.name]));
-    const convertedSourceIds = new Set(
-      db.invoices
-        .filter((inv) => isInvoice(inv) && inv.sourceId)
-        .map((inv) => inv.sourceId!),
-    );
-    const out: {
-      id: string;
-      invoiceId: string;
-      date: string;
-      kind: "invoice" | "follow-up";
-      overdue: boolean;
-      title: string;
-      subtitle: string;
-      amountLabel: string;
-    }[] = [];
-
-    for (const inv of db.invoices) {
-      const clientName = clientMap.get(inv.clientId) ?? "Client";
-      const clientShort = clientName.split(" ")[0] || "Client";
-      const docType = documentKind(inv);
-
-      if (isInvoice(inv)) {
-        const v = invoiceView(inv, db);
-        if (v.status === "Draft" || v.balance <= 0.01 || !inv.due) continue;
-        const overdue = v.status === "Overdue" || inv.due < todayStr;
-        const amt = money(v.balance, inv.currency);
-        out.push({
-          id: `inv:${inv.id}`,
-          invoiceId: inv.id,
-          date: inv.due,
-          kind: "invoice",
-          overdue,
-          title: `${overdue ? "Overdue" : "Due"} ${inv.no} · ${clientShort}`,
-          subtitle: `${clientName} · ${amt} due`,
-          amountLabel: amt,
-        });
-      } else if (
-        (docType === "Quotation" || docType === "Agreement") &&
-        inv.followUp &&
-        !convertedSourceIds.has(inv.id) &&
-        inv.response !== "Declined"
-      ) {
-        const v = invoiceView(inv, db);
-        out.push({
-          id: `inv:${inv.id}`,
-          invoiceId: inv.id,
-          date: inv.followUp,
-          kind: "follow-up",
-          overdue: inv.followUp <= todayStr,
-          title: `Follow-up ${inv.no} · ${clientShort}`,
-          subtitle: `${docType} · ${clientName}`,
-          amountLabel: money(v.total, inv.currency),
-        });
-      }
-    }
-    return out;
-  }, [db, holidayToggles.financeDue, todayStr]);
+    return buildDerivedCalendarItems(db, {
+      years: [visibleYear],
+      todayIso: todayStr,
+      includeTasks: false,
+      includeProjectMilestones: false,
+      includeFinanceDue: true,
+      includeReminders: false,
+      includeEvents: false,
+      holidays: { khHolidays: false, thngaiSel: false, popular: false },
+    }).map((item) => ({
+      id: item.id,
+      invoiceId: item.invoiceId ?? item.sourceId,
+      date: item.date,
+      kind: (item.source === "invoice-due" ? "invoice" : "follow-up") as
+        "invoice" | "follow-up",
+      overdue: item.overdue,
+      title: item.title,
+      subtitle: item.subtitle,
+      amountLabel: item.amountLabel ?? "",
+    }));
+  }, [db, holidayToggles.financeDue, todayStr, visibleYear]);
 
   const events = useMemo<EventInput[]>(() => {
     const out: EventInput[] = [];

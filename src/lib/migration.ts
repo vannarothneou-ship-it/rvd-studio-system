@@ -16,6 +16,7 @@ import {
   fileRecordSchema,
   goalSchema,
   noteSchema,
+  paymentRecordSchema,
   projectSchema,
   reminderSchema,
   serviceSchema,
@@ -32,6 +33,7 @@ import {
   type FileRecord,
   type GoalRecord,
   type NoteRecord,
+  type PaymentRecord,
   type ProjectRecord,
   type ReminderRecord,
   type ServiceRecord,
@@ -89,6 +91,7 @@ export interface NormalizedLedgerBundle {
   events: CalendarEventRecord[];
   accounts: AccountRecord[];
   transactions: TransactionRecord[];
+  payments: PaymentRecord[];
   categories: CategoryRecord[];
   budgets: BudgetRecord[];
   goals: GoalRecord[];
@@ -98,6 +101,111 @@ export interface NormalizedLedgerBundle {
   reminders: ReminderRecord[];
   settings: SettingsRecord;
   activityLog: ActivityLogRecord[];
+}
+
+export interface SchemaMigrationStep {
+  fromVersion: number;
+  toVersion: number;
+  description: string;
+  migrate: (raw: Record<string, unknown>) => Record<string, unknown>;
+}
+
+export const LEDGER_SCHEMA_MIGRATIONS: SchemaMigrationStep[] = [
+  {
+    fromVersion: 1,
+    toVersion: 2,
+    description:
+      "Ensure personalIncome, studioIncome, transfers, workTasks, and reminders arrays exist",
+    migrate: (raw) => ({
+      ...raw,
+      schemaVersion: 2,
+      personalIncome: Array.isArray(raw["personalIncome"])
+        ? raw["personalIncome"]
+        : [],
+      studioIncome: Array.isArray(raw["studioIncome"])
+        ? raw["studioIncome"]
+        : [],
+      transfers: Array.isArray(raw["transfers"]) ? raw["transfers"] : [],
+      workTasks: Array.isArray(raw["workTasks"]) ? raw["workTasks"] : [],
+      reminders: Array.isArray(raw["reminders"]) ? raw["reminders"] : [],
+    }),
+  },
+  {
+    fromVersion: 2,
+    toVersion: 3,
+    description:
+      "Ensure categoryLimits, caseStudies, and learnedReceiptRules exist",
+    migrate: (raw) => ({
+      ...raw,
+      schemaVersion: 3,
+      categoryLimits:
+        raw["categoryLimits"] && typeof raw["categoryLimits"] === "object"
+          ? raw["categoryLimits"]
+          : {},
+      caseStudies:
+        raw["caseStudies"] && typeof raw["caseStudies"] === "object"
+          ? raw["caseStudies"]
+          : {},
+      learnedReceiptRules: Array.isArray(raw["learnedReceiptRules"])
+        ? raw["learnedReceiptRules"]
+        : [],
+    }),
+  },
+  {
+    fromVersion: 3,
+    toVersion: 4,
+    description: "Ensure notes, events, and activityLog arrays exist",
+    migrate: (raw) => ({
+      ...raw,
+      schemaVersion: 4,
+      notes: Array.isArray(raw["notes"]) ? raw["notes"] : [],
+      events: Array.isArray(raw["events"]) ? raw["events"] : [],
+      activityLog: Array.isArray(raw["activityLog"]) ? raw["activityLog"] : [],
+    }),
+  },
+  {
+    fromVersion: 4,
+    toVersion: 5,
+    description:
+      "Normalize schemaVersion to v5 unified Dexie + Supabase repository schema",
+    migrate: (raw) => ({
+      ...raw,
+      schemaVersion: SCHEMA_VERSION,
+      lastBackupAt:
+        typeof raw["lastBackupAt"] === "string" ? raw["lastBackupAt"] : "",
+    }),
+  },
+];
+
+/**
+ * Deterministic step-by-step schema version upgrader before full Zod validation.
+ * Safely advances legacy v1-v4 payloads to `SCHEMA_VERSION` without dropping data.
+ */
+export function runVersionedSchemaMigrations(raw: unknown): {
+  payload: Record<string, unknown>;
+  appliedVersions: number[];
+} {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error("Invalid RothVan backup payload");
+  }
+  let current: Record<string, unknown> = {
+    ...(raw as Record<string, unknown>),
+  };
+  let version =
+    typeof current["schemaVersion"] === "number" &&
+    Number.isFinite(current["schemaVersion"])
+      ? Math.max(1, Math.floor(current["schemaVersion"]))
+      : 1;
+  const appliedVersions: number[] = [];
+
+  for (const step of LEDGER_SCHEMA_MIGRATIONS) {
+    if (version <= step.fromVersion) {
+      current = step.migrate(current);
+      version = step.toVersion;
+      appliedVersions.push(step.toVersion);
+    }
+  }
+  return { payload: current, appliedVersions };
 }
 
 function buildDefaultAccounts(): AccountRecord[] {
@@ -262,6 +370,7 @@ export function dbToNormalizedBundle(
     );
   }
 
+  const payments: PaymentRecord[] = [];
   for (const p of db.payments) {
     const snap = buildMinorFxSnapshot({
       amount: p.amount,
@@ -270,6 +379,19 @@ export function dbToNormalizedBundle(
       fallbackRate,
       preserveExistingRate: true,
     });
+    payments.push(
+      paymentRecordSchema.parse({
+        id: p.id,
+        invoiceId: p.invoiceId,
+        date: p.date,
+        amountMinor: snap.minor,
+        currency: snap.currency,
+        exchangeRate: snap.exchangeRate,
+        usdMinor: snap.usdMinor,
+        method: p.method || "Bank transfer",
+        reference: p.reference || "",
+      }),
+    );
     transactions.push(
       transactionRecordSchema.parse({
         id: `pay:${p.id}`,
@@ -402,6 +524,7 @@ export function dbToNormalizedBundle(
     events,
     accounts,
     transactions,
+    payments,
     categories,
     budgets,
     goals,
@@ -425,6 +548,7 @@ export function normalizedTablesToDb(params: {
   tasks: TaskRecord[];
   events: CalendarEventRecord[];
   transactions: TransactionRecord[];
+  payments?: PaymentRecord[] | undefined;
   budgets: BudgetRecord[];
   goals: GoalRecord[];
   documents: DocumentRecord[];
@@ -440,7 +564,24 @@ export function normalizedTablesToDb(params: {
   const personalIncome: PersonalIncome[] = [];
   const studioIncome: StudioIncome[] = [];
   const payments: Payment[] = [];
+  const paymentSeen = new Set<string>();
   const transfers: AccountTransfer[] = [];
+
+  for (const p of params.payments ?? []) {
+    if (paymentSeen.has(p.id)) continue;
+    paymentSeen.add(p.id);
+    payments.push({
+      id: p.id,
+      invoiceId: p.invoiceId,
+      date: p.date,
+      amount: fromMinorUnits(p.amountMinor, p.currency),
+      currency: p.currency,
+      exchangeRate: p.exchangeRate,
+      usdAmount: fromMinorUnits(p.usdMinor, "USD"),
+      method: p.method,
+      reference: p.reference ?? "",
+    });
+  }
 
   for (const tx of params.transactions) {
     const id = tx.legacyId || tx.id.replace(/^(exp|pinc|sinc|pay|tr):/, "");
@@ -491,17 +632,20 @@ export function normalizedTablesToDb(params: {
         usdAmount,
       });
     } else if (tx.txKind === "invoice-payment") {
-      payments.push({
-        id,
-        invoiceId: tx.invoiceId ?? "",
-        date: tx.date,
-        amount,
-        currency: tx.currency,
-        exchangeRate: tx.exchangeRate,
-        usdAmount,
-        method: tx.accountMethod,
-        reference: tx.reference ?? tx.description ?? "",
-      });
+      if (!paymentSeen.has(id)) {
+        paymentSeen.add(id);
+        payments.push({
+          id,
+          invoiceId: tx.invoiceId ?? "",
+          date: tx.date,
+          amount,
+          currency: tx.currency,
+          exchangeRate: tx.exchangeRate,
+          usdAmount,
+          method: tx.accountMethod,
+          reference: tx.reference ?? tx.description ?? "",
+        });
+      }
     } else if (tx.txKind === "transfer") {
       transfers.push({
         id,
@@ -606,6 +750,7 @@ export async function writeBundleToDexie(
       dexieDb.events,
       dexieDb.accounts,
       dexieDb.transactions,
+      dexieDb.payments,
       dexieDb.categories,
       dexieDb.budgets,
       dexieDb.goals,
@@ -628,6 +773,7 @@ export async function writeBundleToDexie(
         dexieDb.events.clear(),
         dexieDb.accounts.clear(),
         dexieDb.transactions.clear(),
+        dexieDb.payments.clear(),
         dexieDb.categories.clear(),
         dexieDb.budgets.clear(),
         dexieDb.goals.clear(),
@@ -660,6 +806,9 @@ export async function writeBundleToDexie(
           : undefined,
         bundle.transactions.length
           ? dexieDb.transactions.bulkPut(bundle.transactions)
+          : undefined,
+        bundle.payments.length
+          ? dexieDb.payments.bulkPut(bundle.payments)
           : undefined,
         bundle.categories.length
           ? dexieDb.categories.bulkPut(bundle.categories)
@@ -774,6 +923,7 @@ export async function readDbSnapshotFromDexie(
     tasks,
     events,
     transactions,
+    payments,
     budgets,
     goals,
     documents,
@@ -791,6 +941,7 @@ export async function readDbSnapshotFromDexie(
     dexieDb.tasks.toArray(),
     dexieDb.events.toArray(),
     dexieDb.transactions.toArray(),
+    dexieDb.payments.toArray(),
     dexieDb.budgets.toArray(),
     dexieDb.goals.toArray(),
     dexieDb.documents.toArray(),
@@ -815,6 +966,7 @@ export async function readDbSnapshotFromDexie(
     tasks,
     events,
     transactions,
+    payments,
     budgets,
     goals,
     documents,

@@ -5,6 +5,7 @@ import { renderErrorPage } from "./lib/error-page";
 import { handleAiRequest } from "./ai/server";
 import { handleCalendarIcsRequest } from "./lib/ics-endpoint";
 import { handleScanReceiptRequest } from "./lib/receipt-scanner";
+import { handleSupabaseRequest } from "./lib/supabase-server";
 import { handleTelegramNotifyRequest } from "./lib/telegram-notify";
 
 type ServerEntry = {
@@ -77,6 +78,9 @@ export default {
       }
       if (url.pathname === "/api/telegram-notify") {
         return await handleTelegramNotifyRequest(request, env);
+      }
+      if (url.pathname === "/api/supabase") {
+        return await handleSupabaseRequest(request, env);
       }
 
       const handler = await getServerEntry();

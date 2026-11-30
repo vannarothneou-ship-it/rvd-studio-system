@@ -92,7 +92,7 @@ import {
   buildScopeSummaryTrace,
   type FinanceScope,
 } from "@/lib/finance-engine";
-import { useUIStore } from "@/lib/ui-store";
+import { useRememberedFilter, useUIStore } from "@/lib/ui-store";
 import {
   EXPENSE_CATEGORIES,
   PERSONAL_CATEGORIES,
@@ -166,6 +166,39 @@ const PERSONAL_RANGES: { id: PersonalRange; label: string; desc: string }[] = [
 ];
 
 type LedgerView = "all" | "spending" | "income";
+type CombinedPersFilter =
+  "all" | "studio" | "personal" | "transfer" | "income" | "expense";
+const PERSONAL_RANGE_IDS: readonly PersonalRange[] = [
+  "today",
+  "week",
+  "1m",
+  "6m",
+  "12m",
+];
+const STUDIO_RANGE_IDS: readonly CashRange[] = [
+  "today",
+  "week",
+  "6m",
+  "12m",
+  "all",
+];
+const CHART_MODES: readonly ChartMode[] = ["area", "line", "bar"];
+const CHART_LENSES: readonly ChartLens[] = [
+  "flow",
+  "net",
+  "category",
+  "method",
+];
+const LEDGER_VIEWS: readonly LedgerView[] = ["all", "spending", "income"];
+const COMBINED_FILTERS: readonly CombinedPersFilter[] = [
+  "all",
+  "studio",
+  "personal",
+  "transfer",
+  "income",
+  "expense",
+];
+const BOOL_FLAGS: readonly ("0" | "1")[] = ["0", "1"];
 
 function PersonalPage() {
   const db = useDB((d) => d);
@@ -199,24 +232,63 @@ function PersonalPage() {
     [privacyHidden],
   );
 
-  const [personalRange, setPersonalRange] = useState<PersonalRange>("today");
-  const [studioRange, setStudioRange] = useState<CashRange>("12m");
-  const [chartMode, setChartMode] = useState<ChartMode>("area");
-  const [chartLens, setChartLens] = useState<ChartLens>("flow");
+  const [personalRange, setPersonalRange] = useRememberedFilter<PersonalRange>(
+    "pers.range",
+    "today",
+    PERSONAL_RANGE_IDS,
+  );
+  const [studioRange, setStudioRange] = useRememberedFilter<CashRange>(
+    "pers.studioRange",
+    "12m",
+    STUDIO_RANGE_IDS,
+  );
+  const [chartMode, setChartMode] = useRememberedFilter<ChartMode>(
+    "pers.chartMode",
+    "area",
+    CHART_MODES,
+  );
+  const [chartLens, setChartLens] = useRememberedFilter<ChartLens>(
+    "pers.chartLens",
+    "flow",
+    CHART_LENSES,
+  );
   const [month, setMonth] = useState(() => today().slice(0, 7));
-  const [ledgerView, setLedgerView] = useState<LedgerView>("all");
-  const [ledgerMonth, setLedgerMonth] = useState<string>("all");
-  const [groupByMonth, setGroupByMonth] = useState(true);
-  const [catFilter, setCatFilter] = useState<string>("All");
+  const [ledgerView, setLedgerView] = useRememberedFilter<LedgerView>(
+    "pers.ledgerView",
+    "all",
+    LEDGER_VIEWS,
+  );
+  const [ledgerMonth, setLedgerMonth] = useRememberedFilter<string>(
+    "pers.ledgerMonth",
+    "all",
+  );
+  const [groupByMonthFlag, setGroupByMonthFlag] = useRememberedFilter<
+    "0" | "1"
+  >("pers.groupByMonth", "1", BOOL_FLAGS);
+  const groupByMonth = groupByMonthFlag === "1";
+  const setGroupByMonth = useCallback(
+    (next: boolean | ((g: boolean) => boolean)) => {
+      const resolved = typeof next === "function" ? next(groupByMonth) : next;
+      setGroupByMonthFlag(resolved ? "1" : "0");
+    },
+    [groupByMonth, setGroupByMonthFlag],
+  );
+  const [catFilter, setCatFilter] = useRememberedFilter<string>(
+    "pers.catFilter",
+    "All",
+  );
   const [query, setQuery] = useState("");
   const debouncedQuery = useDebouncedValue(query, 180);
   const [quickText, setQuickText] = useState("");
   const [visibleCount, setVisibleCount] = useState(RECENT_ROWS);
   const [studioVisibleCount, setStudioVisibleCount] = useState(RECENT_ROWS);
   const [combinedVisibleCount, setCombinedVisibleCount] = useState(RECENT_ROWS);
-  const [combinedFilter, setCombinedFilter] = useState<
-    "all" | "studio" | "personal" | "transfer" | "income" | "expense"
-  >("all");
+  const [combinedFilter, setCombinedFilter] =
+    useRememberedFilter<CombinedPersFilter>(
+      "pers.combinedFilter",
+      "all",
+      COMBINED_FILTERS,
+    );
   const [combinedQuery, setCombinedQuery] = useState("");
   const debouncedCombinedQuery = useDebouncedValue(combinedQuery, 180);
   const [editingLayout, setEditingLayout] = useState(false);
@@ -860,6 +932,51 @@ function PersonalPage() {
     else setExpenseDraft(row.expense);
   }, []);
 
+  const duplicateLedgerRow = useCallback((row: LedgerRow) => {
+    if (row.kind === "income") {
+      const copy: PersonalIncome = {
+        ...row.income,
+        id: uid(),
+        description: row.income.description
+          ? `${row.income.description} (Copy)`
+          : row.income.source,
+      };
+      setDB((d) => ({
+        ...d,
+        personalIncome: upsert(d.personalIncome ?? [], copy),
+      }));
+      showUndoToast(
+        "Duplicated personal income",
+        () =>
+          setDB((d) => ({
+            ...d,
+            personalIncome: (d.personalIncome ?? []).filter(
+              (x) => x.id !== copy.id,
+            ),
+          })),
+        { variant: "success" },
+      );
+    } else {
+      const copy: Expense = {
+        ...row.expense,
+        id: uid(),
+        description: row.expense.description
+          ? `${row.expense.description} (Copy)`
+          : row.expense.vendor || row.expense.category,
+      };
+      setDB((d) => ({ ...d, expenses: upsert(d.expenses, copy) }));
+      showUndoToast(
+        "Duplicated expense",
+        () =>
+          setDB((d) => ({
+            ...d,
+            expenses: d.expenses.filter((x) => x.id !== copy.id),
+          })),
+        { variant: "success" },
+      );
+    }
+  }, []);
+
   const filterOptions =
     ledgerView === "income"
       ? PERSONAL_INCOME_SOURCES
@@ -1091,6 +1208,7 @@ function PersonalPage() {
               <li key={row.id}>
                 <SwipeRow
                   onDelete={() => deleteLedgerRow(row)}
+                  onDuplicate={() => duplicateLedgerRow(row)}
                   onEdit={() => editLedgerRow(row)}
                 >
                   <button
@@ -1479,6 +1597,7 @@ function PersonalPage() {
               db={db}
               accountScope="Personal"
               anchorMonth={month}
+              hideBalances={privacyHidden}
               onSelectCategory={(acc, cat) =>
                 setInspectedCategory({ account: acc, category: cat })
               }
@@ -1672,6 +1791,7 @@ function PersonalPage() {
       openNewExpense,
       openNewIncome,
       deleteLedgerRow,
+      duplicateLedgerRow,
       editLedgerRow,
       quickText,
       parsedQuick,
@@ -1679,6 +1799,13 @@ function PersonalPage() {
       privacyHidden,
       maskMoney,
       maskCompact,
+      setChartMode,
+      setChartLens,
+      setGroupByMonth,
+      setCatFilter,
+      setLedgerView,
+      setLedgerMonth,
+      setPersonalRange,
     ],
   );
 
@@ -1817,6 +1944,7 @@ function PersonalPage() {
           <Suspense fallback={<SkeletonCard lines={4} className="h-[340px]" />}>
             <LazyCentralAiBrief
               db={db}
+              hideBalances={privacyHidden}
               defaultTab="pace"
               onInspectCategory={(cat) =>
                 setInspectedCategory({ account: "Personal", category: cat })
@@ -1873,6 +2001,7 @@ function PersonalPage() {
               db={db}
               accountScope="Studio"
               anchorMonth={month}
+              hideBalances={privacyHidden}
               onSelectCategory={(acc, cat) =>
                 setInspectedCategory({ account: acc, category: cat })
               }
@@ -2000,6 +2129,30 @@ function PersonalPage() {
                       return (
                         <SwipeRow
                           onEdit={() => setStudioIncomeDraft(si)}
+                          onDuplicate={() => {
+                            const copy: StudioIncome = {
+                              ...si,
+                              id: uid(),
+                              description: si.description
+                                ? `${si.description} (Copy)`
+                                : si.source,
+                            };
+                            setDB((d) => ({
+                              ...d,
+                              studioIncome: upsert(d.studioIncome ?? [], copy),
+                            }));
+                            showUndoToast(
+                              "Duplicated studio income",
+                              () =>
+                                setDB((d) => ({
+                                  ...d,
+                                  studioIncome: (d.studioIncome ?? []).filter(
+                                    (x) => x.id !== copy.id,
+                                  ),
+                                })),
+                              { variant: "success" },
+                            );
+                          }}
                           onDelete={() => {
                             setDB((d) => ({
                               ...d,
@@ -2045,6 +2198,30 @@ function PersonalPage() {
                     return (
                       <SwipeRow
                         onEdit={() => setExpenseDraft(exp)}
+                        onDuplicate={() => {
+                          const copy: Expense = {
+                            ...exp,
+                            id: uid(),
+                            description: exp.description
+                              ? `${exp.description} (Copy)`
+                              : exp.vendor || exp.category,
+                          };
+                          setDB((d) => ({
+                            ...d,
+                            expenses: upsert(d.expenses, copy),
+                          }));
+                          showUndoToast(
+                            "Duplicated studio expense",
+                            () =>
+                              setDB((d) => ({
+                                ...d,
+                                expenses: d.expenses.filter(
+                                  (x) => x.id !== copy.id,
+                                ),
+                              })),
+                            { variant: "success" },
+                          );
+                        }}
                         onDelete={() => {
                           setDB((d) => ({
                             ...d,
@@ -2285,6 +2462,7 @@ function PersonalPage() {
               db={db}
               accountScope="all"
               anchorMonth={month}
+              hideBalances={privacyHidden}
               onSelectCategory={(acc, cat) =>
                 setInspectedCategory({ account: acc, category: cat })
               }
@@ -2364,6 +2542,122 @@ function PersonalPage() {
                               ? () => setStudioIncomeDraft(row.studioIncome!)
                               : row.transfer
                                 ? () => setTransferDraft(row.transfer!)
+                                : undefined
+                      }
+                      onDuplicate={
+                        row.expense
+                          ? () => {
+                              const exp = row.expense!;
+                              const copy: Expense = {
+                                ...exp,
+                                id: uid(),
+                                description: exp.description
+                                  ? `${exp.description} (Copy)`
+                                  : exp.vendor || exp.category,
+                              };
+                              setDB((d) => ({
+                                ...d,
+                                expenses: upsert(d.expenses, copy),
+                              }));
+                              showUndoToast(
+                                "Duplicated expense",
+                                () =>
+                                  setDB((d) => ({
+                                    ...d,
+                                    expenses: d.expenses.filter(
+                                      (x) => x.id !== copy.id,
+                                    ),
+                                  })),
+                                { variant: "success" },
+                              );
+                            }
+                          : row.personalIncome
+                            ? () => {
+                                const pi = row.personalIncome!;
+                                const copy: PersonalIncome = {
+                                  ...pi,
+                                  id: uid(),
+                                  description: pi.description
+                                    ? `${pi.description} (Copy)`
+                                    : pi.source,
+                                };
+                                setDB((d) => ({
+                                  ...d,
+                                  personalIncome: upsert(
+                                    d.personalIncome ?? [],
+                                    copy,
+                                  ),
+                                }));
+                                showUndoToast(
+                                  "Duplicated income",
+                                  () =>
+                                    setDB((d) => ({
+                                      ...d,
+                                      personalIncome: (
+                                        d.personalIncome ?? []
+                                      ).filter((x) => x.id !== copy.id),
+                                    })),
+                                  { variant: "success" },
+                                );
+                              }
+                            : row.studioIncome
+                              ? () => {
+                                  const si = row.studioIncome!;
+                                  const copy: StudioIncome = {
+                                    ...si,
+                                    id: uid(),
+                                    description: si.description
+                                      ? `${si.description} (Copy)`
+                                      : si.source,
+                                  };
+                                  setDB((d) => ({
+                                    ...d,
+                                    studioIncome: upsert(
+                                      d.studioIncome ?? [],
+                                      copy,
+                                    ),
+                                  }));
+                                  showUndoToast(
+                                    "Duplicated studio income",
+                                    () =>
+                                      setDB((d) => ({
+                                        ...d,
+                                        studioIncome: (
+                                          d.studioIncome ?? []
+                                        ).filter((x) => x.id !== copy.id),
+                                      })),
+                                    { variant: "success" },
+                                  );
+                                }
+                              : row.transfer
+                                ? () => {
+                                    const tr = row.transfer!;
+                                    const copy: AccountTransfer = {
+                                      ...tr,
+                                      id: uid(),
+                                      note: tr.note
+                                        ? `${tr.note} (Copy)`
+                                        : "Transfer (Copy)",
+                                    };
+                                    setDB((d) => ({
+                                      ...d,
+                                      transfers: upsert(
+                                        d.transfers ?? [],
+                                        copy,
+                                      ),
+                                    }));
+                                    showUndoToast(
+                                      "Duplicated transfer",
+                                      () =>
+                                        setDB((d) => ({
+                                          ...d,
+                                          transfers: (d.transfers ?? []).filter(
+                                            (x) => x.id !== copy.id,
+                                          ),
+                                        })),
+                                      { variant: "success" },
+                                    );
+                                  }
                                 : undefined
                       }
                       onDelete={

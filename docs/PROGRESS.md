@@ -1,0 +1,140 @@
+# RothVan Studio Ledger — Engineering Progress Log
+
+## Phase 0 — Audit, Repo Cleanup & Single Chart Standardization (2026-11-28)
+
+### What Changed
+
+- **Standardized Charting on D3 & Removed Recharts:** Created reusable touch-friendly D3 SVG primitives (`src/components/rv/D3Primitives.tsx`) with `ResizeObserver` sizing, `data-no-swipe` touch protection, and tap-to-inspect / outside-tap-to-dismiss tooltips. Migrated `src/components/rv/Charts.tsx`, `src/components/rv/FinanceVisuals.tsx`, and `src/components/rv/PortfolioShowcase.tsx` off `recharts`, removed `.recharts-wrapper` from `src/components/rv/Shell.tsx`, upgraded mobile `"By Category"` / `"By Card"` controls to `44px` touch targets, and removed `recharts` from `package.json`.
+- **Dependency & Repo Hygiene:** Moved `fake-indexeddb` from `dependencies` to `devDependencies` in `package.json`; confirmed zero `.patch` files at repo root, single `bun.lock` lockfile, lazy-loaded OCR models under `public/tessdata/`, and `.wrangler/` excluded via `.gitignore`.
+- **QA & Documentation:** Created `/docs/QA.md` (Section 8 script + Phase 0 verification evidence) and `/docs/PROGRESS.md`; updated `README.md` to reflect D3 standardization.
+
+### Files Touched
+
+- `src/components/rv/D3Primitives.tsx` _(new)_
+- `src/components/rv/Charts.tsx`
+- `src/components/rv/FinanceVisuals.tsx`
+- `src/components/rv/PortfolioShowcase.tsx`
+- `src/components/rv/Shell.tsx`
+- `package.json`
+- `README.md`
+- `docs/QA.md` _(new)_
+- `docs/PROGRESS.md` _(new)_
+
+### Tests Run
+
+- `npm run typecheck` (`tsc --noEmit`) — PASS (`0` errors)
+- `npm run lint` (`eslint .`) — PASS (`0` errors, `30` warnings)
+- `npx vitest run` — PASS (`24` files, `174` tests)
+- `compile_applet` (`vite build`) — PASS
+
+### Known Issues
+
+- Physical iPhone 13 Safari visual/touch verification (focus-zoom, chart tap responsiveness, safe-area bars, PWA offline reload, mobile Lighthouse score) cannot run inside headless Linux jsdom and awaits on-device QA against the preview/production URL.
+- `bun.lock` was not regenerated via `bun install` locally after removing `recharts` and moving `fake-indexeddb` in `package.json` (`package.json` is updated; run `bun install` on next lockfile sync).
+- `src/lib/rothvan-seed.ts` and `src/lib/personal-expenses-seed.ts` remain from the legacy repository baseline; confirm whether the owner wants those seed entries replaced with strictly fictional placeholder names/records before Phase 1.
+
+### Next Phase
+
+- **Phase 1 — Data foundation:** Unified normalized schema (`Client`, `Project`, `Task`, `Document`, `Payment`, `Transaction[studio|personal]`, `Account`, `Category`, `Goal`, `Reminder`, `Attachment`, `Note`, `ActivityLog`), Supabase (Auth, Postgres RLS, Storage) behind repository + Dexie offline cache/sync queue (or owner confirmation on hosting/Postgres target), versioned migrations, and JSON backup/restore.
+
+---
+
+## Phase 1 — Data Foundation (2026-11-28)
+
+### What Changed
+
+- **Unified Schema & Non-Destructive Dexie v2 Migration:** Added `paymentRecordSchema` (`PaymentRecord`), `attachmentSchema`/`AttachmentRecord`, and `syncQueueItemSchema` (`SyncQueueItem`) in `src/lib/schemas.ts`. Upgraded `RothVanLedgerDB` (`src/lib/db.ts`) from v1 to v2 adding `payments` and `syncQueue` stores with an additive `.upgrade(...)` backfill so existing IndexedDB records are never wiped.
+- **Versioned Migrations & Offline Sync Queue:** Added deterministic `runVersionedSchemaMigrations` (`v1→v5`) and `payments` mapping in `src/lib/migration.ts`, plus coalesced `syncQueue` enqueueing, failure retry tracking (`attempts`/`lastError`), `flushSyncQueue`, and `pullFromCloud` in `src/lib/repository.ts` without clearing `syncQueue` across local writes.
+- **Supabase Cloud Sync (Auth, Postgres RLS, Private Storage):** Added `supabase/migrations/20261128_0001_rothvan_ledger.sql` covering all unified tables with `auth.uid() = user_id` Row-Level Security and the private `rothvan-attachments` storage bucket. Added server-side `/api/supabase` (`api/supabase.ts`, `src/lib/supabase-server.ts`, mounted in `src/server.ts`) enforcing Origin validation, rate limiting, Bearer JWT verification against `/auth/v1/user`, RLS forwarding, and attachment path sanitization. Added memory-only client session + `createSupabaseRepositoryAdapter` (`src/lib/supabase-adapter.ts`) and a Cloud Sync & Offline Queue card in `src/routes/settings.tsx`. Documented env variable names cleanly in `.env.example` and `README.md`.
+- **Derived Calendar Selector:** Created `src/lib/calendar-derived.ts` (`buildDerivedCalendarItems`) unifying tasks, project milestones, invoice due dates + quotation/agreement follow-ups, reminders (incl. car ODO), custom events, and Cambodia holidays, and wired `DashboardCalendar.tsx` finance due derivation through it.
+
+### Files Touched
+
+- `src/lib/schemas.ts`
+- `src/lib/db.ts`
+- `src/lib/migration.ts`
+- `src/lib/repository.ts`
+- `src/lib/supabase-server.ts` _(new)_
+- `src/lib/supabase-adapter.ts` _(new)_
+- `src/lib/calendar-derived.ts` _(new)_
+- `api/supabase.ts` _(new)_
+- `src/server.ts`
+- `supabase/migrations/20261128_0001_rothvan_ledger.sql` _(new)_
+- `src/components/rv/DashboardCalendar.tsx`
+- `src/routes/settings.tsx`
+- `.env.example`
+- `README.md`
+- `src/lib/repository.test.ts`
+- `src/lib/supabase-server.test.ts` _(new)_
+- `src/lib/calendar-derived.test.ts` _(new)_
+- `docs/QA.md`
+- `docs/PROGRESS.md`
+
+### Tests Run
+
+- `npx prettier --write` on all touched files — PASS
+- `npm run typecheck` (`tsc --noEmit`) — PASS
+- `npm run lint` (`eslint .`) — PASS
+- `npx vitest run` — PASS
+- `vite build` (`compile_applet`) — PASS
+
+### Known Issues
+
+- Live end-to-end cloud round-trip against a real hosted Supabase project requires applying `supabase/migrations/20261128_0001_rothvan_ledger.sql` and setting server-side `SUPABASE_URL` and `SUPABASE_ANON_KEY` in `.env` / Vercel project settings. App runs 100% offline in Dexie when unconfigured.
+- Supabase Auth session tokens intentionally live in JS memory only (cleared on hard page refresh to prevent `localStorage` token exposure); future convenience could add an `HttpOnly` refresh cookie if requested by owner.
+
+### Next Phase
+
+- **Phase 2 — Fewer clicks:** Global quick-add sheet, `cmdk` command palette, one-tap document conversion, swipe-to-delete with Undo toast, swipe-right edit/duplicate, inline editing, recent 5–8 items show/hide, remembered filters, eye-icon privacy toggle, and strict 3-tap budget enforcement.
+
+---
+
+## Phase 2 — Fewer Clicks (2026-11-29)
+
+### What Changed
+
+- **`cmdk` Command Palette & Quick-Add Shortcuts (`CommandPalette.tsx`, `QuickAddSheet.tsx`):** Upgraded `CommandPalette` onto `cmdk` (`shouldFilter={false}`, `loop`), added keyboard Enter-to-confirm NL quick add, Quick Add launcher, Privacy Eye toggle, Scope switcher (`All → Personal → Studio`), and monetary fact masking when `privacyHidden` is active. Added `aria-label="Amount"` on `QuickAddSheet` primary input.
+- **Swipe-Right Edit / Duplicate & Row Menu (`SwipeRow.tsx`, `RowMenu.tsx`):** Extended `RowMenu` with `onDuplicate` and added a `136px` dual right-swipe tray (`Edit` + `Duplicate`) on `SwipeRow`, wired across Home activity, Personal/Studio/Combined ledgers, Documents (`invoices.tsx`), Projects (`projects.tsx`), Work tasks (`work.tsx`), Clients (`clients.tsx`), and Quick Notes (`more.tsx`) with `showUndoToast` on every duplicate and delete.
+- **Inline Editing & Recent 5–8 Default Lists:** Added inline task editing (`title`, `status`, due/completed date, artwork count) on `work.tsx` and inline note editing (`title`, `scope`, `body`) on `more.tsx`. Set primary default list windows to `6–8` rows (`RECENT_TASKS = 8`, `LIST_LIMIT = 6`, `INITIAL_LIMIT = 6`, activity & notes capped at `6`) with Show all / Show recent toggles.
+- **Remembered Filters (`useRememberedFilter`):** Added persisted `localStorage["rv-filters-v1"]` hook with `allowedValues` validation in `src/lib/ui-store.ts` and wired route filters, chart modes/lenses, view toggles, and grouping switches across `index.tsx`, `personal.tsx`, `finance.tsx`, `studio.tsx`, `invoices.tsx`, `clients.tsx`, `projects.tsx`, and `work.tsx`.
+- **Eye-Icon Privacy Toggle:** Wired `privacyHidden` across `AnimatedNumber` (`isMonetary`), `FinanceVisuals.tsx` (`BudgetShelf`, `CategoryInspectorDrawer`, `GoalRingCard`), `CommandPalette.tsx`, `projects.tsx`, `studio.tsx`, `invoices.tsx`, `clients.tsx`, `personal.tsx`, and `finance.tsx` (`hideBalances={privacyHidden}` on Sankey and AI brief cards).
+- **Phase 2 Automated Tests (`src/lib/phase2-interactions.test.tsx`):** Covered `useRememberedFilter` persistence & validation, Privacy Eye masking, `SwipeRow` Edit/Duplicate/Delete, `cmdk` palette actions & NL confirm, `QuickAddSheet` 2-tap expense entry, and 1-tap `Quotation → Agreement → Invoice → Delivery note` conversion.
+
+### Files Touched
+
+- `src/lib/ui-store.ts`
+- `src/lib/phase2-interactions.test.tsx` _(new)_
+- `src/components/rv/RowMenu.tsx`
+- `src/components/rv/SwipeRow.tsx`
+- `src/components/rv/FinanceIcons.tsx`
+- `src/components/rv/CommandPalette.tsx`
+- `src/components/rv/FinanceVisuals.tsx`
+- `src/components/rv/QuickAddSheet.tsx`
+- `src/routes/index.tsx`
+- `src/routes/personal.tsx`
+- `src/routes/finance.tsx`
+- `src/routes/studio.tsx`
+- `src/routes/invoices.tsx`
+- `src/routes/clients.tsx`
+- `src/routes/projects.tsx`
+- `src/routes/work.tsx`
+- `src/routes/more.tsx`
+- `docs/QA.md`
+- `docs/PROGRESS.md`
+
+### Tests Run
+
+- `npx prettier --write` on all Phase 2 touched files — PASS
+- `npm run typecheck` (`tsc --noEmit`) — PASS (`0` errors)
+- `npx vitest run` — PASS (`27` files, `189` tests)
+- `lint_applet` (`eslint .`) — PASS
+- `compile_applet` (`vite build`) — PASS
+
+### Known Issues
+
+- Touch drag thresholds on `SwipeRow`, safe-area spacing, and visual density require physical iPhone 13 Safari testing on the deployed preview URL; jsdom tests verify button/action handlers cleanly.
+
+### Next Phase
+
+- **Phase 3 — AI layer:** `/api/ai` Gemini function calling (`createTransaction`, `createTask`, `createReminder`, `createInvoice`, `convertDocument`, `queryFinance`, `summarizeProject`, `draftClientMessage`) with confirm card before every write, structured Gemini vision receipt scanner with sanity checks (keeping Tesseract as offline fallback), daily brief, 30/60/90-day forecast, anomaly flags, and follow-up drafts.
+

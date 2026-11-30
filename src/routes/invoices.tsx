@@ -57,6 +57,7 @@ import {
   type DocumentType,
   type Invoice,
 } from "@/lib/store";
+import { useRememberedFilter, useUIStore } from "@/lib/ui-store";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/invoices")({
@@ -80,17 +81,26 @@ export const Route = createFileRoute("/invoices")({
 });
 
 const FILTERS = ["All", "Draft", "Sent", "Partial", "Paid", "Overdue"];
-const INITIAL_LIMIT = 10;
+const INITIAL_LIMIT = 6;
+const INV_VIEW_MODES: readonly ("list" | "board")[] = ["list", "board"];
 
 function Invoices() {
   const path = useRouterState({ select: (r) => r.location.pathname });
   const nav = useNavigate();
   const db = useDB((d) => d);
+  const privacyHidden = useUIStore((s) => s.privacyHidden);
   const [q, setQ] = useState("");
   const debouncedQ = useDebouncedValue(q, 180);
-  const [f, setF] = useState("All");
-  const [kind, setKind] = useState("All documents");
-  const [viewMode, setViewMode] = useState<"list" | "board">("list");
+  const [f, setF] = useRememberedFilter<string>("inv.f", "All");
+  const [kind, setKind] = useRememberedFilter<string>(
+    "inv.kind",
+    "All documents",
+  );
+  const [viewMode, setViewMode] = useRememberedFilter<"list" | "board">(
+    "inv.viewMode",
+    "list",
+    INV_VIEW_MODES,
+  );
   const [showAll, setShowAll] = useState(false);
   const [editingLayout, setEditingLayout] = useState(false);
 
@@ -256,6 +266,43 @@ function Invoices() {
     [db],
   );
 
+  const handleDuplicateDocument = useCallback(
+    (inv: Invoice) => {
+      const targetKind = documentKind(inv);
+      const converted = convertDocument(
+        inv,
+        targetKind,
+        db.invoices,
+        today(),
+        db.settings.dueDays || 28,
+      );
+      const {
+        sourceId: _sourceId,
+        response: _response,
+        confirmedOn: _confirmedOn,
+        ...convertedRest
+      } = converted;
+      const copy: Invoice = {
+        ...convertedRest,
+        id: uid(),
+        sent: false,
+      };
+      setDB((d) => saveDocument(d, copy));
+      showUndoToast(
+        `Duplicated ${inv.no} → ${copy.no}`,
+        () =>
+          setDB((d) =>
+            reconcileProjects({
+              ...d,
+              invoices: d.invoices.filter((x) => x.id !== copy.id),
+            }),
+          ),
+        { variant: "success" },
+      );
+    },
+    [db.invoices, db.settings.dueDays],
+  );
+
   const widgets = useMemo<BentoWidgetDef[]>(
     () => [
       {
@@ -266,8 +313,8 @@ function Invoices() {
           <Glass className="h-full">
             <Stat
               label="Outstanding"
-              value={compactMoney(outstandingUSD)}
-              fullValue={money(outstandingUSD)}
+              value={privacyHidden ? "••••" : compactMoney(outstandingUSD)}
+              fullValue={privacyHidden ? undefined : money(outstandingUSD)}
             />
           </Glass>
         ),
@@ -281,8 +328,8 @@ function Invoices() {
             <Stat
               label="Overdue"
               tone="neg"
-              value={compactMoney(overdueUSD)}
-              fullValue={money(overdueUSD)}
+              value={privacyHidden ? "••••" : compactMoney(overdueUSD)}
+              fullValue={privacyHidden ? undefined : money(overdueUSD)}
             />
           </Glass>
         ),
@@ -390,7 +437,7 @@ function Invoices() {
                             {col.title}
                           </p>
                           <p className="font-num text-[0.68rem] text-muted-foreground">
-                            {compactMoney(colTotalUSD)}
+                            {privacyHidden ? "••••" : compactMoney(colTotalUSD)}
                           </p>
                         </div>
                         <span className="font-num rounded-md bg-secondary px-1.5 py-0.5 text-[0.68rem] text-muted-foreground">
@@ -425,7 +472,9 @@ function Invoices() {
                                   {shortDate(i.due)}
                                 </span>
                                 <span className="font-num font-semibold text-foreground">
-                                  {money(v.total, i.currency)}
+                                  {privacyHidden
+                                    ? "••••"
+                                    : money(v.total, i.currency)}
                                 </span>
                               </div>
                             </Link>
@@ -483,6 +532,7 @@ function Invoices() {
                           onEdit={() =>
                             nav({ to: "/invoices/$id", params: { id: i.id } })
                           }
+                          onDuplicate={() => handleDuplicateDocument(i)}
                           onDelete={() => handleDeleteDocument(i)}
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/60 bg-card px-3 py-3 transition-colors hover:bg-muted/70 sm:flex-nowrap">
@@ -514,11 +564,15 @@ function Invoices() {
                                 className="text-right"
                               >
                                 <p className="font-num text-sm">
-                                  {money(v.total, i.currency)}
+                                  {privacyHidden
+                                    ? "••••"
+                                    : money(v.total, i.currency)}
                                 </p>
                                 {v.balance > 0 && v.status !== "Draft" && (
                                   <p className="text-xs text-muted-foreground tabular-nums">
-                                    {money(v.balance, i.currency)} due
+                                    {privacyHidden
+                                      ? "••••"
+                                      : `${money(v.balance, i.currency)} due`}
                                   </p>
                                 )}
                               </Link>
@@ -617,7 +671,9 @@ function Invoices() {
       convertedTargetsBySource,
       handleQuickPayFull,
       handleQuickConvert,
+      handleDuplicateDocument,
       handleDeleteDocument,
+      privacyHidden,
       nav,
     ],
   );

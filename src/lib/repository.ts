@@ -5,13 +5,19 @@ import {
   dbToNormalizedBundle,
   migrateLegacyStorageToDexie,
   readDbSnapshotFromDexie,
+  runVersionedSchemaMigrations,
   writeBundleToDexie,
 } from "@/lib/migration";
 import {
   activityLogSchema,
   noteSchema,
+  syncQueueItemSchema,
   type ActivityLogRecord,
   type NoteRecord,
+  type SyncQueueEntity,
+  type SyncQueueItem,
+  type SyncQueueOperation,
+  type SyncQueueStatus,
 } from "@/lib/schemas";
 import { exportMediaBlobs, restoreMediaBlobs } from "@/lib/media-store";
 import {
@@ -147,6 +153,8 @@ export class RothVanRepository {
   private initPromise: Promise<DB> | null = null;
   private persistQueue: Promise<void> = Promise.resolve();
   private changeListeners = new Set<(snapshot: DB) => void>();
+  private queueListeners = new Set<(items: SyncQueueItem[]) => void>();
+  private syncQueueActive = false;
 
   private sinkAttached = false;
 
@@ -160,6 +168,17 @@ export class RothVanRepository {
 
   setSyncAdapter(adapter: RepositorySyncAdapter | null) {
     this.syncAdapter = adapter;
+    if (adapter) {
+      this.syncQueueActive = true;
+    }
+  }
+
+  setSyncQueueActive(active: boolean) {
+    this.syncQueueActive = active;
+  }
+
+  isSyncQueueActive(): boolean {
+    return this.syncQueueActive || Boolean(this.syncAdapter);
   }
 
   getSyncAdapter(): RepositorySyncAdapter | null {
@@ -171,8 +190,19 @@ export class RothVanRepository {
     return () => this.changeListeners.delete(listener);
   }
 
+  subscribeSyncQueue(listener: (items: SyncQueueItem[]) => void): () => void {
+    this.queueListeners.add(listener);
+    return () => this.queueListeners.delete(listener);
+  }
+
   private emit(snapshot: DB) {
     this.changeListeners.forEach((l) => l(snapshot));
+  }
+
+  private async emitSyncQueue() {
+    if (this.queueListeners.size === 0) return;
+    const items = await this.getSyncQueue();
+    this.queueListeners.forEach((l) => l(items));
   }
 
   private ensurePersistSinkAttached() {
@@ -207,11 +237,71 @@ export class RothVanRepository {
     return this.initPromise;
   }
 
+  async enqueueSyncMutation(input: {
+    entity: SyncQueueEntity;
+    entityId: string;
+    operation?: SyncQueueOperation;
+    payload?: unknown;
+  }): Promise<SyncQueueItem> {
+    const now = new Date().toISOString();
+    const operation: SyncQueueOperation = input.operation ?? "upsert";
+    // Coalesce pending/failed mutations for the same entity+entityId to keep queue compact offline
+    const existing = await this.dexieDb.syncQueue
+      .where("entityId")
+      .equals(input.entityId)
+      .filter(
+        (item) =>
+          item.entity === input.entity &&
+          (item.status === "pending" || item.status === "failed"),
+      )
+      .first();
+
+    const record = syncQueueItemSchema.parse({
+      id: existing?.id ?? `sq-${uid()}`,
+      entity: input.entity,
+      entityId: input.entityId,
+      operation,
+      payload: input.payload,
+      status: "pending",
+      attempts: existing?.attempts ?? 0,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    });
+    await this.dexieDb.syncQueue.put(record);
+    await this.emitSyncQueue();
+    return record;
+  }
+
+  async getSyncQueue(status?: SyncQueueStatus): Promise<SyncQueueItem[]> {
+    const all = await this.dexieDb.syncQueue
+      .orderBy("createdAt")
+      .toArray()
+      .catch(() => []);
+    return status ? all.filter((i) => i.status === status) : all;
+  }
+
+  async getPendingSyncCount(): Promise<number> {
+    const items = await this.getSyncQueue();
+    return items.filter(
+      (i) =>
+        i.status === "pending" ||
+        i.status === "failed" ||
+        i.status === "syncing",
+    ).length;
+  }
+
   private enqueueWrite(snapshot: DB, logEntry?: ActivityLogRecord) {
     this.persistQueue = this.persistQueue
       .then(async () => {
         const bundle = dbToNormalizedBundle(snapshot);
         await writeBundleToDexie(this.dexieDb, snapshot, bundle);
+        if (this.isSyncQueueActive()) {
+          await this.enqueueSyncMutation({
+            entity: (logEntry?.entity as SyncQueueEntity) || "snapshot",
+            entityId: logEntry?.entityId || "latest",
+            operation: logEntry?.action === "delete" ? "delete" : "upsert",
+          });
+        }
         this.emit(snapshot);
         if (this.syncAdapter && logEntry) {
           await this.syncAdapter.onActivity?.(logEntry);
@@ -257,6 +347,13 @@ export class RothVanRepository {
       { key: MIGRATION_FLAG_KEY, value: true },
       { key: "schemaVersion", value: SCHEMA_VERSION },
     ]);
+    if (this.isSyncQueueActive() && activity?.action !== "sync") {
+      await this.enqueueSyncMutation({
+        entity: (activity?.entity as SyncQueueEntity | undefined) ?? "snapshot",
+        entityId: activity?.entityId ?? "latest",
+        operation: activity?.action === "delete" ? "delete" : "upsert",
+      });
+    }
     hydrateStoreSnapshot(withLog, true);
     this.ensurePersistSinkAttached();
     this.emit(withLog);
@@ -409,7 +506,8 @@ export class RothVanRepository {
       throw new Error("Invalid attachment data");
     }
 
-    const validated = migrateAndValidateDB(p);
+    const { payload: migratedPayload } = runVersionedSchemaMigrations(p);
+    const validated = migrateAndValidateDB(migratedPayload);
     const backupMediaCount = isObject(p["mediaBlobs"])
       ? Object.keys(p["mediaBlobs"]).length
       : 0;
@@ -438,16 +536,130 @@ export class RothVanRepository {
     return { db: saved, restoredMedia, backupMediaCount };
   }
 
+  /**
+   * Flush pending & failed offline syncQueue mutations through the active cloud adapter.
+   * Preserves queued records and records retry metadata if offline or rejected.
+   */
+  async flushSyncQueue(): Promise<{
+    flushed: number;
+    failed: number;
+    syncedAt: string | null;
+    error?: string;
+  }> {
+    if (!this.syncAdapter) {
+      const pending = await this.getPendingSyncCount();
+      return {
+        flushed: 0,
+        failed: pending,
+        syncedAt: null,
+        error: "Cloud sync adapter is not connected.",
+      };
+    }
+
+    await this.waitForPendingWrites();
+    const pendingItems = (await this.getSyncQueue()).filter(
+      (i) => i.status === "pending" || i.status === "failed",
+    );
+    const now = new Date().toISOString();
+
+    if (pendingItems.length > 0) {
+      await this.dexieDb.syncQueue.bulkPut(
+        pendingItems.map((i) => ({ ...i, status: "syncing", updatedAt: now })),
+      );
+    }
+
+    try {
+      const snapshot = await this.getSnapshot();
+      const res = await this.syncAdapter.pushSnapshot(snapshot);
+      const doneAt = res.syncedAt || new Date().toISOString();
+
+      if (pendingItems.length > 0) {
+        await this.dexieDb.syncQueue.bulkPut(
+          pendingItems.map((i) => ({
+            ...i,
+            status: "synced",
+            attempts: i.attempts + 1,
+            lastError: undefined,
+            updatedAt: doneAt,
+          })),
+        );
+      }
+
+      await this.dexieDb.meta.put({ key: "lastSyncedAt", value: doneAt });
+      await this.emitSyncQueue();
+      return { flushed: pendingItems.length, failed: 0, syncedAt: doneAt };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Cloud sync failed";
+      const errAt = new Date().toISOString();
+      if (pendingItems.length > 0) {
+        await this.dexieDb.syncQueue.bulkPut(
+          pendingItems.map((i) => ({
+            ...i,
+            status: "failed",
+            attempts: i.attempts + 1,
+            lastError: msg,
+            updatedAt: errAt,
+          })),
+        );
+      }
+      await this.emitSyncQueue();
+      return {
+        flushed: 0,
+        failed: pendingItems.length,
+        syncedAt: null,
+        error: msg,
+      };
+    }
+  }
+
+  async clearSyncedQueueItems(): Promise<number> {
+    const synced = await this.getSyncQueue("synced");
+    if (synced.length === 0) return 0;
+    await this.dexieDb.syncQueue.bulkDelete(synced.map((s) => s.id));
+    await this.emitSyncQueue();
+    return synced.length;
+  }
+
   async pushToCloud(): Promise<{ syncedAt: string } | null> {
     if (!this.syncAdapter) return null;
+    await this.waitForPendingWrites();
     const snapshot = await this.getSnapshot();
+    const pendingItems = (await this.getSyncQueue()).filter(
+      (i) => i.status === "pending" || i.status === "failed",
+    );
     const res = await this.syncAdapter.pushSnapshot(snapshot);
+    if (pendingItems.length > 0) {
+      await this.dexieDb.syncQueue.bulkPut(
+        pendingItems.map((i) => ({
+          ...i,
+          status: "synced",
+          attempts: i.attempts + 1,
+          lastError: undefined,
+          updatedAt: res.syncedAt,
+        })),
+      );
+    }
+    await this.dexieDb.meta.put({ key: "lastSyncedAt", value: res.syncedAt });
     await this.saveSnapshot(snapshot, {
       action: "sync",
       entity: "cloud",
       summary: `Synced snapshot via ${this.syncAdapter.id}`,
     });
+    await this.emitSyncQueue();
     return res;
+  }
+
+  async pullFromCloud(): Promise<DB | null> {
+    if (!this.syncAdapter) return null;
+    const remote = await this.syncAdapter.pullSnapshot();
+    if (!remote) return null;
+    const { payload: migrated } = runVersionedSchemaMigrations(remote);
+    const validated = migrateAndValidateDB(migrated);
+    return this.saveSnapshot(validated, {
+      action: "sync",
+      entity: "cloud",
+      summary: `Pulled snapshot from ${this.syncAdapter.id}`,
+    });
   }
 }
 

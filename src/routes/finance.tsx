@@ -87,7 +87,7 @@ import {
   makeDefaultTransfer,
 } from "@/components/rv/TransferDrawer";
 import { buildScopeSummaryTrace } from "@/lib/finance-engine";
-import { useUIStore } from "@/lib/ui-store";
+import { useRememberedFilter, useUIStore } from "@/lib/ui-store";
 import {
   EXPENSE_CATEGORIES,
   PERSONAL_CATEGORIES,
@@ -177,6 +177,31 @@ type FinanceView = "studio" | "combined";
 type CombinedFilter =
   "all" | "studio" | "personal" | "transfer" | "income" | "expense";
 
+const STUDIO_RANGE_IDS: readonly CashRange[] = [
+  "today",
+  "week",
+  "6m",
+  "12m",
+  "all",
+];
+const SUMMARY_SCOPES: readonly ("month" | "all")[] = ["month", "all"];
+const CHART_MODES: readonly ChartMode[] = ["area", "line", "bar"];
+const CHART_LENSES: readonly ChartLens[] = [
+  "flow",
+  "net",
+  "category",
+  "method",
+];
+const COMBINED_FILTERS: readonly CombinedFilter[] = [
+  "all",
+  "studio",
+  "personal",
+  "transfer",
+  "income",
+  "expense",
+];
+const BOOL_FLAGS: readonly ("0" | "1")[] = ["0", "1"];
+
 function Page() {
   const db = useDB((d) => d);
   const r = safeKhrRate(db.settings.khrRate);
@@ -201,29 +226,84 @@ function Page() {
     }
   }, [searchView]);
 
-  const [studioRange, setStudioRange] = useState<CashRange>("today");
-  const [studioSummaryScope, setStudioSummaryScope] = useState<"month" | "all">(
-    "month",
+  const [studioRange, setStudioRange] = useRememberedFilter<CashRange>(
+    "fin.studioRange",
+    "today",
+    STUDIO_RANGE_IDS,
   );
-  const [chartMode, setChartMode] = useState<ChartMode>("area");
-  const [chartLens, setChartLens] = useState<ChartLens>("flow");
+  const [studioSummaryScope, setStudioSummaryScope] = useRememberedFilter<
+    "month" | "all"
+  >("fin.summaryScope", "month", SUMMARY_SCOPES);
+  const [chartMode, setChartMode] = useRememberedFilter<ChartMode>(
+    "fin.chartMode",
+    "area",
+    CHART_MODES,
+  );
+  const [chartLens, setChartLens] = useRememberedFilter<ChartLens>(
+    "fin.chartLens",
+    "flow",
+    CHART_LENSES,
+  );
   const [month, setMonth] = useState(() => today().slice(0, 7));
-  const [catFilter, setCatFilter] = useState<string>("All");
+  const [catFilter, setCatFilter] = useRememberedFilter<string>(
+    "fin.catFilter",
+    "All",
+  );
   const [query, setQuery] = useState("");
   const debouncedQuery = useDebouncedValue(query, 180);
   const [visibleCount, setVisibleCount] = useState(RECENT_ROWS);
-  const [studioExpenseMonth, setStudioExpenseMonth] = useState<string>("all");
-  const [studioExpenseGroupByMonth, setStudioExpenseGroupByMonth] =
-    useState(true);
-  const [studioIncomeMonth, setStudioIncomeMonth] = useState<string>("all");
-  const [studioIncomeGroupByMonth, setStudioIncomeGroupByMonth] =
-    useState(true);
-  const [combinedFilter, setCombinedFilter] = useState<CombinedFilter>("all");
+  const [studioExpenseMonth, setStudioExpenseMonth] =
+    useRememberedFilter<string>("fin.expMonth", "all");
+  const [studioExpenseGroupByMonthFlag, setStudioExpenseGroupByMonthFlag] =
+    useRememberedFilter<"0" | "1">("fin.expGroupMonth", "1", BOOL_FLAGS);
+  const studioExpenseGroupByMonth = studioExpenseGroupByMonthFlag === "1";
+  const setStudioExpenseGroupByMonth = useCallback(
+    (next: boolean | ((g: boolean) => boolean)) => {
+      const resolved =
+        typeof next === "function" ? next(studioExpenseGroupByMonth) : next;
+      setStudioExpenseGroupByMonthFlag(resolved ? "1" : "0");
+    },
+    [studioExpenseGroupByMonth, setStudioExpenseGroupByMonthFlag],
+  );
+  const [studioIncomeMonth, setStudioIncomeMonth] = useRememberedFilter<string>(
+    "fin.incMonth",
+    "all",
+  );
+  const [studioIncomeGroupByMonthFlag, setStudioIncomeGroupByMonthFlag] =
+    useRememberedFilter<"0" | "1">("fin.incGroupMonth", "1", BOOL_FLAGS);
+  const studioIncomeGroupByMonth = studioIncomeGroupByMonthFlag === "1";
+  const setStudioIncomeGroupByMonth = useCallback(
+    (next: boolean | ((g: boolean) => boolean)) => {
+      const resolved =
+        typeof next === "function" ? next(studioIncomeGroupByMonth) : next;
+      setStudioIncomeGroupByMonthFlag(resolved ? "1" : "0");
+    },
+    [studioIncomeGroupByMonth, setStudioIncomeGroupByMonthFlag],
+  );
+  const [combinedFilter, setCombinedFilter] =
+    useRememberedFilter<CombinedFilter>(
+      "fin.combinedFilter",
+      "all",
+      COMBINED_FILTERS,
+    );
   const [combinedQuery, setCombinedQuery] = useState("");
   const debouncedCombinedQuery = useDebouncedValue(combinedQuery, 180);
   const [combinedVisible, setCombinedVisible] = useState(RECENT_ROWS);
-  const [combinedMonth, setCombinedMonth] = useState<string>("all");
-  const [combinedGroupByMonth, setCombinedGroupByMonth] = useState(true);
+  const [combinedMonth, setCombinedMonth] = useRememberedFilter<string>(
+    "fin.combinedMonth",
+    "all",
+  );
+  const [combinedGroupByMonthFlag, setCombinedGroupByMonthFlag] =
+    useRememberedFilter<"0" | "1">("fin.combinedGroupMonth", "1", BOOL_FLAGS);
+  const combinedGroupByMonth = combinedGroupByMonthFlag === "1";
+  const setCombinedGroupByMonth = useCallback(
+    (next: boolean | ((g: boolean) => boolean)) => {
+      const resolved =
+        typeof next === "function" ? next(combinedGroupByMonth) : next;
+      setCombinedGroupByMonthFlag(resolved ? "1" : "0");
+    },
+    [combinedGroupByMonth, setCombinedGroupByMonthFlag],
+  );
   const [showAllPayments, setShowAllPayments] = useState(false);
   const [editingLayout, setEditingLayout] = useState(false);
   const [inspectedCategory, setInspectedCategory] = useState<{
@@ -811,6 +891,124 @@ function Page() {
     );
   }, []);
 
+  const duplicateStudioIncome = useCallback((item: StudioIncome) => {
+    const copy: StudioIncome = {
+      ...item,
+      id: uid(),
+      description: item.description
+        ? `${item.description} (Copy)`
+        : item.source,
+    };
+    setDB((d) => ({
+      ...d,
+      studioIncome: upsert(d.studioIncome ?? [], copy),
+    }));
+    showUndoToast(
+      "Duplicated studio income",
+      () =>
+        setDB((d) => ({
+          ...d,
+          studioIncome: (d.studioIncome ?? []).filter((x) => x.id !== copy.id),
+        })),
+      { variant: "success" },
+    );
+  }, []);
+
+  const duplicateStudioExpense = useCallback((item: Expense) => {
+    const copy: Expense = {
+      ...item,
+      id: uid(),
+      description: item.description
+        ? `${item.description} (Copy)`
+        : item.vendor || item.category,
+    };
+    setDB((d) => ({
+      ...d,
+      expenses: upsert(d.expenses, copy),
+    }));
+    showUndoToast(
+      "Duplicated studio expense",
+      () =>
+        setDB((d) => ({
+          ...d,
+          expenses: d.expenses.filter((x) => x.id !== copy.id),
+        })),
+      { variant: "success" },
+    );
+  }, []);
+
+  const duplicateCombinedRow = useCallback(
+    (rowId: string) => {
+      if (rowId.startsWith("exp-")) {
+        const item = db.expenses.find((x) => `exp-${x.id}` === rowId);
+        if (!item) return;
+        duplicateStudioExpense(item);
+      } else if (rowId.startsWith("pinc-")) {
+        const item = (db.personalIncome ?? []).find(
+          (x) => `pinc-${x.id}` === rowId,
+        );
+        if (!item) return;
+        const copy: PersonalIncome = {
+          ...item,
+          id: uid(),
+          description: item.description
+            ? `${item.description} (Copy)`
+            : item.source,
+        };
+        setDB((d) => ({
+          ...d,
+          personalIncome: upsert(d.personalIncome ?? [], copy),
+        }));
+        showUndoToast(
+          "Duplicated income",
+          () =>
+            setDB((d) => ({
+              ...d,
+              personalIncome: (d.personalIncome ?? []).filter(
+                (x) => x.id !== copy.id,
+              ),
+            })),
+          { variant: "success" },
+        );
+      } else if (rowId.startsWith("sinc-")) {
+        const item = (db.studioIncome ?? []).find(
+          (x) => `sinc-${x.id}` === rowId,
+        );
+        if (!item) return;
+        duplicateStudioIncome(item);
+      } else if (rowId.startsWith("tr-")) {
+        const item = (db.transfers ?? []).find((x) => `tr-${x.id}` === rowId);
+        if (!item) return;
+        const copy: AccountTransfer = {
+          ...item,
+          id: uid(),
+          note: item.note ? `${item.note} (Copy)` : "Transfer (Copy)",
+        };
+        setDB((d) => ({
+          ...d,
+          transfers: upsert(d.transfers ?? [], copy),
+        }));
+        showUndoToast(
+          "Duplicated transfer",
+          () =>
+            setDB((d) => ({
+              ...d,
+              transfers: (d.transfers ?? []).filter((x) => x.id !== copy.id),
+            })),
+          { variant: "success" },
+        );
+      }
+    },
+    [
+      db.expenses,
+      db.personalIncome,
+      db.studioIncome,
+      db.transfers,
+      duplicateStudioExpense,
+      duplicateStudioIncome,
+    ],
+  );
+
   const widgets = useMemo<BentoWidgetDef[]>(
     () => [
       {
@@ -1158,6 +1356,7 @@ function Page() {
                 <li key={row.id}>
                   <SwipeRow
                     onEdit={() => setStudioIncomeEdit(si)}
+                    onDuplicate={() => duplicateStudioIncome(si)}
                     onDelete={() => deleteStudioIncome(si)}
                   >
                     <button
@@ -1358,6 +1557,7 @@ function Page() {
               <li key={e.id}>
                 <SwipeRow
                   onEdit={() => setEdit(e)}
+                  onDuplicate={() => duplicateStudioExpense(e)}
                   onDelete={() => deleteStudioExpense(e)}
                 >
                   <button
@@ -1672,6 +1872,7 @@ function Page() {
             <LazyMoneyFlowSankeyCard
               db={db}
               accountScope="Studio"
+              hideBalances={privacyHidden}
               onSelectCategory={(acc, category) =>
                 setInspectedCategory({ account: acc, category })
               }
@@ -1727,6 +1928,17 @@ function Page() {
       openNewStudioIncome,
       deleteStudioIncome,
       deleteStudioExpense,
+      duplicateStudioIncome,
+      duplicateStudioExpense,
+      setChartLens,
+      setChartMode,
+      setStudioRange,
+      setStudioSummaryScope,
+      setStudioIncomeMonth,
+      setStudioIncomeGroupByMonth,
+      setStudioExpenseMonth,
+      setStudioExpenseGroupByMonth,
+      setCatFilter,
       privacyHidden,
       mask,
     ],
@@ -1928,6 +2140,7 @@ function Page() {
           <Suspense fallback={<SkeletonCard lines={4} className="h-[340px]" />}>
             <LazyCentralAiBrief
               db={db}
+              hideBalances={privacyHidden}
               defaultTab="forecast"
               className="mb-4"
             />
@@ -2103,6 +2316,7 @@ function Page() {
             <LazyMoneyFlowSankeyCard
               db={db}
               accountScope="all"
+              hideBalances={privacyHidden}
               onSelectCategory={(acc, category) =>
                 setInspectedCategory({ account: acc, category })
               }
@@ -2268,6 +2482,11 @@ function Page() {
                                   : trMatch
                                     ? () => setTransferEdit(trMatch)
                                     : undefined
+                          }
+                          onDuplicate={
+                            row.id.startsWith("pay-")
+                              ? undefined
+                              : () => duplicateCombinedRow(row.id)
                           }
                           onDelete={
                             row.id.startsWith("pay-")
