@@ -307,7 +307,7 @@ function ShellInner({ children }: { children: ReactNode }) {
       onTouchEnd={handleTouchEnd}
       className="min-h-[100dvh] pb-[calc(6.25rem+env(safe-area-inset-bottom))] sm:flex sm:pb-0"
     >
-      {/* Desktop Frosted Left Sidebar */}
+      {/* Desktop workspace navigation */}
       <aside
         aria-label="Workspace navigation"
         className="no-print hidden w-60 shrink-0 flex-col border-r border-border/80 bg-background px-4 py-5 sm:sticky sm:top-0 sm:flex sm:h-[100dvh] xl:w-64"
@@ -323,7 +323,7 @@ function ShellInner({ children }: { children: ReactNode }) {
               RothVan
             </p>
             <p className="truncate text-[0.68rem] text-muted-foreground">
-              Studio Ledger
+              Creative workspace
             </p>
           </div>
         </Link>
@@ -376,7 +376,7 @@ function ShellInner({ children }: { children: ReactNode }) {
       {/* Main Column */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Global Sticky Top Header (Mobile + Desktop) */}
-        <header className="no-print sticky top-0 z-40 w-full border-b border-border bg-[var(--glass-strong)] px-2 pt-[max(0.25rem,env(safe-area-inset-top))] backdrop-blur-xl min-[375px]:px-3 sm:px-5 sm:py-2">
+        <header className="no-print sticky top-0 z-40 w-full border-b border-border bg-background/95 px-2 pt-[max(0.25rem,env(safe-area-inset-top))] backdrop-blur-md min-[375px]:px-3 sm:px-5 sm:py-2">
           <div className="mx-auto flex h-11 max-w-6xl items-center justify-between gap-1 min-[375px]:gap-2 sm:h-10">
             {/* Mobile Brand + Title */}
             <Link
