@@ -14,7 +14,7 @@ import {
   FolderKanban,
   Layers3,
 } from "lucide-react";
-import { Glass, SlidingTabs } from "@/components/rv/ui";
+import { SlidingTabs } from "@/components/rv/ui";
 import {
   getTodayActionQueue,
   type TodayActionItem,
