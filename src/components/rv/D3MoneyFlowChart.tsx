@@ -107,6 +107,10 @@ export function D3MoneyFlowChart({
       setSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
     };
     measure();
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", measure);
+      return () => window.removeEventListener("resize", measure);
+    }
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
