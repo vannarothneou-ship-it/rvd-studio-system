@@ -8,12 +8,16 @@ import {
 import type {
   ActivityLogRecord,
   CalendarEventRecord,
+  HolidayOverrideEntry,
+  HolidayOverrides,
   NoteRecord,
   RecurrencePattern,
 } from "./schemas";
 export type {
   ActivityLogRecord,
   CalendarEventRecord,
+  HolidayOverrideEntry,
+  HolidayOverrides,
   NoteRecord,
   RecurrencePattern,
 };
@@ -528,11 +532,17 @@ export interface Settings {
   workProjects?: string[];
   portfolioHeadline?: string;
   portfolioBio?: string;
+  holidayOverrides?: HolidayOverrides | undefined;
   notifications?: {
     inAppPopups?: boolean;
     webPushEnabled?: boolean;
     telegramEnabled?: boolean;
     telegramChatId?: string;
+    dailyBriefWebPush?: boolean;
+    dailyBriefTelegram?: boolean;
+    dailyBriefTime?: string;
+    lastDailyBriefSentDate?: string;
+    webPushSubscribedEndpoint?: string;
   };
 }
 export type CaseStudyTheme = "obsidian" | "paper" | "slate";
@@ -936,6 +946,30 @@ export function migrateAndValidateDB(raw: unknown, fallbackSeed?: DB): DB {
       ? Math.min(50, Math.round(reserveRaw * 10) / 10)
       : 0;
 
+  const rawOverrides = rawSettings.holidayOverrides;
+  const holidayOverrides: HolidayOverrides | undefined =
+    rawOverrides && typeof rawOverrides === "object"
+      ? {
+          hiddenIds: Array.isArray(rawOverrides.hiddenIds)
+            ? rawOverrides.hiddenIds.filter(
+                (id): id is string => typeof id === "string" && id.length > 0,
+              )
+            : [],
+          custom: Array.isArray(rawOverrides.custom)
+            ? rawOverrides.custom.filter(
+                (entry): entry is HolidayOverrideEntry =>
+                  Boolean(entry) &&
+                  typeof entry === "object" &&
+                  typeof entry.id === "string" &&
+                  typeof entry.date === "string" &&
+                  /^\d{4}-\d{2}-\d{2}$/.test(entry.date) &&
+                  typeof entry.title === "string" &&
+                  entry.title.trim().length > 0,
+              )
+            : [],
+        }
+      : undefined;
+
   const settings: Settings = {
     ...defaultSettings,
     ...rawSettings,
@@ -947,6 +981,7 @@ export function migrateAndValidateDB(raw: unknown, fallbackSeed?: DB): DB {
     ),
     khrRate,
     planningReservePct,
+    ...(holidayOverrides ? { holidayOverrides } : {}),
     workProjects:
       Array.isArray(rawSettings.workProjects) &&
       rawSettings.workProjects.length > 0

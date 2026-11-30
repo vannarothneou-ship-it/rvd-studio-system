@@ -4,11 +4,13 @@ import {
   AlertTriangle,
   ArrowRight,
   Activity,
+  Bell,
   CalendarClock,
   CheckCircle2,
   Flame,
   Info,
   Search,
+  Send,
   Sparkles,
   Target,
   TrendingUp,
@@ -33,6 +35,10 @@ import {
 } from "@/ai/client";
 import { askDataLocal } from "@/ai/tools";
 import type { AiAskResponse } from "@/ai/types";
+import {
+  sendDailyBriefTelegram,
+  sendDailyBriefWebPush,
+} from "@/lib/notifications";
 import { compactMoney, money, shortDate, type DB } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
@@ -95,6 +101,9 @@ export function CentralAiBrief({
     bullets: string[];
   } | null>(null);
   const [briefBusy, setBriefBusy] = useState(false);
+  const [dispatchBusy, setDispatchBusy] = useState<"push" | "telegram" | null>(
+    null,
+  );
   const [geminiAnswer, setGeminiAnswer] = useState<AiAskResponse | null>(null);
   const [askBusy, setAskBusy] = useState(false);
   const gradId = useId().replace(/:/g, "");
@@ -138,6 +147,36 @@ export function CentralAiBrief({
       );
     } finally {
       setBriefBusy(false);
+    }
+  };
+
+  const handleDispatchBrief = async (channel: "push" | "telegram") => {
+    if (dispatchBusy) return;
+    setDispatchBusy(channel);
+    try {
+      if (channel === "push") {
+        const res = await sendDailyBriefWebPush(db, snapshot.refDate);
+        if (res.ok) {
+          toast.success(
+            res.channel === "vapid"
+              ? "Daily Brief sent via Web Push."
+              : "Displayed Daily Brief notification.",
+          );
+        } else {
+          toast.error(
+            res.error || "Enable browser notifications in Settings first.",
+          );
+        }
+      } else {
+        const res = await sendDailyBriefTelegram(db, snapshot.refDate);
+        if (res.ok) {
+          toast.success("Sent Daily Brief to Telegram.");
+        } else {
+          toast.error(res.error || "Configure Telegram bot in Settings first.");
+        }
+      }
+    } finally {
+      setDispatchBusy(null);
     }
   };
 
@@ -312,15 +351,43 @@ export function CentralAiBrief({
                 </button>
               ))}
             </div>
-            <button
-              type="button"
-              disabled={briefBusy}
-              onClick={() => void handleSummarizeBrief()}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-primary/35 bg-primary/10 px-3 text-xs font-semibold text-primary hover:bg-primary/15 disabled:opacity-50"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>{briefBusy ? "Writing summary…" : "Generate summary"}</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={dispatchBusy !== null}
+                onClick={() => void handleDispatchBrief("push")}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-border bg-secondary px-2.5 text-xs font-semibold text-foreground hover:border-primary/45 disabled:opacity-50 sm:min-h-[36px]"
+                title="Send Daily Brief notification"
+              >
+                <Bell className="h-3.5 w-3.5 text-primary" />
+                <span>
+                  {dispatchBusy === "push" ? "Sending…" : "Push Brief"}
+                </span>
+              </button>
+              <button
+                type="button"
+                disabled={dispatchBusy !== null}
+                onClick={() => void handleDispatchBrief("telegram")}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-border bg-secondary px-2.5 text-xs font-semibold text-foreground hover:border-primary/45 disabled:opacity-50 sm:min-h-[36px]"
+                title="Send Daily Brief to Telegram"
+              >
+                <Send className="h-3.5 w-3.5 text-primary" />
+                <span>
+                  {dispatchBusy === "telegram" ? "Sending…" : "Telegram"}
+                </span>
+              </button>
+              <button
+                type="button"
+                disabled={briefBusy}
+                onClick={() => void handleSummarizeBrief()}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-primary/35 bg-primary/10 px-3 text-xs font-semibold text-primary hover:bg-primary/15 disabled:opacity-50 sm:min-h-[36px]"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>
+                  {briefBusy ? "Writing summary…" : "Generate summary"}
+                </span>
+              </button>
+            </div>
           </div>
 
           {briefBusy && <SkeletonCard lines={2} />}

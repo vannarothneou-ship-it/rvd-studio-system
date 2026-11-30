@@ -1,9 +1,14 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { lazy, Suspense, useMemo } from "react";
-import { Bell, CalendarDays, Flag, Moon, Plus } from "lucide-react";
+import { lazy, Suspense, useMemo, useState } from "react";
+import { Bell, CalendarDays, Flag, Moon, Plus, Send } from "lucide-react";
+import { toast } from "sonner";
 import { Btn, Glass, PageHeader } from "@/components/rv/ui";
 import { SkeletonCard } from "@/components/rv/Skeletons";
 import { buildSpecialDaysForYears } from "@/lib/kh-holidays";
+import {
+  sendDailyBriefTelegram,
+  sendDailyBriefWebPush,
+} from "@/lib/notifications";
 import { getDueCalendarEvents, getDueReminders } from "@/lib/reminders";
 import { shortDate, today, useDB } from "@/lib/store";
 import { useUIStore } from "@/lib/ui-store";
@@ -40,6 +45,9 @@ function CalendarPage() {
   const db = useDB((d) => d);
   const scope = useUIStore((s) => s.scope);
   const openQuickAdd = useUIStore((s) => s.openQuickAdd);
+  const [sendingBrief, setSendingBrief] = useState<"push" | "telegram" | null>(
+    null,
+  );
   const todayIso = today();
 
   const dueReminders = useMemo(
@@ -59,28 +67,93 @@ function CalendarPage() {
 
   const todaySpecial = useMemo(() => {
     const yr = Number(todayIso.slice(0, 4)) || new Date().getFullYear();
-    return buildSpecialDaysForYears([yr], {
-      khHolidays: true,
-      thngaiSel: true,
-      popular: true,
-    }).filter((d) => d.date === todayIso);
-  }, [todayIso]);
+    return buildSpecialDaysForYears(
+      [yr],
+      {
+        khHolidays: true,
+        thngaiSel: true,
+        popular: true,
+      },
+      db.settings.holidayOverrides,
+    ).filter((d) => d.date === todayIso);
+  }, [todayIso, db.settings.holidayOverrides]);
 
   const totalAlerts = dueReminders.length + dueEvents.length;
+
+  const handleSendPushBrief = async () => {
+    if (sendingBrief) return;
+    setSendingBrief("push");
+    try {
+      const res = await sendDailyBriefWebPush(db, todayIso);
+      if (res.ok) {
+        toast.success(
+          res.channel === "vapid"
+            ? "Sent Daily Brief via Web Push."
+            : "Displayed Daily Brief notification.",
+        );
+      } else {
+        toast.error(res.error || "Enable browser notifications in Settings first.");
+      }
+    } finally {
+      setSendingBrief(null);
+    }
+  };
+
+  const handleSendTelegramBrief = async () => {
+    if (sendingBrief) return;
+    setSendingBrief("telegram");
+    try {
+      const res = await sendDailyBriefTelegram(db, todayIso);
+      if (res.ok) {
+        toast.success("Sent Daily Brief to Telegram.");
+      } else {
+        toast.error(res.error || "Configure Telegram bot in Settings first.");
+      }
+    } finally {
+      setSendingBrief(null);
+    }
+  };
 
   return (
     <div className="space-y-4">
       <PageHeader
         title="Calendar"
         action={
-          <Btn
-            type="button"
-            variant="gold"
-            onClick={() => openQuickAdd("reminder")}
-          >
-            <Plus className="h-4 w-4" />
-            <span>Reminder</span>
-          </Btn>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Btn
+              type="button"
+              disabled={sendingBrief !== null}
+              onClick={() => void handleSendPushBrief()}
+              className="min-h-[44px] px-3 text-xs sm:min-h-[38px]"
+              title="Send Daily Brief notification"
+            >
+              <Bell className="h-3.5 w-3.5 text-primary" />
+              <span className="hidden sm:inline">
+                {sendingBrief === "push" ? "Sending…" : "Push Brief"}
+              </span>
+            </Btn>
+            <Btn
+              type="button"
+              disabled={sendingBrief !== null}
+              onClick={() => void handleSendTelegramBrief()}
+              className="min-h-[44px] px-3 text-xs sm:min-h-[38px]"
+              title="Send Daily Brief to Telegram"
+            >
+              <Send className="h-3.5 w-3.5 text-primary" />
+              <span>
+                {sendingBrief === "telegram" ? "Sending…" : "Telegram Brief"}
+              </span>
+            </Btn>
+            <Btn
+              type="button"
+              variant="gold"
+              onClick={() => openQuickAdd("reminder")}
+              className="min-h-[44px] sm:min-h-[38px]"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Reminder</span>
+            </Btn>
+          </div>
         }
       />
 
@@ -125,7 +198,11 @@ function CalendarPage() {
                   </div>
                 </div>
                 <span className="font-num shrink-0 font-semibold text-primary">
-                  {item.daysUntil === 0 ? "Today" : `${item.daysUntil}d`}
+                  {item.daysUntil === 0
+                    ? "Today"
+                    : item.daysUntil < 0
+                      ? `${Math.abs(item.daysUntil)}d late`
+                      : `${item.daysUntil}d`}
                 </span>
               </div>
             ))}

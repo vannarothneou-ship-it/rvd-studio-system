@@ -104,6 +104,7 @@ self.addEventListener("push", (event) => {
     title: "RothVan Ledger",
     body: "You have a studio or personal reminder due.",
     url: "/",
+    tag: "rothvan-ledger-push",
   };
   try {
     if (event.data) {
@@ -114,6 +115,7 @@ self.addEventListener("push", (event) => {
             typeof parsed.title === "string" ? parsed.title : payload.title,
           body: typeof parsed.body === "string" ? parsed.body : payload.body,
           url: typeof parsed.url === "string" ? parsed.url : payload.url,
+          tag: typeof parsed.tag === "string" ? parsed.tag : payload.tag,
         };
       }
     }
@@ -128,6 +130,7 @@ self.addEventListener("push", (event) => {
       body: payload.body,
       icon: "/pwa-192x192.png",
       badge: "/pwa-192x192.png",
+      tag: payload.tag,
       data: { url: payload.url },
     }),
   );

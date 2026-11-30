@@ -2,6 +2,7 @@ import {
   buildSpecialDaysForYears,
   type CalendarSpecialDay,
 } from "@/lib/kh-holidays";
+import type { HolidayOverrides } from "@/lib/schemas";
 import {
   formatOdoKm,
   getCarOdoStatus,
@@ -395,11 +396,15 @@ export function buildIcsFromDB(db: DB, options: BuildIcsOptions = {}): string {
   }
 
   if (includeKhHolidays || includeThngaiSel || includePopularDays) {
-    const specials = buildSpecialDaysForYears(targetYears, {
-      khHolidays: includeKhHolidays,
-      thngaiSel: includeThngaiSel,
-      popular: includePopularDays,
-    });
+    const specials = buildSpecialDaysForYears(
+      targetYears,
+      {
+        khHolidays: includeKhHolidays,
+        thngaiSel: includeThngaiSel,
+        popular: includePopularDays,
+      },
+      db.settings?.holidayOverrides,
+    );
     for (const sp of specials) {
       bodyLines.push(...specialDayToVEvent(sp, dtstamp));
     }
@@ -448,6 +453,7 @@ export function buildKhHolidaysSubscriptionIcs(
     includePopularDays?: boolean;
     years?: number[];
     generatedAt?: Date;
+    holidayOverrides?: HolidayOverrides | undefined;
   } = {},
 ): string {
   const currentYear = new Date().getUTCFullYear();
@@ -455,11 +461,15 @@ export function buildKhHolidaysSubscriptionIcs(
     ? opts.years
     : [currentYear - 1, currentYear, currentYear + 1, currentYear + 2];
   const dtstamp = formatUtcTimestamp(opts.generatedAt ?? new Date());
-  const specials = buildSpecialDaysForYears(targetYears, {
-    khHolidays: opts.includeKhHolidays ?? true,
-    thngaiSel: opts.includeThngaiSel ?? true,
-    popular: opts.includePopularDays ?? false,
-  });
+  const specials = buildSpecialDaysForYears(
+    targetYears,
+    {
+      khHolidays: opts.includeKhHolidays ?? true,
+      thngaiSel: opts.includeThngaiSel ?? true,
+      popular: opts.includePopularDays ?? false,
+    },
+    opts.holidayOverrides,
+  );
 
   const bodyLines = specials.flatMap((sp) => specialDayToVEvent(sp, dtstamp));
 

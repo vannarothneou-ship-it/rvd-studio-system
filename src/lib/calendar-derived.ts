@@ -255,7 +255,11 @@ export function buildDerivedCalendarItems(
     }
   }
 
-  const specials = buildSpecialDaysForYears(years, holidayToggles);
+  const specials = buildSpecialDaysForYears(
+    years,
+    holidayToggles,
+    db.settings?.holidayOverrides,
+  );
   for (const sp of specials) {
     items.push({
       id: `sp:${sp.id}`,

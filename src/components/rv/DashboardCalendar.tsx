@@ -44,7 +44,8 @@ import {
   Plus,
   Receipt,
   Repeat,
-  Sparkles,
+  RotateCcw,
+  Star,
   Trash2,
   X,
 } from "lucide-react";
@@ -60,6 +61,7 @@ import {
   SlidingTabs,
 } from "@/components/rv/ui";
 import { nextCode, upsert } from "@/components/rv/Crud";
+import { HolidayEditorModal } from "@/components/rv/HolidayEditorModal";
 import {
   DesignMediaUploader,
   MediaLightboxViewer,
@@ -75,10 +77,12 @@ import {
 } from "@/lib/kh-holidays";
 import {
   buildIcsFromDB,
+  buildKhHolidaysSubscriptionIcs,
   downloadIcsFile,
   getCalendarSubscriptionUrls,
 } from "@/lib/ics";
 import {
+  completeCarOdoService,
   formatOdoKm,
   getCarOdoStatus,
   getDueCalendarEvents,
@@ -87,7 +91,13 @@ import {
   getRemindersForYear,
   recurrenceLabel,
   resolveRecurrence,
+  snoozeReminder,
 } from "@/lib/reminders";
+import {
+  buildCalendarReschedulePatch,
+  resolveRescheduleTargetById,
+  type CalendarRescheduleTarget,
+} from "@/lib/calendar-reschedule";
 import { buildDerivedCalendarItems } from "@/lib/calendar-derived";
 import {
   DEFAULT_WORK_PROJECTS,
@@ -113,42 +123,14 @@ import {
   type ShowcaseWorkItem,
   type WorkTask,
 } from "@/lib/store";
-import { useUIStore } from "@/lib/ui-store";
+import { useRememberedFilter, useUIStore } from "@/lib/ui-store";
 import { showUndoToast } from "@/lib/undo";
 import { cn } from "@/lib/utils";
 
 type CalendarSourceScope = "all" | "work" | "studio" | "reminders";
 type ScheduleViewMode = "calendar" | "agenda" | "board";
 type CreateKind = "work" | "studio" | "event" | "reminder";
-
-type RescheduleTarget =
-  | {
-      kind: "work";
-      id: string;
-      title: string;
-      date: string;
-      endDate: string;
-    }
-  | {
-      kind: "studio";
-      id: string;
-      title: string;
-      date: string;
-      endDate: string;
-    }
-  | {
-      kind: "event";
-      id: string;
-      title: string;
-      date: string;
-      endDate: string;
-    }
-  | {
-      kind: "reminder";
-      id: string;
-      title: string;
-      date: string;
-    };
+type RescheduleTarget = CalendarRescheduleTarget;
 
 export interface HolidayToggleState {
   khHolidays: boolean;
@@ -240,7 +222,7 @@ const REMINDER_CATEGORIES: {
 }[] = [
   { id: "car-odo", label: "Car ODO", icon: Car },
   { id: "birthday", label: "Birthday", icon: Cake },
-  { id: "special", label: "Special Day", icon: Sparkles },
+  { id: "special", label: "Special Day", icon: Star },
   { id: "bill", label: "Bill", icon: Receipt },
   { id: "general", label: "Reminder", icon: Bell },
 ];
@@ -287,7 +269,11 @@ export function DashboardCalendarCard({
     );
   }, [globalScope]);
 
-  const [viewMode, setViewMode] = useState<ScheduleViewMode>("calendar");
+  const [viewMode, setViewMode] = useRememberedFilter<ScheduleViewMode>(
+    "cal.viewMode",
+    "calendar",
+    ["calendar", "agenda", "board"],
+  );
   const [calendarCollapsed, setCalendarCollapsed] = useState(false);
   const [holidayToggles, setHolidayToggles] = useState<HolidayToggleState>({
     khHolidays: true,
@@ -319,13 +305,14 @@ export function DashboardCalendarCard({
     null,
   );
 
-  // Mobile long-press / quick reschedule + iPhone .ics export modal
+  // Mobile long-press / quick reschedule + iPhone .ics + Cambodia Holidays JSON modals
   const [rescheduleTarget, setRescheduleTarget] =
     useState<RescheduleTarget | null>(null);
   const [rescheduleDate, setRescheduleDate] = useState<string>(todayStr);
   const [icsModalOpen, setIcsModalOpen] = useState(false);
   const [icsIncludeHolidays, setIcsIncludeHolidays] = useState(true);
   const [icsIncludeSel, setIcsIncludeSel] = useState(true);
+  const [holidayModalOpen, setHolidayModalOpen] = useState(false);
   const longPressTimerRef = useRef<number | null>(null);
 
   // Project / Group management state inside drawer
@@ -339,8 +326,6 @@ export function DashboardCalendarCard({
     item: ShowcaseWorkItem;
     mediaId: string;
   } | null>(null);
-
-  const alertedToastIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     setHolidayToggles(loadHolidayToggles());
@@ -393,12 +378,14 @@ export function DashboardCalendarCard({
           thngaiSel: holidayToggles.thngaiSel,
           popular: holidayToggles.popular,
         },
+        db.settings.holidayOverrides,
       ),
     [
       visibleYear,
       holidayToggles.khHolidays,
       holidayToggles.thngaiSel,
       holidayToggles.popular,
+      db.settings.holidayOverrides,
     ],
   );
 
@@ -420,66 +407,6 @@ export function DashboardCalendarCard({
     () => getDueCalendarEvents(calendarEventsList, todayStr),
     [calendarEventsList, todayStr],
   );
-
-  // Fire single-session popup toast for prior-day / today reminders & milestones
-  useEffect(() => {
-    const unseenRem = dueAlerts.filter(
-      (a) =>
-        !alertedToastIdsRef.current.has(
-          `rm:${a.reminder.id}:${a.occurrenceDate}`,
-        ),
-    );
-    const unseenEv = dueEventAlerts.filter(
-      (a) =>
-        !alertedToastIdsRef.current.has(`ev:${a.event.id}:${a.occurrenceDate}`),
-    );
-    if (unseenRem.length === 0 && unseenEv.length === 0) return;
-
-    if (unseenRem.length > 0) {
-      const top = unseenRem[0]!;
-      alertedToastIdsRef.current.add(
-        `rm:${top.reminder.id}:${top.occurrenceDate}`,
-      );
-      const timing =
-        top.daysUntil === 0
-          ? "Today"
-          : top.daysUntil === 1
-            ? "Tomorrow"
-            : `In ${top.daysUntil} days`;
-      const odoStr =
-        top.reminder.category === "car-odo" && top.reminder.odoKm
-          ? ` · ${formatOdoKm(top.reminder.odoKm)}`
-          : "";
-      const totalMore = unseenRem.length - 1 + unseenEv.length;
-      toast.info(`Reminder: ${top.reminder.title || "Upcoming event"}`, {
-        description: `${timing} (${shortDate(top.occurrenceDate)})${odoStr}${
-          totalMore > 0 ? ` · +${totalMore} more alert(s)` : ""
-        }`,
-        duration: 6000,
-      });
-      return;
-    }
-
-    const topEv = unseenEv[0]!;
-    alertedToastIdsRef.current.add(
-      `ev:${topEv.event.id}:${topEv.occurrenceDate}`,
-    );
-    const timing =
-      topEv.daysUntil === 0
-        ? "Today"
-        : topEv.daysUntil === 1
-          ? "Tomorrow"
-          : `In ${topEv.daysUntil} days`;
-    toast.info(
-      `${topEv.event.kind === "milestone" ? "Milestone" : "Event"}: ${topEv.event.title}`,
-      {
-        description: `${timing} (${shortDate(topEv.occurrenceDate)})${
-          unseenEv.length > 1 ? ` · +${unseenEv.length - 1} more` : ""
-        }`,
-        duration: 6000,
-      },
-    );
-  }, [dueAlerts, dueEventAlerts]);
 
   const reminderOccurrences = useMemo(() => {
     if (!holidayToggles.reminders && sourceScope !== "reminders") return [];
@@ -657,8 +584,8 @@ export function DashboardCalendarCard({
               : item.title,
           start: item.date,
           allDay: true,
-          editable: false,
-          startEditable: false,
+          editable: true,
+          startEditable: true,
           durationEditable: false,
           backgroundColor: item.overdue
             ? "oklch(0.62 0.19 24 / 24%)"
@@ -931,128 +858,10 @@ export function DashboardCalendarCard({
     newStart: string,
     newEnd?: string,
   ) => {
-    if (!newStart) return;
-    if (target.kind === "work") {
-      const task = (db.workTasks ?? []).find((t) => t.id === target.id);
-      if (!task) return;
-      const prev = { ...task };
-      const span =
-        task.startDate && task.dueDate && task.dueDate >= task.startDate
-          ? Math.max(
-              0,
-              Math.round(
-                (Date.parse(task.dueDate + "T00:00:00Z") -
-                  Date.parse(task.startDate + "T00:00:00Z")) /
-                  86400000,
-              ),
-            )
-          : 0;
-      const due =
-        newEnd && newEnd >= newStart ? newEnd : addDays(newStart, span);
-      setDB((d) => ({
-        ...d,
-        workTasks: upsert(d.workTasks ?? [], {
-          ...task,
-          startDate: newStart,
-          dueDate: due,
-          completedDate: task.status === "Completed" ? due : task.completedDate,
-        }),
-      }));
-      showUndoToast(
-        `Moved "${task.title || task.code}" to ${shortDate(newStart)}.`,
-        () =>
-          setDB((d) => ({
-            ...d,
-            workTasks: upsert(d.workTasks ?? [], prev),
-          })),
-      );
-      return;
-    }
-
-    if (target.kind === "studio") {
-      const proj = db.projects.find((p) => p.id === target.id);
-      if (!proj) return;
-      const prev = { ...proj };
-      const span =
-        proj.start && proj.due && proj.due >= proj.start
-          ? Math.max(
-              0,
-              Math.round(
-                (Date.parse(proj.due + "T00:00:00Z") -
-                  Date.parse(proj.start + "T00:00:00Z")) /
-                  86400000,
-              ),
-            )
-          : 0;
-      const due =
-        newEnd && newEnd >= newStart ? newEnd : addDays(newStart, span);
-      setDB((d) => updateProject(d, { ...proj, start: newStart, due }));
-      showUndoToast(`Moved "${proj.name}" to ${shortDate(newStart)}.`, () =>
-        setDB((d) => updateProject(d, prev)),
-      );
-      return;
-    }
-
-    if (target.kind === "event") {
-      const ev = calendarEventsList.find((e) => e.id === target.id);
-      if (!ev) return;
-      const prev = { ...ev };
-      const span =
-        ev.endDate && ev.endDate >= ev.date
-          ? Math.max(
-              0,
-              Math.round(
-                (Date.parse(ev.endDate + "T00:00:00Z") -
-                  Date.parse(ev.date + "T00:00:00Z")) /
-                  86400000,
-              ),
-            )
-          : 0;
-      const end =
-        newEnd && newEnd >= newStart
-          ? newEnd
-          : span > 0
-            ? addDays(newStart, span)
-            : undefined;
-      const updated: CalendarEventRecord = {
-        ...ev,
-        date: newStart,
-        dismissedForDate: "",
-        ...(end ? { endDate: end } : {}),
-      };
-      if (!end) delete updated.endDate;
-      setDB((d) => ({
-        ...d,
-        events: upsert(d.events ?? [], updated),
-      }));
-      showUndoToast(`Moved "${ev.title}" to ${shortDate(newStart)}.`, () =>
-        setDB((d) => ({
-          ...d,
-          events: upsert(d.events ?? [], prev),
-        })),
-      );
-      return;
-    }
-
-    if (target.kind === "reminder") {
-      const rm = remindersList.find((r) => r.id === target.id);
-      if (!rm) return;
-      const prev = { ...rm };
-      setDB((d) => ({
-        ...d,
-        reminders: upsert(d.reminders ?? [], {
-          ...rm,
-          date: newStart,
-          dismissedForDate: "",
-        }),
-      }));
-      showUndoToast(`Moved "${rm.title}" to ${shortDate(newStart)}.`, () =>
-        setDB((d) => ({
-          ...d,
-          reminders: upsert(d.reminders ?? [], prev),
-        })),
-      );
-    }
+    const patch = buildCalendarReschedulePatch(db, target, newStart, newEnd);
+    if (!patch || !patch.changed) return;
+    setDB((d) => patch.apply(d));
+    showUndoToast(patch.message, () => setDB((d) => patch.revert(d)));
   };
 
   const openReschedule = (target: RescheduleTarget) => {
@@ -1079,7 +888,7 @@ export function DashboardCalendarCard({
 
   const handleEventDrop = (arg: EventDropArg) => {
     const id = arg.event.id;
-    if (id.startsWith("sp:") || id.startsWith("inv:") || !arg.event.start) {
+    if (id.startsWith("sp:") || !arg.event.start) {
       arg.revert();
       return;
     }
@@ -1088,80 +897,12 @@ export function DashboardCalendarCard({
       ? addDays(toIsoDate(arg.event.end), -1)
       : start;
     const due = rawDue >= start ? rawDue : start;
-
-    if (id.startsWith("wt:")) {
-      const task = (db.workTasks ?? []).find((t) => t.id === id.slice(3));
-      if (!task) {
-        arg.revert();
-        return;
-      }
-      applyReschedule(
-        {
-          kind: "work",
-          id: task.id,
-          title: task.title || task.code,
-          date: start,
-          endDate: due,
-        },
-        start,
-        due,
-      );
+    const target = resolveRescheduleTargetById(db, id, start);
+    if (!target) {
+      arg.revert();
       return;
     }
-
-    if (id.startsWith("prj:")) {
-      const proj = db.projects.find((p) => p.id === id.slice(4));
-      if (!proj) {
-        arg.revert();
-        return;
-      }
-      applyReschedule(
-        {
-          kind: "studio",
-          id: proj.id,
-          title: proj.name,
-          date: start,
-          endDate: due,
-        },
-        start,
-        due,
-      );
-      return;
-    }
-
-    if (id.startsWith("ev:")) {
-      const evId = id.slice(3).split(":")[0];
-      const ev = calendarEventsList.find((e) => e.id === evId);
-      if (!ev) {
-        arg.revert();
-        return;
-      }
-      applyReschedule(
-        {
-          kind: "event",
-          id: ev.id,
-          title: ev.title,
-          date: start,
-          endDate: due,
-        },
-        start,
-        due,
-      );
-      return;
-    }
-
-    if (id.startsWith("rm:")) {
-      const rmId = id.slice(3).split(":")[0];
-      const rm = remindersList.find((r) => r.id === rmId);
-      if (!rm) {
-        arg.revert();
-        return;
-      }
-      applyReschedule(
-        { kind: "reminder", id: rm.id, title: rm.title, date: start },
-        start,
-      );
-    }
+    applyReschedule(target, start, due);
   };
 
   const handleEventResize = (arg: EventResizeDoneArg) => {
@@ -1180,66 +921,12 @@ export function DashboardCalendarCard({
       ? addDays(toIsoDate(arg.event.end), -1)
       : start;
     const due = rawDue >= start ? rawDue : start;
-
-    if (id.startsWith("wt:")) {
-      const task = (db.workTasks ?? []).find((t) => t.id === id.slice(3));
-      if (!task) {
-        arg.revert();
-        return;
-      }
-      applyReschedule(
-        {
-          kind: "work",
-          id: task.id,
-          title: task.title || task.code,
-          date: start,
-          endDate: due,
-        },
-        start,
-        due,
-      );
+    const target = resolveRescheduleTargetById(db, id, start);
+    if (!target) {
+      arg.revert();
       return;
     }
-
-    if (id.startsWith("prj:")) {
-      const proj = db.projects.find((p) => p.id === id.slice(4));
-      if (!proj) {
-        arg.revert();
-        return;
-      }
-      applyReschedule(
-        {
-          kind: "studio",
-          id: proj.id,
-          title: proj.name,
-          date: start,
-          endDate: due,
-        },
-        start,
-        due,
-      );
-      return;
-    }
-
-    if (id.startsWith("ev:")) {
-      const evId = id.slice(3).split(":")[0];
-      const ev = calendarEventsList.find((e) => e.id === evId);
-      if (!ev) {
-        arg.revert();
-        return;
-      }
-      applyReschedule(
-        {
-          kind: "event",
-          id: ev.id,
-          title: ev.title,
-          date: start,
-          endDate: due,
-        },
-        start,
-        due,
-      );
-    }
+    applyReschedule(target, start, due);
   };
 
   // One-tap status toggles & pipeline advance (fewer clicks!)
@@ -1327,6 +1014,37 @@ export function DashboardCalendarCard({
           ...d,
           reminders: upsert(d.reminders ?? [], rm),
         })),
+    );
+  };
+
+  const snoozeReminderAlert = (rm: CalendarReminder, days = 1) => {
+    const next = snoozeReminder(rm, days, todayStr);
+    setDB((d) => ({
+      ...d,
+      reminders: upsert(d.reminders ?? [], next),
+    }));
+    showUndoToast(`Snoozed "${rm.title || "Reminder"}" +${days}d.`, () =>
+      setDB((d) => ({
+        ...d,
+        reminders: upsert(d.reminders ?? [], rm),
+      })),
+    );
+  };
+
+  const completeOdoAlert = (rm: CalendarReminder) => {
+    const next = completeCarOdoService(rm, undefined, todayStr);
+    setDB((d) => ({
+      ...d,
+      reminders: upsert(d.reminders ?? [], next),
+    }));
+    showUndoToast(
+      `Logged "${rm.title || "Car ODO"}" service · next ${formatOdoKm(next.odoKm)}.`,
+      () =>
+        setDB((d) => ({
+          ...d,
+          reminders: upsert(d.reminders ?? [], rm),
+        })),
+      { variant: "success" },
     );
   };
 
@@ -1948,13 +1666,13 @@ export function DashboardCalendarCard({
               aria-pressed={holidayToggles.popular}
               title="International & Seasonal Popular Days"
               className={cn(
-                "inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[0.7rem] font-semibold transition-all active:scale-95",
+                "inline-flex min-h-[36px] items-center gap-1 rounded-md border px-2.5 py-1 text-[0.7rem] font-semibold transition-all active:scale-95 md:min-h-[30px]",
                 holidayToggles.popular
                   ? "border-sky-500/50 bg-sky-500/20 text-sky-200 light:text-sky-800"
                   : "border-border bg-secondary text-muted-foreground hover:text-foreground",
               )}
             >
-              <Sparkles className="h-3 w-3 shrink-0" />
+              <Star className="h-3 w-3 shrink-0" />
               <span>Popular</span>
             </button>
 
@@ -1964,7 +1682,7 @@ export function DashboardCalendarCard({
               aria-pressed={holidayToggles.reminders}
               title="Car ODO, Birthday & Special Day Reminders"
               className={cn(
-                "inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[0.7rem] font-semibold transition-all active:scale-95",
+                "inline-flex min-h-[36px] items-center gap-1 rounded-md border px-2.5 py-1 text-[0.7rem] font-semibold transition-all active:scale-95 md:min-h-[30px]",
                 holidayToggles.reminders
                   ? "border-positive/50 bg-positive/20 text-positive"
                   : "border-border bg-secondary text-muted-foreground hover:text-foreground",
@@ -1980,7 +1698,7 @@ export function DashboardCalendarCard({
               aria-pressed={holidayToggles.financeDue}
               title="Invoice Due Dates & Quotation Follow-ups"
               className={cn(
-                "inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[0.7rem] font-semibold transition-all active:scale-95",
+                "inline-flex min-h-[36px] items-center gap-1 rounded-md border px-2.5 py-1 text-[0.7rem] font-semibold transition-all active:scale-95 md:min-h-[30px]",
                 holidayToggles.financeDue
                   ? "border-amber-500/50 bg-amber-500/20 text-amber-300 light:text-amber-900"
                   : "border-border bg-secondary text-muted-foreground hover:text-foreground",
@@ -1988,6 +1706,16 @@ export function DashboardCalendarCard({
             >
               <Receipt className="h-3 w-3 shrink-0" />
               <span>Invoices</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setHolidayModalOpen(true)}
+              title="Edit bundled Cambodia Holidays JSON or add custom dates"
+              className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-border bg-secondary px-2.5 py-1 text-[0.7rem] font-semibold text-foreground transition-colors hover:border-primary/45 md:min-h-[30px]"
+            >
+              <Pencil className="h-3 w-3 shrink-0 text-primary" />
+              <span>Holidays JSON</span>
             </button>
           </div>
 
@@ -2021,17 +1749,22 @@ export function DashboardCalendarCard({
         </div>
       </div>
 
-      {/* Pre-Event Popup Alert Banner (Car ODO, Kid Birthdays, Special Days) */}
-      {dueAlerts.length > 0 && (
+      {/* Pre-Event & Overdue Popup Alert Banner (Car ODO, Birthdays, Special Days) */}
+      {(dueAlerts.length > 0 || dueEventAlerts.length > 0) && (
         <div className="mb-3 space-y-2">
           {dueAlerts.map((alert) => {
             const Icon = reminderCategoryIcon(alert.reminder.category);
+            const odoStatus = getCarOdoStatus(alert.reminder);
+            const isOverdue =
+              alert.daysUntil < 0 || Boolean(odoStatus?.isDueByKm);
             const timingLabel =
-              alert.daysUntil === 0
-                ? "Today"
-                : alert.daysUntil === 1
-                  ? "Tomorrow"
-                  : `In ${alert.daysUntil} days`;
+              alert.daysUntil < 0
+                ? `${Math.abs(alert.daysUntil)}d overdue`
+                : alert.daysUntil === 0
+                  ? "Today"
+                  : alert.daysUntil === 1
+                    ? "Tomorrow"
+                    : `In ${alert.daysUntil} days`;
             const odoLabel =
               alert.reminder.category === "car-odo"
                 ? formatOdoKm(alert.reminder.odoKm)
@@ -2039,10 +1772,22 @@ export function DashboardCalendarCard({
             return (
               <div
                 key={`${alert.reminder.id}:${alert.occurrenceDate}`}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-500/45 bg-emerald-500/12 px-3 py-2 text-xs"
+                className={cn(
+                  "flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-3 py-2 text-xs",
+                  isOverdue
+                    ? "border-destructive/50 bg-destructive/12"
+                    : "border-emerald-500/45 bg-emerald-500/12",
+                )}
               >
                 <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-emerald-500/40 bg-emerald-500/20 text-emerald-300 light:text-emerald-800">
+                  <span
+                    className={cn(
+                      "grid h-8 w-8 shrink-0 place-items-center rounded-xl border",
+                      isOverdue
+                        ? "border-destructive/40 bg-destructive/20 text-destructive"
+                        : "border-emerald-500/40 bg-emerald-500/20 text-emerald-300 light:text-emerald-800",
+                    )}
+                  >
                     <Icon className="h-4 w-4" />
                   </span>
                   <div className="min-w-0">
@@ -2050,7 +1795,14 @@ export function DashboardCalendarCard({
                       <span className="truncate font-semibold text-foreground">
                         {alert.reminder.title || "Reminder"}
                       </span>
-                      <span className="font-num rounded-md bg-emerald-500/25 px-2 py-0.5 text-[0.65rem] font-bold text-emerald-200 light:text-emerald-900">
+                      <span
+                        className={cn(
+                          "font-num rounded-md px-2 py-0.5 text-[0.65rem] font-bold",
+                          isOverdue
+                            ? "bg-destructive/25 text-destructive"
+                            : "bg-emerald-500/25 text-emerald-200 light:text-emerald-900",
+                        )}
+                      >
                         {timingLabel}
                       </span>
                       {odoLabel && (
@@ -2061,16 +1813,35 @@ export function DashboardCalendarCard({
                     </div>
                     <p className="truncate text-[0.7rem] text-muted-foreground">
                       {shortDate(alert.occurrenceDate)}
+                      {odoStatus ? ` · ${odoStatus.label}` : ""}
                       {alert.reminder.notes ? ` · ${alert.reminder.notes}` : ""}
                     </p>
                   </div>
                 </div>
 
-                <div className="flex shrink-0 items-center gap-1.5">
+                <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                  {alert.reminder.category === "car-odo" && (
+                    <button
+                      type="button"
+                      onClick={() => completeOdoAlert(alert.reminder)}
+                      className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-positive/45 bg-positive/15 px-2.5 py-1 text-[0.68rem] font-semibold text-positive transition-colors hover:bg-positive/25 md:min-h-[32px]"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <span>Service Done</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => snoozeReminderAlert(alert.reminder, 1)}
+                    className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-border bg-card/80 px-2.5 py-1 text-[0.68rem] font-semibold text-foreground transition-colors hover:border-primary/60 md:min-h-[32px]"
+                  >
+                    <RotateCcw className="h-3 w-3 text-muted-foreground" />
+                    <span>+1d</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => openEditReminder(alert.reminder)}
-                    className="min-h-[32px] rounded-lg border border-border bg-card/80 px-2.5 py-1 text-[0.68rem] font-semibold text-foreground transition-colors hover:border-primary/60"
+                    className="min-h-[44px] rounded-lg border border-border bg-card/80 px-2.5 py-1 text-[0.68rem] font-semibold text-foreground transition-colors hover:border-primary/60 md:min-h-[32px]"
                   >
                     {alert.reminder.category === "car-odo"
                       ? "Update ODO"
@@ -2082,7 +1853,82 @@ export function DashboardCalendarCard({
                       dismissReminderAlert(alert.reminder, alert.occurrenceDate)
                     }
                     aria-label={`Dismiss ${alert.reminder.title}`}
-                    className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
+                    className="grid h-11 w-11 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground md:h-8 md:w-8"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+
+          {dueEventAlerts.slice(0, 3).map((alert) => {
+            const isOverdue = alert.daysUntil < 0;
+            const timingLabel =
+              alert.daysUntil < 0
+                ? `${Math.abs(alert.daysUntil)}d overdue`
+                : alert.daysUntil === 0
+                  ? "Today"
+                  : alert.daysUntil === 1
+                    ? "Tomorrow"
+                    : `In ${alert.daysUntil} days`;
+            return (
+              <div
+                key={`ev:${alert.event.id}:${alert.occurrenceDate}`}
+                className={cn(
+                  "flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-3 py-2 text-xs",
+                  isOverdue
+                    ? "border-destructive/45 bg-destructive/10"
+                    : "border-primary/40 bg-primary/10",
+                )}
+              >
+                <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-primary/40 bg-primary/20 text-primary">
+                    <Flag className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="truncate font-semibold text-foreground">
+                        {alert.event.title}
+                      </span>
+                      <span
+                        className={cn(
+                          "font-num rounded-md px-2 py-0.5 text-[0.65rem] font-bold",
+                          isOverdue
+                            ? "bg-destructive/25 text-destructive"
+                            : "bg-primary/20 text-primary",
+                        )}
+                      >
+                        {timingLabel}
+                      </span>
+                    </div>
+                    <p className="truncate text-[0.7rem] text-muted-foreground">
+                      {alert.event.scope} · {alert.event.kind} ·{" "}
+                      {shortDate(alert.occurrenceDate)}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => openEditEvent(alert.event)}
+                    className="min-h-[44px] rounded-lg border border-border bg-card/80 px-2.5 py-1 text-[0.68rem] font-semibold text-foreground transition-colors hover:border-primary/60 md:min-h-[32px]"
+                  >
+                    Open
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Dismiss ${alert.event.title}`}
+                    onClick={() =>
+                      setDB((d) => ({
+                        ...d,
+                        events: upsert(d.events ?? [], {
+                          ...alert.event,
+                          dismissedForDate: alert.occurrenceDate,
+                        }),
+                      }))
+                    }
+                    className="grid h-11 w-11 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground md:h-8 md:w-8"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -2443,40 +2289,64 @@ export function DashboardCalendarCard({
 
                         if (entry.kind === "finance") {
                           const f = entry.finance;
+                          const resTarget = resolveRescheduleTargetById(
+                            db,
+                            f.id,
+                            f.date,
+                          );
                           return (
-                            <button
+                            <div
                               key={entry.id}
-                              type="button"
-                              onClick={() =>
-                                navigate({
-                                  to: "/invoices/$id",
-                                  params: { id: f.invoiceId },
-                                })
+                              onTouchStart={() =>
+                                resTarget && startLongPress(resTarget)
                               }
+                              onTouchEnd={cancelLongPress}
+                              onTouchMove={cancelLongPress}
                               className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-2 text-left text-xs"
                             >
-                              <div className="flex min-w-0 items-center gap-2">
-                                <Receipt
-                                  className={cn(
-                                    "h-4 w-4 shrink-0",
-                                    f.overdue
-                                      ? "text-destructive"
-                                      : "text-amber-400",
-                                  )}
-                                />
-                                <div className="min-w-0">
-                                  <p className="truncate font-semibold text-foreground">
-                                    {f.title}
-                                  </p>
-                                  <p className="truncate text-[0.68rem] text-muted-foreground">
-                                    {f.subtitle}
-                                  </p>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  navigate({
+                                    to: "/invoices/$id",
+                                    params: { id: f.invoiceId },
+                                  })
+                                }
+                                className="flex min-w-0 flex-1 items-center justify-between gap-2 text-left"
+                              >
+                                <div className="flex min-w-0 items-center gap-2">
+                                  <Receipt
+                                    className={cn(
+                                      "h-4 w-4 shrink-0",
+                                      f.overdue
+                                        ? "text-destructive"
+                                        : "text-amber-400",
+                                    )}
+                                  />
+                                  <div className="min-w-0">
+                                    <p className="truncate font-semibold text-foreground">
+                                      {f.title}
+                                    </p>
+                                    <p className="truncate text-[0.68rem] text-muted-foreground">
+                                      {f.subtitle}
+                                    </p>
+                                  </div>
                                 </div>
-                              </div>
-                              <span className="font-num shrink-0 font-bold text-foreground">
-                                {f.amountLabel}
-                              </span>
-                            </button>
+                                <span className="font-num shrink-0 font-bold text-foreground">
+                                  {f.amountLabel}
+                                </span>
+                              </button>
+                              {resTarget && (
+                                <button
+                                  type="button"
+                                  aria-label={`Reschedule ${f.title}`}
+                                  onClick={() => openReschedule(resTarget)}
+                                  className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground md:h-10 md:w-10"
+                                >
+                                  <CalendarClock className="h-4 w-4" />
+                                </button>
+                              )}
+                            </div>
                           );
                         }
 
@@ -2858,7 +2728,7 @@ export function DashboardCalendarCard({
                       "reminder",
                     )
                   }
-                  className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-positive/40 bg-positive/15 px-2.5 text-[0.7rem] font-semibold text-positive"
+                  className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-positive/40 bg-positive/15 px-3 text-[0.7rem] font-semibold text-positive"
                 >
                   <Bell className="h-3 w-3" />
                   <span>+ Alert</span>
@@ -2868,7 +2738,7 @@ export function DashboardCalendarCard({
                   onClick={() =>
                     openCreateOnRange(selectedMobileDate, selectedMobileDate)
                   }
-                  className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-primary px-3 text-[0.7rem] font-semibold text-primary-foreground"
+                  className="inline-flex min-h-[44px] items-center gap-1 rounded-lg bg-primary px-3 text-[0.7rem] font-semibold text-primary-foreground"
                 >
                   <Plus className="h-3 w-3" />
                   <span>Add</span>
@@ -2887,42 +2757,68 @@ export function DashboardCalendarCard({
               </p>
             ) : (
               <div className="space-y-1.5">
-                {selectedAgenda.finance.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() =>
-                      navigate({
-                        to: "/invoices/$id",
-                        params: { id: item.invoiceId },
-                      })
-                    }
-                    className={cn(
-                      "flex min-h-[44px] w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-xs transition-colors",
-                      item.overdue
-                        ? "border-destructive/45 bg-destructive/12 text-foreground"
-                        : "border-amber-500/40 bg-amber-500/12 text-foreground",
-                    )}
-                  >
-                    <div className="flex min-w-0 items-center gap-2">
-                      <Receipt
-                        className={cn(
-                          "h-3.5 w-3.5 shrink-0",
-                          item.overdue ? "text-destructive" : "text-amber-400",
-                        )}
-                      />
-                      <div className="min-w-0">
-                        <p className="truncate font-semibold">{item.title}</p>
-                        <p className="truncate text-[0.68rem] text-muted-foreground">
-                          {item.subtitle}
-                        </p>
-                      </div>
+                {selectedAgenda.finance.map((item) => {
+                  const resTarget = resolveRescheduleTargetById(
+                    db,
+                    item.id,
+                    item.date,
+                  );
+                  return (
+                    <div
+                      key={item.id}
+                      onTouchStart={() =>
+                        resTarget && startLongPress(resTarget)
+                      }
+                      onTouchEnd={cancelLongPress}
+                      onTouchMove={cancelLongPress}
+                      className={cn(
+                        "flex min-h-[44px] w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-xs transition-colors",
+                        item.overdue
+                          ? "border-destructive/45 bg-destructive/12 text-foreground"
+                          : "border-amber-500/40 bg-amber-500/12 text-foreground",
+                      )}
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          navigate({
+                            to: "/invoices/$id",
+                            params: { id: item.invoiceId },
+                          })
+                        }
+                        className="flex min-w-0 flex-1 items-center justify-between gap-2 text-left"
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <Receipt
+                            className={cn(
+                              "h-3.5 w-3.5 shrink-0",
+                              item.overdue ? "text-destructive" : "text-amber-400",
+                            )}
+                          />
+                          <div className="min-w-0">
+                            <p className="truncate font-semibold">{item.title}</p>
+                            <p className="truncate text-[0.68rem] text-muted-foreground">
+                              {item.subtitle}
+                            </p>
+                          </div>
+                        </div>
+                        <span className="font-num shrink-0 text-[0.68rem] font-bold text-foreground">
+                          {item.amountLabel}
+                        </span>
+                      </button>
+                      {resTarget && (
+                        <button
+                          type="button"
+                          aria-label={`Reschedule ${item.title}`}
+                          onClick={() => openReschedule(resTarget)}
+                          className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
+                        >
+                          <CalendarClock className="h-4 w-4" />
+                        </button>
+                      )}
                     </div>
-                    <span className="font-num shrink-0 text-[0.68rem] font-bold text-foreground">
-                      {item.amountLabel}
-                    </span>
-                  </button>
-                ))}
+                  );
+                })}
                 {selectedAgenda.specials.map((sp) => (
                   <div
                     key={sp.id}
@@ -4537,25 +4433,46 @@ export function DashboardCalendarCard({
             </label>
           </div>
 
-          <Btn
-            type="button"
-            variant="gold"
-            className="w-full justify-center py-2.5"
-            onClick={() => {
-              const ics = buildIcsFromDB(db, {
-                includeKhHolidays: icsIncludeHolidays,
-                includeThngaiSel: icsIncludeSel,
-                includePopularDays: holidayToggles.popular,
-              });
-              downloadIcsFile(`rothvan-schedule-${todayStr}.ics`, ics);
-              toast.success(
-                "Downloaded .ics file — open it in iPhone Calendar.",
-              );
-            }}
-          >
-            <Download className="h-4 w-4" />
-            Download Full Schedule (.ics)
-          </Btn>
+          <div className="space-y-2">
+            <Btn
+              type="button"
+              variant="gold"
+              className="min-h-[44px] w-full justify-center py-2.5"
+              onClick={() => {
+                const ics = buildIcsFromDB(db, {
+                  includeKhHolidays: icsIncludeHolidays,
+                  includeThngaiSel: icsIncludeSel,
+                  includePopularDays: holidayToggles.popular,
+                });
+                downloadIcsFile(`rothvan-schedule-${todayStr}.ics`, ics);
+                toast.success(
+                  "Downloaded .ics file — open it in iPhone Calendar.",
+                );
+              }}
+            >
+              <Download className="h-4 w-4" />
+              Download Full Schedule (.ics)
+            </Btn>
+            <Btn
+              type="button"
+              className="min-h-[44px] w-full justify-center py-2.5"
+              onClick={() => {
+                const ics = buildKhHolidaysSubscriptionIcs({
+                  includeKhHolidays: icsIncludeHolidays,
+                  includeThngaiSel: icsIncludeSel,
+                  includePopularDays: holidayToggles.popular,
+                  holidayOverrides: db.settings.holidayOverrides,
+                });
+                downloadIcsFile(`rothvan-kh-holidays-${todayStr}.ics`, ics);
+                toast.success(
+                  "Downloaded Cambodia Holidays & ថ្ងៃសីល (.ics).",
+                );
+              }}
+            >
+              <Flag className="h-4 w-4 text-primary" />
+              Download KH Holidays &amp; ថ្ងៃសីល (.ics)
+            </Btn>
+          </div>
 
           <div className="space-y-2 border-t border-border/70 pt-3">
             <p className="font-semibold text-foreground">
@@ -4570,7 +4487,7 @@ export function DashboardCalendarCard({
                 <div className="flex flex-wrap items-center gap-2">
                   <a
                     href={webcalUrl}
-                    className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-primary/45 bg-primary/15 px-3 text-xs font-semibold text-primary hover:bg-primary/25"
+                    className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-primary/45 bg-primary/15 px-3 text-xs font-semibold text-primary hover:bg-primary/25"
                   >
                     <ExternalLink className="h-3.5 w-3.5" />
                     Subscribe on iPhone
@@ -4583,7 +4500,7 @@ export function DashboardCalendarCard({
                         toast.success("Copied calendar subscription URL.");
                       }
                     }}
-                    className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-border bg-secondary px-3 text-xs font-semibold text-foreground hover:border-primary/45"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-border bg-secondary px-3 text-xs font-semibold text-foreground hover:border-primary/45"
                   >
                     <Copy className="h-3.5 w-3.5" />
                     Copy URL
@@ -4594,6 +4511,13 @@ export function DashboardCalendarCard({
           </div>
         </div>
       </Modal>
+
+      <HolidayEditorModal
+        open={holidayModalOpen}
+        onClose={() => setHolidayModalOpen(false)}
+        year={visibleYear}
+        db={db}
+      />
 
       <MediaLightboxViewer
         item={mediaPreview?.item ?? null}

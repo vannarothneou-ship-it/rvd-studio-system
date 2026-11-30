@@ -294,6 +294,23 @@ export const reminderSchema = z.object({
   dismissedForDate: z.string().optional(),
 });
 
+export const holidayKindSchema = z.enum(["kh-public", "sel", "popular"]);
+
+export const holidayCustomEntrySchema = z.object({
+  id: z.string().min(1),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  title: z.string().trim().min(1).max(160),
+  khTitle: z.string().trim().max(160).optional(),
+  detail: z.string().trim().max(300).optional(),
+  kind: holidayKindSchema.default("kh-public"),
+  repeatYearly: z.boolean().optional(),
+});
+
+export const holidayOverridesSchema = z.object({
+  hiddenIds: z.array(z.string()).default([]),
+  custom: z.array(holidayCustomEntrySchema).default([]),
+});
+
 export const settingsRecordSchema = z.object({
   id: z.literal("default").default("default"),
   businessName: z.string(),
@@ -325,12 +342,18 @@ export const settingsRecordSchema = z.object({
   portfolioHeadline: z.string().optional(),
   portfolioBio: z.string().optional(),
   lastBackupAt: z.string().optional(),
+  holidayOverrides: holidayOverridesSchema.optional(),
   notifications: z
     .object({
       inAppPopups: z.boolean().optional(),
       webPushEnabled: z.boolean().optional(),
       telegramEnabled: z.boolean().optional(),
       telegramChatId: z.string().optional(),
+      dailyBriefWebPush: z.boolean().optional(),
+      dailyBriefTelegram: z.boolean().optional(),
+      dailyBriefTime: z.string().optional(),
+      lastDailyBriefSentDate: z.string().optional(),
+      webPushSubscribedEndpoint: z.string().optional(),
     })
     .optional(),
 });
@@ -452,6 +475,8 @@ export type AttachmentRecord = FileRecord;
 export type NoteRecord = z.infer<typeof noteSchema>;
 export type ReminderRecord = z.infer<typeof reminderSchema>;
 export type SettingsRecord = z.infer<typeof settingsRecordSchema>;
+export type HolidayOverrideEntry = z.infer<typeof holidayCustomEntrySchema>;
+export type HolidayOverrides = z.infer<typeof holidayOverridesSchema>;
 export type ActivityLogRecord = z.infer<typeof activityLogSchema>;
 export type SyncQueueEntity = z.infer<typeof syncQueueEntitySchema>;
 export type SyncQueueOperation = z.infer<typeof syncQueueOperationSchema>;

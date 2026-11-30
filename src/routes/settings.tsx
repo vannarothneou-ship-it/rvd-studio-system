@@ -32,11 +32,14 @@ import {
 import { LEDGER_QUERY_KEYS, useBackupStatusQuery } from "@/lib/ledger-queries";
 import {
   collectDueNotificationAlerts,
-  dispatchBrowserNotification,
   fetchTelegramServerStatus,
+  fetchWebPushServerStatus,
   getWebNotificationSupport,
-  requestWebNotificationPermission,
+  sendDailyBriefTelegram,
+  sendDailyBriefWebPush,
   sendTelegramAlert,
+  sendWebPushOrLocalNotification,
+  subscribeToWebPush,
 } from "@/lib/notifications";
 import { usePWAInstall } from "@/lib/usePWAInstall";
 import {
@@ -140,7 +143,14 @@ function Page() {
     configured: boolean;
     hasDefaultChatId: boolean;
   } | null>(null);
+  const [webPushServer, setWebPushServer] = useState<{
+    configured: boolean;
+    vapidPublicKey: string | null;
+  } | null>(null);
   const [tgSending, setTgSending] = useState(false);
+  const [briefSending, setBriefSending] = useState<"push" | "telegram" | null>(
+    null,
+  );
   const [supabaseStatus, setSupabaseStatus] =
     useState<SupabaseServerStatus | null>(null);
   const [supabaseSession, setSupabaseSessionState] =
@@ -156,6 +166,7 @@ function Page() {
 
   useEffect(() => {
     void fetchTelegramServerStatus().then(setTgServerStatus);
+    void fetchWebPushServerStatus().then(setWebPushServer);
     void fetchSupabaseServerStatus().then(setSupabaseStatus);
     void ledgerRepository.getPendingSyncCount().then(setPendingSyncCount);
     const unsubSession = subscribeSupabaseSession((nextSession) => {
@@ -197,6 +208,10 @@ function Page() {
     webPushEnabled: false,
     telegramEnabled: false,
     telegramChatId: "",
+    dailyBriefWebPush: false,
+    dailyBriefTelegram: false,
+    dailyBriefTime: "08:00",
+    webPushSubscribedEndpoint: "",
   };
 
   const updateNotif = (
@@ -207,29 +222,77 @@ function Page() {
       webPushEnabled: notif.webPushEnabled ?? false,
       telegramEnabled: notif.telegramEnabled ?? false,
       telegramChatId: notif.telegramChatId ?? "",
+      dailyBriefWebPush: notif.dailyBriefWebPush ?? false,
+      dailyBriefTelegram: notif.dailyBriefTelegram ?? false,
+      dailyBriefTime: notif.dailyBriefTime ?? "08:00",
+      ...(notif.webPushSubscribedEndpoint
+        ? { webPushSubscribedEndpoint: notif.webPushSubscribedEndpoint }
+        : {}),
       ...patch,
     });
   };
 
   const handleEnableWebPush = async () => {
-    const perm = await requestWebNotificationPermission();
-    setWebNotifSupport(getWebNotificationSupport());
-    if (perm === "granted") {
-      updateNotif({ webPushEnabled: true });
-      await dispatchBrowserNotification(
-        "RothVan Ledger notifications enabled",
-        "You will receive alerts for due invoices, milestones, and car ODO reminders.",
-        "/calendar",
+    const sub = await subscribeToWebPush();
+    const support = getWebNotificationSupport();
+    setWebNotifSupport(support);
+    if (sub.ok) {
+      updateNotif({
+        webPushEnabled: true,
+        ...(sub.mode === "vapid" && sub.endpoint
+          ? { webPushSubscribedEndpoint: sub.endpoint }
+          : {}),
+      });
+      await sendWebPushOrLocalNotification({
+        action: "test",
+        title: "RothVan Ledger notifications enabled",
+        body:
+          sub.mode === "vapid"
+            ? "Web Push (VAPID) is subscribed for due invoices, milestones & ODO alerts."
+            : "You will receive browser alerts for due invoices, milestones, and car ODO reminders.",
+        url: "/calendar",
+        tag: "rothvan-push-test",
+      });
+      toast.success(
+        sub.mode === "vapid"
+          ? "Web Push subscribed and test sent."
+          : "Browser notifications enabled.",
       );
-      toast.success("Browser notifications enabled.");
-    } else if (perm === "denied") {
+    } else if (support.permission === "denied") {
       toast.error(
         "Notifications are blocked in browser settings for this site.",
       );
-    } else if (perm === "unsupported") {
+    } else if (support.permission === "unsupported") {
       toast.info(
         "Browser notifications are unavailable here. On iPhone, add the app to your Home Screen first.",
       );
+    }
+  };
+
+  const handleSendDailyBrief = async (channel: "push" | "telegram") => {
+    setBriefSending(channel);
+    try {
+      if (channel === "push") {
+        const res = await sendDailyBriefWebPush(db);
+        if (res.ok) {
+          toast.success(
+            res.channel === "vapid"
+              ? "Daily Brief sent via Web Push."
+              : "Displayed Daily Brief notification.",
+          );
+        } else {
+          toast.error(res.error || "Enable browser notifications first.");
+        }
+      } else {
+        const res = await sendDailyBriefTelegram(db);
+        if (res.ok) {
+          toast.success("Sent Daily Brief to Telegram.");
+        } else {
+          toast.error(res.error || "Could not send Daily Brief to Telegram.");
+        }
+      }
+    } finally {
+      setBriefSending(null);
     }
   };
 
@@ -927,6 +990,24 @@ function Page() {
               />
             </label>
 
+            <div className="flex flex-wrap items-center gap-2 text-[0.72rem]">
+              <span
+                className={
+                  webPushServer?.configured
+                    ? "rounded-lg border border-positive/35 bg-positive/12 px-2 py-0.5 font-medium text-positive"
+                    : "rounded-lg border border-border bg-secondary px-2 py-0.5 font-medium text-muted-foreground"
+                }
+              >
+                {webPushServer === null
+                  ? "Checking Web Push server…"
+                  : webPushServer.configured
+                    ? notif.webPushSubscribedEndpoint
+                      ? "VAPID Web Push subscribed"
+                      : "VAPID Web Push configured"
+                    : "Local browser SW alerts"}
+              </span>
+            </div>
+
             <div className="flex flex-wrap gap-2 pt-1">
               <Btn
                 type="button"
@@ -937,6 +1018,16 @@ function Page() {
                 {webNotifSupport.permission === "granted"
                   ? "Send test browser pop-up"
                   : "Enable browser alerts"}
+              </Btn>
+              <Btn
+                type="button"
+                variant="gold"
+                disabled={briefSending !== null}
+                onClick={() => void handleSendDailyBrief("push")}
+                className="min-h-[44px] px-3.5 text-xs"
+              >
+                <Send className="h-3.5 w-3.5" />
+                {briefSending === "push" ? "Sending…" : "Send Daily Brief"}
               </Btn>
             </div>
           </div>
@@ -1006,14 +1097,80 @@ function Page() {
               </Btn>
               <Btn
                 type="button"
-                variant="gold"
                 disabled={tgSending}
                 onClick={() => void handleSendTelegramTest(true)}
                 className="min-h-[44px] px-3 text-xs"
               >
-                <Bell className="h-3.5 w-3.5" />
+                <Bell className="h-3.5 w-3.5 text-primary" />
                 Send due summary
               </Btn>
+              <Btn
+                type="button"
+                variant="gold"
+                disabled={briefSending !== null}
+                onClick={() => void handleSendDailyBrief("telegram")}
+                className="min-h-[44px] px-3 text-xs"
+              >
+                <Send className="h-3.5 w-3.5" />
+                {briefSending === "telegram"
+                  ? "Sending…"
+                  : "Send Daily Brief"}
+              </Btn>
+            </div>
+          </div>
+
+          <div className="space-y-2.5 rounded-2xl border border-border/75 bg-muted/25 p-3.5 md:col-span-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-sm font-semibold text-foreground">
+                  Automatic Daily Brief schedule
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Dispatches once per day after your chosen time when the app is
+                  opened
+                </p>
+              </div>
+              <label className="flex items-center gap-2 text-xs font-medium text-foreground">
+                <span>After</span>
+                <input
+                  type="time"
+                  className="field font-num w-auto px-2.5 py-1.5 text-xs"
+                  value={notif.dailyBriefTime ?? "08:00"}
+                  onChange={(e) =>
+                    updateNotif({ dailyBriefTime: e.target.value || "08:00" })
+                  }
+                />
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2 border-t border-border/60 pt-2.5 sm:grid-cols-2">
+              <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-3 rounded-xl border border-border/60 bg-card/40 px-3 py-2">
+                <span className="text-xs font-semibold text-foreground">
+                  Auto-send Daily Brief via Web Push
+                </span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(notif.dailyBriefWebPush)}
+                  onChange={(e) =>
+                    updateNotif({ dailyBriefWebPush: e.target.checked })
+                  }
+                  className="h-5 w-5 accent-primary"
+                />
+              </label>
+
+              <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-3 rounded-xl border border-border/60 bg-card/40 px-3 py-2">
+                <span className="text-xs font-semibold text-foreground">
+                  Auto-send Daily Brief via Telegram
+                </span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(notif.dailyBriefTelegram)}
+                  onChange={(e) =>
+                    updateNotif({ dailyBriefTelegram: e.target.checked })
+                  }
+                  className="h-5 w-5 accent-primary"
+                />
+              </label>
             </div>
           </div>
         </div>

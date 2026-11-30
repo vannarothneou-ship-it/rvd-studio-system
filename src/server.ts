@@ -8,6 +8,7 @@ import { handleCalendarIcsRequest } from "./lib/ics-endpoint";
 import { handleScanReceiptRequest } from "./lib/receipt-scanner";
 import { handleSupabaseRequest } from "./lib/supabase-server";
 import { handleTelegramNotifyRequest } from "./lib/telegram-notify";
+import { handleWebPushRequest } from "./lib/web-push-server";
 
 type ServerEntry = {
   fetch: (
@@ -79,6 +80,9 @@ export default {
       }
       if (url.pathname === "/api/telegram-notify") {
         return await handleTelegramNotifyRequest(request, env);
+      }
+      if (url.pathname === "/api/web-push") {
+        return await handleWebPushRequest(request, env);
       }
       if (url.pathname === "/api/supabase") {
         return await handleSupabaseRequest(request, env);

@@ -312,6 +312,8 @@ export function getCarOdoStatus(
   };
 }
 
+const OVERDUE_LOOKBACK_DAYS = 30;
+
 export function getDueReminders(
   reminders: CalendarReminder[],
   refIso: string = today(),
@@ -327,7 +329,9 @@ export function getDueReminders(
     const dueByKm = Boolean(
       odoStatus && (odoStatus.isDueByKm || odoStatus.isApproachingByKm),
     );
-    if ((days >= 0 && days <= windowDays) || (dueByKm && days >= 0)) {
+    const inDateWindow =
+      days >= -OVERDUE_LOOKBACK_DAYS && days <= windowDays;
+    if (inDateWindow || dueByKm) {
       out.push({ reminder: rm, occurrenceDate: occ, daysUntil: days });
     }
   }
@@ -346,11 +350,54 @@ export function getDueCalendarEvents(
     if (ev.dismissedForDate === occ) continue;
     const days = daysUntilIso(occ, refIso);
     const windowDays = Math.max(0, Number(ev.notifyDaysBefore) || 0);
-    if (days >= 0 && days <= windowDays) {
+    if (days >= -OVERDUE_LOOKBACK_DAYS && days <= windowDays) {
       out.push({ event: ev, occurrenceDate: occ, daysUntil: days });
     }
   }
   return out.sort((a, b) => a.daysUntil - b.daysUntil);
+}
+
+export function snoozeReminder(
+  rm: CalendarReminder,
+  days: number,
+  refIso: string = today(),
+): CalendarReminder {
+  const cleanDays = Math.max(1, Math.round(days));
+  const rec = resolveRecurrence(rm);
+  if (rec !== "none") {
+    const occ = nextOccurrenceDate(rm, refIso);
+    return {
+      ...rm,
+      dismissedForDate: occ,
+    };
+  }
+  const anchor = rm.date && rm.date > refIso ? rm.date : refIso;
+  return {
+    ...rm,
+    date: addDays(anchor, cleanDays),
+    dismissedForDate: "",
+  };
+}
+
+export function completeCarOdoService(
+  rm: CalendarReminder,
+  servicedKm?: number,
+  refIso: string = today(),
+): CalendarReminder {
+  const current =
+    servicedKm !== undefined && Number.isFinite(servicedKm) && servicedKm > 0
+      ? Math.round(servicedKm)
+      : Math.round(rm.currentOdoKm || rm.odoKm || 0);
+  const step = Math.max(500, Math.round(rm.intervalKm || 5000));
+  const nextTargetKm = current > 0 ? current + step : (rm.odoKm ?? step);
+  return {
+    ...rm,
+    ...(current > 0 ? { currentOdoKm: current } : {}),
+    odoKm: nextTargetKm,
+    intervalKm: step,
+    date: addDays(refIso, 180),
+    dismissedForDate: "",
+  };
 }
 
 export function formatOdoKm(odoKm?: number): string {
