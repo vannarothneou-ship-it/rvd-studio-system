@@ -6,7 +6,7 @@ import {
 } from "@tanstack/react-query";
 import type { BackupStatus } from "@/lib/backup-status";
 import type { ActivityLogRecord, NoteRecord } from "@/lib/schemas";
-import { getDB, setDB, type DB } from "@/lib/store";
+import { getDB, type DB } from "@/lib/store";
 
 async function loadRepository() {
   const mod = await import("@/lib/repository");
@@ -54,8 +54,12 @@ export function useBackupStatusQuery() {
 }
 
 /**
- * Optimistic mutation hook for any DB transformation — updates TanStack Query cache
- * and reactive store synchronously, rolls back cleanly on error, and persists to Dexie.
+ * Persist a DB transformation through the repository.
+ *
+ * This intentionally uses a persist-first flow: applying the updater in onMutate
+ * and again in mutationFn applies non-idempotent changes twice (for example,
+ * appending a transaction or incrementing a balance). The cache is refreshed only
+ * after the repository confirms the saved snapshot.
  */
 export function useOptimisticLedgerMutation<TVariables = void>(options?: {
   activity?: (vars: TVariables) => Omit<ActivityLogRecord, "id" | "timestamp">;
@@ -65,8 +69,7 @@ export function useOptimisticLedgerMutation<TVariables = void>(options?: {
   return useMutation<
     DB,
     Error,
-    { updater: (prev: DB) => DB; variables?: TVariables },
-    { previousSnapshot: DB }
+    { updater: (prev: DB) => DB; variables?: TVariables }
   >({
     mutationFn: async ({ updater, variables }) => {
       const prev = getDB();
@@ -78,23 +81,13 @@ export function useOptimisticLedgerMutation<TVariables = void>(options?: {
       const repo = await loadRepository();
       return repo.saveSnapshot(next, activity);
     },
-    onMutate: async ({ updater }) => {
+    onMutate: async () => {
       await queryClient.cancelQueries({ queryKey: LEDGER_QUERY_KEYS.root });
-      const previousSnapshot = getDB();
-      let nextSnapshot = previousSnapshot;
-      setDB((cur) => {
-        nextSnapshot = updater(cur);
-        return nextSnapshot;
-      });
-      syncSnapshotToQueryClient(queryClient, nextSnapshot);
-      return { previousSnapshot };
     },
-    onError: (_err, _vars, context) => {
-      if (context?.previousSnapshot) {
-        const rollback = context.previousSnapshot;
-        setDB(() => rollback);
-        syncSnapshotToQueryClient(queryClient, rollback);
-      }
+    onError: () => {
+      // Keep the query cache aligned with the last committed store snapshot.
+      // Avoid restoring a stale snapshot if another mutation succeeded in flight.
+      syncSnapshotToQueryClient(queryClient, getDB());
     },
     onSuccess: (saved) => {
       syncSnapshotToQueryClient(queryClient, saved);
