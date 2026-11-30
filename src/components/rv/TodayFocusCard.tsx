@@ -14,7 +14,7 @@ import {
   FolderKanban,
   Layers3,
 } from "lucide-react";
-import { Glass, SlidingTabs } from "@/components/rv/ui";
+import { SlidingTabs } from "@/components/rv/ui";
 import {
   getTodayActionQueue,
   type TodayActionItem,
@@ -271,15 +271,15 @@ export function TodayFocusCard({
 
   if (queue.length === 0) {
     return (
-      <Glass className={cn("py-3.5", className)}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      <section className={cn("border-b border-border/70 pb-4", className)}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <CheckCircle2 className="h-4.5 w-4.5 shrink-0 text-positive" />
             <p className="text-sm font-semibold text-foreground">
-              All caught up for today
+              You're clear for now
             </p>
             <span className="hidden text-xs text-muted-foreground sm:inline">
-              · No overdue invoices, urgent tasks, or due alerts
+              No overdue invoices, urgent tasks, or due alerts
             </span>
           </div>
           <Link
@@ -289,29 +289,28 @@ export function TodayFocusCard({
             Open calendar <ArrowRight className="h-3.5 w-3.5" />
           </Link>
         </div>
-      </Glass>
+      </section>
     );
   }
 
   return (
-    <Glass {...(className ? { className } : {})}>
-      <div className="mb-3 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+    <section className={cn("border-b border-border/70 pb-4", className)}>
+      <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex min-w-0 items-center gap-2.5">
-          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-primary/35 bg-primary/15 text-primary">
-            <Check className="h-4 w-4" />
-          </span>
           <div className="min-w-0">
+            <p className="mb-1 text-[0.65rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+              Priorities
+            </p>
             <div className="flex items-center gap-2">
-              <h2 className="truncate font-display text-base font-bold leading-tight">
-                Today Focus
+              <h2 className="font-display text-lg font-semibold leading-tight">
+                Needs attention
               </h2>
-              <span className="font-num text-xs font-semibold text-primary">
+              <span className="font-num rounded-md bg-muted px-2 py-0.5 text-xs font-semibold text-foreground">
                 {queue.length}
               </span>
             </div>
-            <p className="truncate text-[0.7rem] text-muted-foreground">
-              Clear due invoices, accepted quotes, work &amp; reminders in one
-              tap
+            <p className="mt-1 text-xs text-muted-foreground">
+              The next actions across your studio, work and schedule
             </p>
           </div>
         </div>
@@ -338,7 +337,7 @@ export function TodayFocusCard({
           No pending items under {scope}.
         </p>
       ) : (
-        <ul className="divide-y divide-border/60">
+        <ul className="divide-y divide-border/60 rounded-xl border border-border/70 bg-card/50 px-3 sm:px-4">
           {visible.map((item) => {
             const Icon =
               item.kind === "invoice" || item.kind === "quote"
@@ -363,7 +362,7 @@ export function TodayFocusCard({
             return (
               <li
                 key={item.id}
-                className="flex flex-wrap items-center justify-between gap-2.5 py-2.5 sm:flex-nowrap"
+                className="flex flex-wrap items-center justify-between gap-3 py-3 sm:flex-nowrap"
               >
                 <div className="flex min-w-0 flex-1 items-center gap-2.5">
                   {item.kind === "work" ? (
@@ -529,6 +528,6 @@ export function TodayFocusCard({
           </button>
         </div>
       )}
-    </Glass>
+    </section>
   );
 }

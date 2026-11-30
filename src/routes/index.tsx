@@ -819,6 +819,13 @@ function CommandDashboard() {
     <>
       <PageHeader title="Today" owner={db.settings.ownerName} />
 
+      <TodayFocusCard
+        db={db}
+        hideBalances={hideBalances}
+        onOpenWorkTask={(task) => setWorkTaskDraft(task)}
+        className="mb-5"
+      />
+
       {/* Today on Your Calendar compact strip */}
       <Glass className="mb-4 py-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1004,18 +1011,6 @@ function CommandDashboard() {
 
       {(() => {
         const homeWidgets: BentoWidgetDef[] = [
-          {
-            id: "todayFocus",
-            title: "Today's focus & actions",
-            defaultSpan: 12,
-            render: () => (
-              <TodayFocusCard
-                db={db}
-                hideBalances={hideBalances}
-                onOpenWorkTask={(task) => setWorkTaskDraft(task)}
-              />
-            ),
-          },
           {
             id: "workspaceCards",
             title: "Workspaces · Studio, Money & Work",
