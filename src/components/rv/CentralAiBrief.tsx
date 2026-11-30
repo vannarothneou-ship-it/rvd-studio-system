@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import {
   AlertTriangle,
   ArrowRight,
-  BrainCircuit,
+  Activity,
   CalendarClock,
   CheckCircle2,
   Flame,
@@ -42,7 +42,7 @@ const AI_TABS: { id: CentralAiTab; label: string; icon: typeof Sparkles }[] = [
   { id: "brief", label: "Brief", icon: Sparkles },
   { id: "forecast", label: "Forecast", icon: TrendingUp },
   { id: "pace", label: "Pace", icon: Flame },
-  { id: "ask", label: "Ask DB", icon: Search },
+  { id: "ask", label: "Ask data", icon: Search },
 ];
 
 const QUICK_PROMPTS = [
@@ -219,21 +219,19 @@ export function CentralAiBrief({
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary">
-            <BrainCircuit className="h-4.5 w-4.5" />
+            <Activity className="h-4.5 w-4.5" />
           </span>
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <h2 className="truncate font-display text-base font-bold sm:text-lg">
-                Central AI Intelligence
+                Studio insights
               </h2>
               <span className="font-num hidden text-[0.68rem] text-muted-foreground sm:inline">
-                · {snapshot.learnedRuleCount} rules · {snapshot.activeWorkCount}{" "}
-                work
+                · {snapshot.activeWorkCount} active work items
               </span>
             </div>
             <p className="truncate text-xs text-muted-foreground">
-              Cross-ledger brief linking cash, invoices, work, goals &amp;
-              reminders
+              A clear view across cash, invoices, work, goals &amp; reminders
             </p>
           </div>
         </div>
@@ -321,7 +319,7 @@ export function CentralAiBrief({
               className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-primary/35 bg-primary/10 px-3 text-xs font-semibold text-primary hover:bg-primary/15 disabled:opacity-50"
             >
               <Sparkles className="h-3.5 w-3.5" />
-              <span>{briefBusy ? "Summarizing…" : "AI Summary"}</span>
+              <span>{briefBusy ? "Writing summary…" : "Generate summary"}</span>
             </button>
           </div>
 
