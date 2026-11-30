@@ -73,20 +73,20 @@ const SIDEBAR_GROUPS = [
     ],
   },
   {
-    label: "Studio & Work",
+    label: "Studio",
     items: [
-      { to: "/studio", label: "Studio Overview", icon: Briefcase },
+      { to: "/studio", label: "Overview", icon: Briefcase },
       { to: "/clients", label: "Clients", icon: Users },
       { to: "/services", label: "Services", icon: Wrench },
-      { to: "/invoices", label: "Documents", icon: FileText },
-      { to: "/finance", label: "Studio Finance", icon: Wallet },
-      { to: "/work", label: "Work & Portfolio", icon: Layers3 },
+      { to: "/invoices", label: "Invoices & docs", icon: FileText },
+      { to: "/finance", label: "Studio money", icon: Wallet },
+      { to: "/work", label: "Creative work", icon: Layers3 },
     ],
   },
   {
-    label: "System",
+    label: "Tools",
     items: [
-      { to: "/more", label: "Notes & More", icon: Grid2x2 },
+      { to: "/more", label: "More tools", icon: Grid2x2 },
       { to: "/settings", label: "Settings", icon: Settings },
     ],
   },
@@ -307,12 +307,12 @@ function ShellInner({ children }: { children: ReactNode }) {
       onTouchEnd={handleTouchEnd}
       className="min-h-[100dvh] pb-[calc(6.25rem+env(safe-area-inset-bottom))] sm:flex sm:pb-0"
     >
-      {/* Desktop Frosted Left Sidebar */}
+      {/* Desktop workspace navigation */}
       <aside
         aria-label="Workspace navigation"
-        className="no-print hidden w-56 shrink-0 flex-col border-r border-border bg-[var(--glass-strong)] px-3 py-4 backdrop-blur-xl sm:sticky sm:top-0 sm:flex sm:h-[100dvh] lg:w-60"
+        className="no-print hidden w-60 shrink-0 flex-col border-r border-border/80 bg-background px-4 py-5 sm:sticky sm:top-0 sm:flex sm:h-[100dvh] xl:w-64"
       >
-        <Link to="/" className="ios-tap mb-4 flex items-center gap-2.5 px-1.5">
+        <Link to="/" className="ios-tap mb-5 flex items-center gap-3 px-1">
           <img
             src="/apple-touch-icon.png"
             alt="RothVan"
@@ -323,7 +323,7 @@ function ShellInner({ children }: { children: ReactNode }) {
               RothVan
             </p>
             <p className="truncate text-[0.68rem] text-muted-foreground">
-              Studio Ledger
+              Creative workspace
             </p>
           </div>
         </Link>
@@ -331,16 +331,16 @@ function ShellInner({ children }: { children: ReactNode }) {
         <button
           type="button"
           onClick={() => openQuickAdd("expense")}
-          className="mb-4 inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl bg-primary px-3 text-xs font-bold text-primary-foreground shadow-[0_8px_20px_-6px_color-mix(in_oklch,var(--primary)_55%,transparent)] transition-transform hover:bg-[var(--primary-hover,var(--primary))] active:scale-97"
+          className="mb-5 inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground transition-colors hover:bg-[var(--primary-hover,var(--primary))] active:scale-[0.98]"
         >
           <Plus className="h-4 w-4" />
           <span>Quick Add</span>
         </button>
 
-        <div className="no-scrollbar flex-1 space-y-5 overflow-y-auto pr-0.5">
+        <div className="no-scrollbar flex-1 space-y-6 overflow-y-auto pr-0.5">
           {SIDEBAR_GROUPS.map((group) => (
             <div key={group.label}>
-              <p className="label-mono mb-1.5 px-2">{group.label}</p>
+              <p className="mb-2 px-2 text-[0.64rem] font-semibold uppercase tracking-[0.14em] text-muted-foreground/75">{group.label}</p>
               <ul className="space-y-0.5">
                 {group.items.map((item) => {
                   const Icon = item.icon;
@@ -353,7 +353,7 @@ function ShellInner({ children }: { children: ReactNode }) {
                         className={cn(
                           "ios-tap flex min-h-[38px] items-center gap-2.5 rounded-xl px-2.5 text-xs font-medium transition-colors",
                           on
-                            ? "bg-primary/15 font-semibold text-primary"
+                            ? "border-primary bg-primary/8 font-semibold text-primary"
                             : "text-muted-foreground hover:bg-accent/70 hover:text-foreground",
                         )}
                       >
@@ -376,7 +376,7 @@ function ShellInner({ children }: { children: ReactNode }) {
       {/* Main Column */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Global Sticky Top Header (Mobile + Desktop) */}
-        <header className="no-print sticky top-0 z-40 w-full border-b border-border bg-[var(--glass-strong)] px-2 pt-[max(0.25rem,env(safe-area-inset-top))] backdrop-blur-xl min-[375px]:px-3 sm:px-5 sm:py-2">
+        <header className="no-print sticky top-0 z-40 w-full border-b border-border bg-background/95 px-2 pt-[max(0.25rem,env(safe-area-inset-top))] backdrop-blur-md min-[375px]:px-3 sm:px-5 sm:py-2">
           <div className="mx-auto flex h-11 max-w-6xl items-center justify-between gap-1 min-[375px]:gap-2 sm:h-10">
             {/* Mobile Brand + Title */}
             <Link
