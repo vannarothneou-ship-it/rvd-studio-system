@@ -186,7 +186,21 @@ export function D3SeriesChart<T>({
 
   useOutsideDismiss(wrapRef, activeIdx !== null, () => setActiveIdx(null));
 
-  const mapped = useMemo(() => rows.map(mapRow), [rows, mapRow]);
+  const mapped = useMemo(
+    () =>
+      rows.map((row, index) => {
+        const datum = mapRow(row, index);
+        return {
+          ...datum,
+          primary: Number.isFinite(datum.primary) ? datum.primary : 0,
+          secondary:
+            datum.secondary === undefined || Number.isFinite(datum.secondary)
+              ? datum.secondary
+              : 0,
+        };
+      }),
+    [rows, mapRow],
+  );
   const safeActiveIdx =
     activeIdx !== null && activeIdx >= 0 && activeIdx < rows.length
       ? activeIdx
@@ -636,7 +650,10 @@ export function D3DonutChart({
       .innerRadius(innerRadius - 1)
       .outerRadius(outerRadius + 4)
       .cornerRadius(5);
-    return pie([...slices]).map((d) => ({
+    const validSlices = slices.filter(
+      (slice) => Number.isFinite(slice.value) && slice.value > 0,
+    );
+    return pie(validSlices).map((d) => ({
       data: d.data,
       path:
         displayId === d.data.id ? (activeArcGen(d) ?? "") : (arcGen(d) ?? ""),
@@ -735,7 +752,18 @@ export function D3StackedBarChart<T>({
   const [activeIdx, setActiveIdx] = useState<number | null>(null);
   useOutsideDismiss(wrapRef, activeIdx !== null, () => setActiveIdx(null));
 
-  const mapped = useMemo(() => rows.map(mapRow), [rows, mapRow]);
+  const mapped = useMemo(
+    () =>
+      rows.map((row, index) => {
+        const datum = mapRow(row, index);
+        return {
+          ...datum,
+          a: Number.isFinite(datum.a) ? Math.max(0, datum.a) : 0,
+          b: Number.isFinite(datum.b) ? Math.max(0, datum.b) : 0,
+        };
+      }),
+    [rows, mapRow],
+  );
   const maxVal = useMemo(() => {
     let m = 0;
     for (const d of mapped) m = Math.max(m, d.a + d.b);
