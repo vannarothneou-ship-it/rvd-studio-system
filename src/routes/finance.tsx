@@ -102,16 +102,19 @@ import {
   formatMonthShort,
   goalAccount,
   groupLedgerRowsByMonth,
+  inferSubCategory,
   invoiceView,
   isInvoice,
   money,
   periodBreakdownBars,
   recordToUSD,
+  resolveExpenseSubCategory,
   safeKhrRate,
   setDB,
   shortDate,
   stampFxSnapshot,
   studioFinancialSummary,
+  subCategoriesFor,
   today,
   uid,
   useDB,
@@ -463,7 +466,7 @@ function Page() {
     });
   };
 
-  const expenseFields = (): Field<Expense>[] => [
+  const expenseFields = (current: Expense): Field<Expense>[] => [
     { k: "date", label: "Date", type: "date" },
     { k: "amount", label: "Amount", type: "number" },
     { k: "description", label: "Description", wide: true },
@@ -476,6 +479,17 @@ function Page() {
         label: c,
         icon: categoryIcon(c),
       })),
+    },
+    {
+      k: "subCategory",
+      label: "Sub-category",
+      type: "select",
+      options: Array.from(
+        new Set([
+          ...subCategoriesFor(current.category || EXPENSE_CATEGORIES[0]!),
+          ...(current.subCategory ? [current.subCategory] : []),
+        ]),
+      ).map((s) => ({ value: s, label: s })),
     },
     {
       k: "vendor",
@@ -1574,7 +1588,8 @@ function Page() {
                           {e.description || e.vendor || "Studio expense"}
                         </p>
                         <p className="truncate text-xs text-muted-foreground">
-                          {shortDate(e.date)} · {e.category}
+                          {shortDate(e.date)} · {e.category} ·{" "}
+                          {resolveExpenseSubCategory(e)}
                           {e.vendor ? ` · ${e.vendor}` : ""}
                           {proj ? ` · ${proj.code}` : ""}
                         </p>
@@ -2700,7 +2715,18 @@ function Page() {
         presentation="drawer"
         side="right"
         item={edit}
-        fields={expenseFields()}
+        fields={(v) => expenseFields(v)}
+        onFieldChange={(next, key) =>
+          key === "category"
+            ? {
+                ...next,
+                subCategory: inferSubCategory(
+                  next.category,
+                  `${next.description} ${next.vendor}`,
+                ),
+              }
+            : next
+        }
         subtitle="RothVan Design"
         title="Studio Expense"
         onClose={() => setEdit(null)}
@@ -2710,7 +2736,16 @@ function Page() {
             expenses: upsert(
               d.expenses,
               stampFxSnapshot(
-                { ...v, account: "Studio" },
+                {
+                  ...v,
+                  account: "Studio",
+                  subCategory:
+                    v.subCategory?.trim() ||
+                    inferSubCategory(
+                      v.category,
+                      `${v.description} ${v.vendor}`,
+                    ),
+                },
                 safeKhrRate(d.settings.khrRate),
                 edit?.currency === v.currency && edit?.amount === v.amount,
               ),

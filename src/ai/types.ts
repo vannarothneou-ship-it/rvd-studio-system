@@ -28,6 +28,7 @@ export type QuickAddProposal =
         amount: number;
         currency: Currency;
         category: string;
+        subCategory?: string | undefined;
         vendor: "Debit" | "Credit";
         description: string;
         date: string;
@@ -119,12 +120,33 @@ export type QuickAddProposal =
         kind: "event" | "milestone" | "deadline";
         notes: string;
       };
+    }
+  | {
+      id: string;
+      kind: "convert-doc";
+      confidence: "high" | "medium";
+      source: AiSource;
+      summary: string;
+      fields: ProposalPreviewField[];
+      data: {
+        sourceDocId: string;
+        sourceDocNo: string;
+        sourceKind: DocumentType;
+        targetKind: Extract<
+          DocumentType,
+          "Agreement" | "Invoice" | "Delivery note"
+        >;
+        clientName: string;
+        amount: number;
+        currency: Currency;
+      };
     };
 
 export type AiReadToolName =
   | "get_financial_summary"
   | "list_overdue_invoices"
   | "list_projects_health"
+  | "summarize_project"
   | "list_upcoming_schedule"
   | "lookup_client_summary"
   | "list_category_spending";
@@ -222,6 +244,17 @@ export const aiQuickAddRequestSchema = z.object({
   clients: z
     .array(z.object({ id: z.string(), name: z.string() }))
     .max(200)
+    .default([]),
+  documents: z
+    .array(
+      z.object({
+        id: z.string(),
+        no: z.string(),
+        kind: z.string(),
+        clientName: z.string(),
+      }),
+    )
+    .max(100)
     .default([]),
   workProjects: z.array(z.string()).max(40).default([]),
   dueDays: z.number().int().min(1).max(180).default(14),

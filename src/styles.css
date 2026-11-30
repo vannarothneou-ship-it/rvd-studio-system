@@ -283,8 +283,10 @@
     border-color 0.15s,
     background 0.15s;
   &:focus {
-    border-color: var(--primary);
+    border-color: color-mix(in oklch, var(--primary) 45%, var(--border));
     background: var(--card);
+    outline: none;
+    box-shadow: none;
   }
 }
 @media (max-width: 639px) {
@@ -963,8 +965,24 @@ a.btn:active,
     transform: scale(0.985);
   }
 }
-/* keyboard focus ring: 2px focus blue */
-:focus-visible {
+/* Suppress harsh rectangular focus box on text fields / selects while editing */
+input:focus,
+input:focus-visible,
+textarea:focus,
+textarea:focus-visible,
+select:focus,
+select:focus-visible,
+[contenteditable="true"]:focus,
+[contenteditable="true"]:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+/* Keyboard focus ring: 2px focus blue for interactive buttons/links only */
+button:focus-visible,
+a:focus-visible,
+[role="button"]:focus-visible,
+[role="tab"]:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }

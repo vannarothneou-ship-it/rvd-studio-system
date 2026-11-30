@@ -5,6 +5,7 @@ import {
   ArrowUpRight,
   Bell,
   Check,
+  ChevronDown,
   Layers3,
   ScanLine,
   Sparkles,
@@ -26,10 +27,12 @@ import {
   PERSONAL_CATEGORIES,
   PERSONAL_INCOME_SOURCES,
   STUDIO_INCOME_SOURCES,
+  inferSubCategory,
   money,
   safeKhrRate,
   setDB,
   stampFxSnapshot,
+  subCategoriesFor,
   today,
   uid,
   useDB,
@@ -74,6 +77,8 @@ export function QuickAddSheet() {
   const [nlText, setNlText] = useState("");
   const [nlGeminiProposal, setNlGeminiProposal] =
     useState<QuickAddProposal | null>(null);
+  const [nlProposalOverride, setNlProposalOverride] =
+    useState<QuickAddProposal | null>(null);
   const [nlBusy, setNlBusy] = useState(false);
 
   const defaultAccount: Account =
@@ -85,6 +90,7 @@ export function QuickAddSheet() {
   const [category, setCategory] = useState<string>(
     PERSONAL_CATEGORIES[0] ?? "Food",
   );
+  const [subCategory, setSubCategory] = useState<string>("");
   const [cardMethod, setCardMethod] = useState<string>("Debit");
   const [incomeSource, setIncomeSource] = useState<string>(
     PERSONAL_INCOME_SOURCES[0] ?? "Salary",
@@ -190,12 +196,20 @@ export function QuickAddSheet() {
     () => (nlText.trim() ? parseNaturalQuickAdd(nlText, db) : null),
     [nlText, db],
   );
-  const nlActiveProposal = nlGeminiProposal ?? nlLocalProposal;
+  const nlActiveProposal =
+    nlProposalOverride ?? nlGeminiProposal ?? nlLocalProposal;
+
+  const resolvedManualSub =
+    subCategory && subCategoriesFor(category).includes(subCategory)
+      ? subCategory
+      : inferSubCategory(category, desc);
 
   const resetForms = () => {
     setNlText("");
     setNlGeminiProposal(null);
+    setNlProposalOverride(null);
     setAmtText("");
+    setSubCategory("");
     setDesc("");
     setTaskInput("");
     setRemTitle("");
@@ -232,6 +246,7 @@ export function QuickAddSheet() {
     try {
       const proposal = await parseQuickAddWithGemini(q, db);
       setNlGeminiProposal(proposal);
+      setNlProposalOverride(null);
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "Could not parse with Gemini.",
@@ -256,8 +271,9 @@ export function QuickAddSheet() {
         date: date || today(),
         projectId: "",
         category,
+        subCategory: resolvedManualSub,
         vendor: cardMethod,
-        description: desc.trim() || category,
+        description: desc.trim() || resolvedManualSub || category,
         amount: cleanAmount,
         currency,
         receipt: "",
@@ -519,7 +535,7 @@ export function QuickAddSheet() {
       subtitle={`Scope · ${globalScope}`}
     >
       <div className="space-y-4">
-        <div className="space-y-2 rounded-2xl border border-border bg-muted/35 p-2.5">
+        <div className="space-y-2 rounded-2xl border border-border bg-muted/35 p-2.5 transition-colors focus-within:border-primary/45 focus-within:bg-card/80">
           <div className="flex items-center gap-2">
             <Sparkles className="h-4 w-4 shrink-0 text-primary" />
             <input
@@ -527,9 +543,10 @@ export function QuickAddSheet() {
               onChange={(e) => {
                 setNlText(e.target.value);
                 setNlGeminiProposal(null);
+                setNlProposalOverride(null);
               }}
               placeholder='Quick add: "lunch $6.50", "Somerset invoice $1200", "car service ODO 155000km"…'
-              className="h-10 min-w-0 flex-1 bg-transparent text-base text-foreground placeholder:text-muted-foreground focus:outline-none sm:text-xs"
+              className="h-10 min-w-0 flex-1 bg-transparent text-base text-foreground outline-none placeholder:text-muted-foreground focus:outline-none sm:text-xs"
             />
             {nlText.trim().length >= 3 && !nlActiveProposal && (
               <button
@@ -546,9 +563,11 @@ export function QuickAddSheet() {
           {nlActiveProposal && (
             <AiConfirmCard
               proposal={nlActiveProposal}
+              onChange={setNlProposalOverride}
               onConfirm={() => handleConfirmNlProposal(nlActiveProposal)}
               onDismiss={() => {
                 setNlGeminiProposal(null);
+                setNlProposalOverride(null);
                 setNlText("");
               }}
             />
@@ -650,11 +669,14 @@ export function QuickAddSheet() {
                   <button
                     key={opt}
                     type="button"
-                    onClick={() =>
-                      tab === "expense"
-                        ? setCategory(opt)
-                        : setIncomeSource(opt)
-                    }
+                    onClick={() => {
+                      if (tab === "expense") {
+                        setCategory(opt);
+                        setSubCategory("");
+                      } else {
+                        setIncomeSource(opt);
+                      }
+                    }}
                     className={cn(
                       "min-h-[38px] shrink-0 rounded-xl border px-3 text-xs font-semibold transition-colors",
                       selected
@@ -668,7 +690,31 @@ export function QuickAddSheet() {
               })}
             </div>
 
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {tab === "expense" && (
+              <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
+                <span className="label-mono shrink-0 pr-1">Sub</span>
+                {subCategoriesFor(category).map((sub) => {
+                  const active = resolvedManualSub === sub;
+                  return (
+                    <button
+                      key={sub}
+                      type="button"
+                      onClick={() => setSubCategory(sub)}
+                      className={cn(
+                        "min-h-[32px] shrink-0 rounded-lg border px-2.5 text-[0.7rem] font-medium transition-colors",
+                        active
+                          ? "border-primary/60 bg-primary/12 text-primary"
+                          : "border-border/80 bg-muted/40 text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {sub}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="space-y-2.5">
               <input
                 type="text"
                 placeholder={
@@ -680,23 +726,30 @@ export function QuickAddSheet() {
                 onChange={(e) => setDesc(e.target.value)}
                 className="field h-11 text-base sm:text-sm"
               />
-              <div className="flex gap-2">
-                <select
-                  value={cardMethod}
-                  onChange={(e) => setCardMethod(e.target.value)}
-                  aria-label="Payment method"
-                  className="field h-11 flex-1 text-base sm:text-sm"
-                >
-                  <option value="Debit">Debit</option>
-                  <option value="Credit">Credit</option>
-                  <option value="ABA">ABA</option>
-                  <option value="Cash">Cash</option>
-                </select>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="relative min-w-0">
+                  <select
+                    value={cardMethod}
+                    onChange={(e) => setCardMethod(e.target.value)}
+                    aria-label="Payment method"
+                    className="field h-11 w-full cursor-pointer appearance-none pr-9 text-base sm:text-sm"
+                  >
+                    <option value="Debit">Debit</option>
+                    <option value="Credit">Credit</option>
+                    <option value="ABA">ABA</option>
+                    <option value="Cash">Cash</option>
+                  </select>
+                  <ChevronDown
+                    aria-hidden="true"
+                    className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                  />
+                </div>
                 <input
                   type="date"
+                  aria-label="Transaction date"
                   value={date}
                   onChange={(e) => setDate(e.target.value)}
-                  className="field font-num h-11 w-36 text-base sm:text-sm"
+                  className="field font-num h-11 min-w-0 text-base sm:text-sm [&::-webkit-calendar-picker-indicator]:ml-1 [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-65 [&::-webkit-calendar-picker-indicator]:hover:opacity-100"
                 />
               </div>
             </div>
@@ -770,24 +823,31 @@ export function QuickAddSheet() {
                 </span>
               </div>
             )}
-            <div className="grid grid-cols-2 gap-2">
-              <select
-                value={taskProject}
-                onChange={(e) => setTaskProject(e.target.value)}
-                aria-label="Project"
-                className="field h-11 text-base sm:text-sm"
-              >
-                {projectOptions.map((p) => (
-                  <option key={p} value={p}>
-                    {p}
-                  </option>
-                ))}
-              </select>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="relative min-w-0">
+                <select
+                  value={taskProject}
+                  onChange={(e) => setTaskProject(e.target.value)}
+                  aria-label="Project"
+                  className="field h-11 w-full cursor-pointer appearance-none pr-9 text-base sm:text-sm"
+                >
+                  {projectOptions.map((p) => (
+                    <option key={p} value={p}>
+                      {p}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown
+                  aria-hidden="true"
+                  className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                />
+              </div>
               <input
                 type="date"
+                aria-label="Task due date"
                 value={taskDue}
                 onChange={(e) => setTaskDue(e.target.value)}
-                className="field font-num h-11 text-base sm:text-sm"
+                className="field font-num h-11 min-w-0 text-base sm:text-sm [&::-webkit-calendar-picker-indicator]:ml-1 [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-65 [&::-webkit-calendar-picker-indicator]:hover:opacity-100"
               />
             </div>
             <button
@@ -837,74 +897,101 @@ export function QuickAddSheet() {
               className="field h-12 text-base sm:text-sm"
             />
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-2.5">
               <input
                 type="date"
+                aria-label="Reminder date"
                 value={remDate}
                 onChange={(e) => setRemDate(e.target.value)}
-                className="field font-num h-11 text-base sm:text-sm"
+                className="field font-num h-11 min-w-0 text-base sm:text-sm [&::-webkit-calendar-picker-indicator]:ml-1 [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-65 [&::-webkit-calendar-picker-indicator]:hover:opacity-100"
               />
               {remMode === "reminder" ? (
-                <select
-                  value={remCat}
-                  onChange={(e) => {
-                    const next = e.target.value as ReminderCategory;
-                    setRemCat(next);
-                    if (next === "birthday") setRemRecurrence("yearly");
-                    else if (next === "bill" && remRecurrence === "none")
-                      setRemRecurrence("monthly");
-                  }}
-                  aria-label="Reminder category"
-                  className="field h-11 text-base sm:text-sm"
-                >
-                  <option value="bill">Bill / Rent</option>
-                  <option value="car-odo">Car Service (ODO)</option>
-                  <option value="birthday">Birthday</option>
-                  <option value="special">Special Day</option>
-                  <option value="general">General</option>
-                </select>
+                <div className="relative min-w-0">
+                  <select
+                    value={remCat}
+                    onChange={(e) => {
+                      const next = e.target.value as ReminderCategory;
+                      setRemCat(next);
+                      if (next === "birthday") setRemRecurrence("yearly");
+                      else if (next === "bill" && remRecurrence === "none")
+                        setRemRecurrence("monthly");
+                    }}
+                    aria-label="Reminder category"
+                    className="field h-11 w-full cursor-pointer appearance-none pr-9 text-base sm:text-sm"
+                  >
+                    <option value="bill">Bill / Rent</option>
+                    <option value="car-odo">Car Service (ODO)</option>
+                    <option value="birthday">Birthday</option>
+                    <option value="special">Special Day</option>
+                    <option value="general">General</option>
+                  </select>
+                  <ChevronDown
+                    aria-hidden="true"
+                    className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                  />
+                </div>
               ) : (
-                <select
-                  value={evKind}
-                  onChange={(e) =>
-                    setEvKind(e.target.value as "event" | "milestone")
-                  }
-                  aria-label="Event type"
-                  className="field h-11 text-base sm:text-sm"
-                >
-                  <option value="event">Calendar Event</option>
-                  <option value="milestone">Project Milestone</option>
-                </select>
+                <div className="relative min-w-0">
+                  <select
+                    value={evKind}
+                    onChange={(e) =>
+                      setEvKind(e.target.value as "event" | "milestone")
+                    }
+                    aria-label="Event type"
+                    className="field h-11 w-full cursor-pointer appearance-none pr-9 text-base sm:text-sm"
+                  >
+                    <option value="event">Calendar Event</option>
+                    <option value="milestone">Project Milestone</option>
+                  </select>
+                  <ChevronDown
+                    aria-hidden="true"
+                    className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                  />
+                </div>
               )}
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              <select
-                value={remRecurrence}
-                onChange={(e) =>
-                  setRemRecurrence(e.target.value as RecurrencePattern)
-                }
-                aria-label="Recurrence"
-                className="field h-11 text-base sm:text-sm"
-              >
-                <option value="none">One-time</option>
-                <option value="daily">Repeats daily</option>
-                <option value="weekly">Repeats weekly</option>
-                <option value="monthly">Repeats monthly</option>
-                <option value="yearly">Repeats yearly</option>
-              </select>
-              <select
-                value={remNotifyDays}
-                onChange={(e) => setRemNotifyDays(Number(e.target.value) || 0)}
-                aria-label="Alert lead time"
-                className="field font-num h-11 text-base sm:text-sm"
-              >
-                <option value={0}>Alert on day</option>
-                <option value={1}>Alert 1d before</option>
-                <option value={3}>Alert 3d before</option>
-                <option value={7}>Alert 7d before</option>
-                <option value={14}>Alert 14d before</option>
-              </select>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="relative min-w-0">
+                <select
+                  value={remRecurrence}
+                  onChange={(e) =>
+                    setRemRecurrence(e.target.value as RecurrencePattern)
+                  }
+                  aria-label="Recurrence"
+                  className="field h-11 w-full cursor-pointer appearance-none pr-9 text-base sm:text-sm"
+                >
+                  <option value="none">One-time</option>
+                  <option value="daily">Repeats daily</option>
+                  <option value="weekly">Repeats weekly</option>
+                  <option value="monthly">Repeats monthly</option>
+                  <option value="yearly">Repeats yearly</option>
+                </select>
+                <ChevronDown
+                  aria-hidden="true"
+                  className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                />
+              </div>
+              <div className="relative min-w-0">
+                <select
+                  value={remNotifyDays}
+                  onChange={(e) =>
+                    setRemNotifyDays(Number(e.target.value) || 0)
+                  }
+                  aria-label="Alert lead time"
+                  className="field font-num h-11 w-full cursor-pointer appearance-none pr-9 text-base sm:text-sm"
+                >
+                  <option value={0}>Alert on day</option>
+                  <option value={1}>Alert 1d before</option>
+                  <option value={3}>Alert 3d before</option>
+                  <option value={7}>Alert 7d before</option>
+                  <option value={14}>Alert 14d before</option>
+                </select>
+                <ChevronDown
+                  aria-hidden="true"
+                  className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                />
+              </div>
             </div>
 
             {remMode === "reminder" && remCat === "car-odo" && (

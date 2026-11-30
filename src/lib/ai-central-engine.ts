@@ -32,6 +32,7 @@ import {
   getDueCalendarEvents,
   getDueReminders,
 } from "@/lib/reminders";
+import { inferSubCategory, summarizeSubCategories } from "@/lib/subcategories";
 
 export type InsightSeverity = "critical" | "warn" | "good" | "info";
 
@@ -199,6 +200,7 @@ export type ParsedQuickCommand =
         amount: number;
         currency: Currency;
         category: string;
+        subCategory: string;
         vendor: "Debit" | "Credit";
         description: string;
         date: string;
@@ -946,7 +948,11 @@ function inferCategoryFromText(
       return { category: "Fabrication and vendors", vendor };
     if (/\b(?:freelance|retouch|motion|video|copy)\b/.test(lower))
       return { category: "Freelancers", vendor };
-    if (/\b(?:grab|taxi|fuel|delivery|courier|passapp)\b/.test(lower))
+    if (
+      /\b(?:grab|taxi|fuel|gasoline|petrol|diesel|delivery|courier|passapp)\b/.test(
+        lower,
+      )
+    )
       return { category: "Transport", vendor };
     return { category: "Other", vendor };
   }
@@ -960,14 +966,19 @@ function inferCategoryFromText(
     return { category: "Food", vendor };
   }
   if (
+    /(?:\b(?:gasoline|petrol|diesel|grab|passapp|tuktuk|tuk|taxi|bus|train|flight)\b|សាំង|កង់បី)/i.test(
+      lower,
+    ) &&
+    !/\b(?:prius|ptt|caltex|tela|total)\b/.test(lower)
+  ) {
+    return { category: "Transportation", vendor };
+  }
+  if (
     /\b(?:prius|ptt|caltex|tela|total|oil|tire|car|service|wash|parking|fuel|gas)\b/.test(
       lower,
     )
   ) {
     return { category: "Prius 2012", vendor };
-  }
-  if (/\b(?:grab|passapp|tuktuk|tuk|taxi|bus|train|flight)\b/.test(lower)) {
-    return { category: "Transportation", vendor };
   }
   if (/\b(?:kid|baby|school|diaper|milk|toy|tuition)\b/.test(lower)) {
     return { category: "Kid", vendor };
@@ -1188,6 +1199,10 @@ export function parseQuickCommand(
     : "Personal";
   const inferred = inferCategoryFromText(dateCleaned, account, db);
   const description = rest ? titleWords(rest) : inferred.category;
+  const subCategory = inferSubCategory(
+    inferred.category,
+    `${description} ${dateCleaned}`,
+  );
   const fmt =
     currency === "KHR"
       ? `៛${Math.round(amount).toLocaleString("en-US")}`
@@ -1202,6 +1217,7 @@ export function parseQuickCommand(
       amount,
       currency,
       category: inferred.category,
+      subCategory,
       vendor: inferred.vendor,
       description,
       date,
@@ -1567,20 +1583,70 @@ export function askCentralDB(
     };
   }
 
-  // 8. Category spending default (also checks if user named a specific category)
+  // 8. Category & Sub-category spending default
+  const monthPersonalExpenses = db.expenses.filter(
+    (e) => expenseAccount(e) === "Personal" && e.date.startsWith(month),
+  );
   const matchedCat = snapshot.categoryPace.find((c) =>
     q.includes(c.category.toLowerCase()),
   );
   if (matchedCat) {
+    const subBreakdown = summarizeSubCategories(
+      monthPersonalExpenses.filter(
+        (e) => (e.category || "Other") === matchedCat.category,
+      ),
+      rate,
+    );
+    const topSubsText =
+      subBreakdown.length > 0
+        ? ` Top items: ${subBreakdown
+            .slice(0, 3)
+            .map((s) => `${s.subCategory} ($${s.totalUSD.toFixed(2)})`)
+            .join(", ")}.`
+        : "";
     return {
-      answer: `${matchedCat.category} spending this month (${month}) is $${matchedCat.spentUSD.toFixed(2)} of your $${matchedCat.limitUSD.toFixed(0)} limit (${matchedCat.pct}%). 3-month average is $${matchedCat.baseline3moUSD.toFixed(2)}/mo.`,
+      answer: `${matchedCat.category} spending this month (${month}) is $${matchedCat.spentUSD.toFixed(2)} of your $${matchedCat.limitUSD.toFixed(0)} limit (${matchedCat.pct}%). 3-month average is $${matchedCat.baseline3moUSD.toFixed(2)}/mo.${topSubsText}`,
       facts: [
         { label: "Spent (Mo)", value: `$${matchedCat.spentUSD.toFixed(2)}` },
         { label: "Limit", value: `$${matchedCat.limitUSD.toFixed(0)}` },
+        ...(subBreakdown[0]
+          ? [
+              {
+                label: subBreakdown[0].subCategory,
+                value: `$${subBreakdown[0].totalUSD.toFixed(2)} (${subBreakdown[0].count}x)`,
+              },
+            ]
+          : [
+              {
+                label: "3-mo Avg",
+                value: `$${matchedCat.baseline3moUSD.toFixed(2)}`,
+              },
+            ]),
+      ],
+      routeHint: { label: "Personal Budget", to: "/personal" },
+    };
+  }
+
+  // Check if user asked about a specific sub-category item (e.g. "coffee", "gasoline", "lunch")
+  const allPersonalSubs = summarizeSubCategories(monthPersonalExpenses, rate);
+  const matchedSub = allPersonalSubs.find(
+    (s) =>
+      q.includes(s.subCategory.toLowerCase()) ||
+      s.subCategory
+        .toLowerCase()
+        .split(/[\s&/()-]+/)
+        .some((tok) => tok.length >= 4 && q.includes(tok)),
+  );
+  if (matchedSub) {
+    return {
+      answer: `${matchedSub.subCategory} spending this month (${month}) totals $${matchedSub.totalUSD.toFixed(2)} across ${matchedSub.count} ${matchedSub.count === 1 ? "entry" : "entries"} (${matchedSub.sharePct}% of Personal spending).`,
+      facts: [
         {
-          label: "3-mo Avg",
-          value: `$${matchedCat.baseline3moUSD.toFixed(2)}`,
+          label: matchedSub.subCategory,
+          value: `$${matchedSub.totalUSD.toFixed(2)}`,
         },
+        { label: "Entries", value: String(matchedSub.count) },
+        { label: "Share", value: `${matchedSub.sharePct}%` },
       ],
       routeHint: { label: "Personal Budget", to: "/personal" },
     };

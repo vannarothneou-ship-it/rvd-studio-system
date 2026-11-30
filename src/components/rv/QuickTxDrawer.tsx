@@ -17,7 +17,9 @@ import {
   expenseAccount,
   expenseCategoriesFor,
   getDB,
+  inferSubCategory,
   stampFxSnapshot,
+  subCategoriesFor,
   today,
   type Currency,
   type Expense,
@@ -193,10 +195,17 @@ export function QuickExpenseDrawer({
         : Math.round(numericAmt * 100) / 100;
     const preserveRate =
       item.currency === draft.currency && item.amount === normalizedAmount;
+    const resolvedSub =
+      draft.subCategory?.trim() ||
+      inferSubCategory(
+        draft.category || "Other",
+        `${draft.description} ${draft.vendor}`,
+      );
     const stamped = stampFxSnapshot(
       {
         ...draft,
         account: draftAccount,
+        subCategory: resolvedSub,
         amount: normalizedAmount,
         vendor: draft.vendor || "Debit",
         date: draft.date || today(),
@@ -330,7 +339,16 @@ export function QuickExpenseDrawer({
                 <button
                   key={cat}
                   type="button"
-                  onClick={() => setDraft({ ...draft, category: cat })}
+                  onClick={() =>
+                    setDraft({
+                      ...draft,
+                      category: cat,
+                      subCategory: inferSubCategory(
+                        cat,
+                        `${draft.description} ${draft.vendor}`,
+                      ),
+                    })
+                  }
                   className={cn(
                     "flex min-h-[66px] flex-col items-center justify-center gap-1.5 rounded-2xl border px-2.5 py-2.5 text-center transition-all duration-150 active:scale-95",
                     active
@@ -347,6 +365,37 @@ export function QuickExpenseDrawer({
                   <span className="w-full truncate text-xs font-semibold">
                     {shortLabel(cat)}
                   </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Sub-category Picker */}
+        <div>
+          <span className="label-mono mb-1.5 block">Sub-category</span>
+          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            {subCategoriesFor(draft.category || "Other").map((sub) => {
+              const resolved =
+                draft.subCategory ||
+                inferSubCategory(
+                  draft.category || "Other",
+                  `${draft.description} ${draft.vendor}`,
+                );
+              const active = resolved === sub;
+              return (
+                <button
+                  key={sub}
+                  type="button"
+                  onClick={() => setDraft({ ...draft, subCategory: sub })}
+                  className={cn(
+                    "min-h-[34px] shrink-0 rounded-lg border px-2.5 text-xs font-medium transition-colors",
+                    active
+                      ? "border-primary bg-primary/15 text-primary"
+                      : "border-border bg-muted/35 text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {sub}
                 </button>
               );
             })}

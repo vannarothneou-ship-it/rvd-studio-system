@@ -12,7 +12,7 @@ import {
   buildWeeklyReview,
   computeSmartSuggestions,
 } from "./brief-and-suggestions";
-import { handleAiRequest } from "./server";
+import { handleAiRequest, QUICK_ADD_TOOL_DECLARATIONS } from "./server";
 
 function makePhase5Db(): DB {
   const base = getDB();
@@ -231,7 +231,7 @@ describe("Phase 5 AI Quick Add confirm cards (4 Part B examples + Undo)", () => 
 
     const applied = applyQuickAddProposal(db, proposal, refDate);
     expect(applied.nextDb.invoices.length).toBe(db.invoices.length + 1);
-    expect(applied.nextDb.invoices[0]?.items[0]?.price).toBe(1200);
+    expect(applied.nextDb.invoices.at(-1)?.items[0]?.price).toBe(1200);
     expect(applied.navigateTo?.to).toBe("/invoices/$id");
 
     const undone = applied.undo(applied.nextDb);
@@ -294,6 +294,29 @@ describe("Phase 5 AI Quick Add confirm cards (4 Part B examples + Undo)", () => 
     const undone = applied.undo(applied.nextDb);
     expect((undone.reminders ?? []).length).toBe((db.reminders ?? []).length);
   });
+
+  it("5) parses 'convert QUO-2026-002 to invoice' into a convert-doc confirm card with Undo", () => {
+    const db = makePhase5Db();
+    const proposal = parseNaturalQuickAdd(
+      "convert QUO-2026-002 to invoice",
+      db,
+      refDate,
+    );
+    expect(proposal).not.toBeNull();
+    expect(proposal?.kind).toBe("convert-doc");
+    if (proposal?.kind !== "convert-doc") return;
+    expect(proposal.data.sourceDocNo).toBe("QUO-2026-002");
+    expect(proposal.data.targetKind).toBe("Invoice");
+    expect(proposal.data.amount).toBe(900);
+
+    const applied = applyQuickAddProposal(db, proposal, refDate);
+    expect(applied.nextDb.invoices.length).toBe(db.invoices.length + 1);
+    expect(applied.nextDb.invoices.at(-1)?.sourceId).toBe("quo-accepted");
+    expect(applied.navigateTo?.to).toBe("/invoices/$id");
+
+    const undone = applied.undo(applied.nextDb);
+    expect(undone.invoices.length).toBe(db.invoices.length);
+  });
 });
 
 describe("Phase 5 Read-only query tools, Briefs, Suggestions & Drafts", () => {
@@ -329,6 +352,40 @@ describe("Phase 5 Read-only query tools, Briefs, Suggestions & Drafts", () => {
     expect(ans.source).toBe("local");
     expect(ans.toolsUsed).toContain("list_overdue_invoices");
     expect(ans.answer.length).toBeGreaterThan(10);
+
+    const projSummary = executeAiReadTool(
+      db,
+      "summarize_project",
+      { query: "Somerset" },
+      refDate,
+    );
+    expect(projSummary.data["found"]).toBe(true);
+    expect(projSummary.data["billedUSD"]).toBe(1200);
+    expect(projSummary.data["paidUSD"]).toBe(500);
+    expect(projSummary.data["unpaidUSD"]).toBe(700);
+    expect(projSummary.data["expenseUSD"]).toBe(45);
+    expect(projSummary.data["profitUSD"]).toBe(1155);
+
+    const projAsk = askDataLocal(
+      db,
+      "Summarize Somerset Wayfinding Signage project",
+      refDate,
+    );
+    expect(projAsk.toolsUsed).toContain("summarize_project");
+    expect(projAsk.answer).toContain("Somerset Wayfinding Signage");
+    expect(projAsk.answer).toContain("margin");
+
+    const declaredNames = QUICK_ADD_TOOL_DECLARATIONS.map((d) => d.name);
+    expect(declaredNames).toEqual(
+      expect.arrayContaining([
+        "createTransaction",
+        "createTask",
+        "createReminder",
+        "createInvoice",
+        "convertDocument",
+        "createCalendarEvent",
+      ]),
+    );
   });
 
   it("builds Daily Brief, Weekly Review, Smart Suggestions, and Draft templates", () => {

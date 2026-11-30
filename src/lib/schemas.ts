@@ -143,6 +143,7 @@ export const transactionRecordSchema = z.object({
   /** Historical USD value stored as integer cents. */
   usdMinor: z.number().int().nonnegative(),
   categoryOrSource: z.string(),
+  subCategory: z.string().optional(),
   accountMethod: z.string(),
   toAccountMethod: z.string().optional(),
   description: z.string(),

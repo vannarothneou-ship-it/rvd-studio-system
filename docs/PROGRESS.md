@@ -138,3 +138,45 @@
 
 - **Phase 3 — AI layer:** `/api/ai` Gemini function calling (`createTransaction`, `createTask`, `createReminder`, `createInvoice`, `convertDocument`, `queryFinance`, `summarizeProject`, `draftClientMessage`) with confirm card before every write, structured Gemini vision receipt scanner with sanity checks (keeping Tesseract as offline fallback), daily brief, 30/60/90-day forecast, anomaly flags, and follow-up drafts.
 
+---
+
+## Phase 3 — AI Layer & Confirm Card Polish (2026-11-29)
+
+### What Changed
+
+- **`QuickAddSheet` & `AiConfirmCard` UX Polish (Screenshot Feedback):** Removed browser blue focus outlines on the Quick Add prompt bar, upgraded cramped 4-column confirm card controls to spacious `1→2` column responsive grids, replaced clipped native dropdowns with padded `appearance-none pr-8/pr-9` `<select>` controls paired with `<ChevronDown />` icons, refined date picker calendar indicators to prevent overlap, added inline interactive **Method** (`Debit` / `Credit`), **Category**, **Sub-category** (with automatic AI/rule-based grouping), and an **Expense ↔ Income** toggle directly on `AiConfirmCard` before saving.
+- **`/api/ai` Gemini Function Calling & Natural-Language Doc Conversion (`server.ts`, `quick-add.ts`, `client.ts`, `types.ts`):** Upgraded `quick-add` mode to structured `@google/genai` function calling (`FunctionCallingConfigMode.ANY` + `QUICK_ADD_TOOL_DECLARATIONS` covering `createTransaction`, `createTask`, `createReminder`, `createInvoice`, `convertDocument`, `createCalendarEvent`) with `AiConfirmCard` confirmation before every write and full `Undo` rollback. Added natural-language `convert-doc` parsing (`"convert QUO-2026-002 to invoice"`, `"convert Somerset quote to agreement"`) and editable `AiConfirmCard` target-type controls.
+- **`summarize_project` Tool & Ask DB Coverage (`tools.ts`, `server.ts`):** Added deterministic `summarize_project` read-only tool alongside `get_financial_summary`, `list_overdue_invoices`, `list_projects_health`, `list_upcoming_schedule`, `lookup_client_summary`, and `list_category_spending`, plus client draft generation (`draftClientMessage`), Daily Brief, Weekly Review, 30/60/90-day cash forecast, and anomaly flags.
+- **Vision Receipt Scanner Verification (`receipt-scanner.ts`, `receipt-validation.ts`, `local-receipt-ai.ts`):** Verified structured Gemini Vision JSON schema, item-sum math checks, blurry-photo retake warning, offline Khmer/English Tesseract fallback, `":7"` vs `"17"` slip parsing, `$39.10` POS screen total, and Khmer receipt extraction.
+- **Automated Tests (`src/ai/phase5-ai.test.ts`, `src/lib/subcategories.test.tsx`):** Added coverage for NL `convert-doc` + Undo, `summarize_project` tool + `askDataLocal` routing, `QUICK_ADD_TOOL_DECLARATIONS`, and direct `Expense ↔ Income` switching inside `AiConfirmCard`.
+
+### Files Touched
+
+- `src/ai/types.ts`
+- `src/ai/tools.ts`
+- `src/ai/quick-add.ts`
+- `src/ai/client.ts`
+- `src/ai/server.ts`
+- `src/components/rv/AiConfirmCard.tsx`
+- `src/components/rv/QuickAddSheet.tsx`
+- `src/ai/phase5-ai.test.ts`
+- `src/lib/subcategories.test.tsx`
+- `docs/QA.md`
+- `docs/PROGRESS.md`
+
+### Tests Run
+
+- `npx prettier --write` on all touched files — PASS
+- `npm run typecheck` (`tsc --noEmit`) — PASS (`0` errors)
+- `npx vitest run` — PASS (`28` files, `195` tests)
+- `lint_applet` (`eslint .`) — PASS (`0` errors)
+- `compile_applet` (`vite build`) — PASS
+
+### Known Issues
+
+- Live `/api/ai` and Gemini Vision receipt scanning require server-side `GEMINI_API_KEY` (or `GOOGLE_GENERATIVE_AI_API_KEY`) configured in deployment environment variables; offline local parsers and Tesseract fallback remain active when unconfigured or offline.
+- Physical iPhone 13 Safari visual density check on the updated `AiConfirmCard` dropdowns/date pickers awaits verification against the live preview URL.
+
+### Next Phase
+
+- **Phase 4 — Money and payments:** Studio vs Personal separation polish, monthly categories, recurring entries, saving goals, forecast chart, Bakong KHQR on invoices (generate, deeplink, payment check by MD5 in sandbox first), and auto-creating ledger entries when a payment is received.

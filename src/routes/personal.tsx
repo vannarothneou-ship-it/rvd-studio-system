@@ -113,6 +113,7 @@ import {
   personalIncomeTotal,
   personalSeries,
   recordToUSD,
+  resolveExpenseSubCategory,
   safeKhrRate,
   setDB,
   shortDate,
@@ -325,6 +326,7 @@ function PersonalPage() {
           date: d.date,
           projectId: "",
           category: d.category,
+          subCategory: d.subCategory,
           vendor: d.vendor,
           description: d.description,
           amount: d.amount,
@@ -622,7 +624,7 @@ function PersonalPage() {
           id: `exp-${e.id}`,
           date: e.date,
           title: e.description || e.vendor || e.category,
-          sub: `${e.category}${e.vendor ? ` · ${e.vendor}` : ""}`,
+          sub: `${e.category} · ${resolveExpenseSubCategory(e)}${e.vendor ? ` · ${e.vendor}` : ""}`,
           usd: recordToUSD(e, r),
           rawAmount: e.amount,
           currency: e.currency,
@@ -713,7 +715,7 @@ function PersonalPage() {
         scope: expenseAccount(e),
         direction: "expense" as const,
         title: e.description || e.vendor || e.category,
-        sub: `${e.category}${e.vendor ? ` · ${e.vendor}` : ""}`,
+        sub: `${e.category} · ${resolveExpenseSubCategory(e)}${e.vendor ? ` · ${e.vendor}` : ""}`,
         usd: recordToUSD(e, r),
         expense: e,
       })),
@@ -822,7 +824,7 @@ function PersonalPage() {
               id: `exp-${e.id}`,
               date: e.date,
               title: e.description || e.vendor || e.category,
-              sub: `${e.category}${e.vendor ? ` · ${e.vendor}` : ""}`,
+              sub: `${e.category} · ${resolveExpenseSubCategory(e)}${e.vendor ? ` · ${e.vendor}` : ""}`,
               categoryOrSource: e.category,
               usd: recordToUSD(e, r),
               rawAmount: e.amount,
@@ -1426,7 +1428,7 @@ function PersonalPage() {
                   >
                     {parsedQuick.kind === "income"
                       ? `+${money(parsedQuick.data.amount, parsedQuick.data.currency)} · ${parsedQuick.data.source}`
-                      : `${money(-parsedQuick.data.amount, parsedQuick.data.currency)} · ${parsedQuick.data.category}`}
+                      : `${money(-parsedQuick.data.amount, parsedQuick.data.currency)} · ${parsedQuick.data.category} / ${parsedQuick.data.subCategory}`}
                   </span>
                 )}
                 <Btn

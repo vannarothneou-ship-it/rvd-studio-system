@@ -73,6 +73,8 @@ export function CommandPalette({
   const [geminiProposal, setGeminiProposal] = useState<QuickAddProposal | null>(
     null,
   );
+  const [proposalOverride, setProposalOverride] =
+    useState<QuickAddProposal | null>(null);
   const [geminiAsk, setGeminiAsk] = useState<AiAskResponse | null>(null);
   const [aiBusy, setAiBusy] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
@@ -96,6 +98,7 @@ export function CommandPalette({
     if (!open) {
       setQuery("");
       setGeminiProposal(null);
+      setProposalOverride(null);
       setGeminiAsk(null);
       setAiError(null);
       return;
@@ -110,7 +113,7 @@ export function CommandPalette({
     [debouncedQuery, db],
   );
 
-  const activeProposal = geminiProposal ?? localProposal;
+  const activeProposal = proposalOverride ?? geminiProposal ?? localProposal;
 
   const localAsk = useMemo(() => {
     const q = debouncedQuery.trim();
@@ -236,6 +239,7 @@ export function CommandPalette({
     try {
       const proposal = await parseQuickAddWithGemini(q, db);
       setGeminiProposal(proposal);
+      setProposalOverride(null);
       setGeminiAsk(null);
     } catch (err) {
       const msg =
@@ -441,7 +445,7 @@ export function CommandPalette({
         >
           <Command shouldFilter={false} loop className="flex flex-col">
             {/* Command Input Header */}
-            <div className="flex items-center gap-2.5 border-b border-border/70 px-3.5 py-2.5">
+            <div className="flex items-center gap-2.5 border-b border-border/70 px-3.5 py-2.5 transition-colors focus-within:border-primary/45 focus-within:bg-card/40">
               <Search className="h-4.5 w-4.5 shrink-0 text-primary" />
               <Command.Input
                 ref={inputRef}
@@ -449,11 +453,12 @@ export function CommandPalette({
                 onValueChange={(val) => {
                   setQuery(val);
                   setGeminiProposal(null);
+                  setProposalOverride(null);
                   setGeminiAsk(null);
                   setAiError(null);
                 }}
                 placeholder='Type command ("lunch $6.50", "Somerset invoice $1200") or search…'
-                className="h-10 min-w-0 flex-1 bg-transparent text-base text-foreground placeholder:text-muted-foreground focus:outline-none sm:text-sm"
+                className="h-10 min-w-0 flex-1 bg-transparent text-base text-foreground outline-none placeholder:text-muted-foreground focus:outline-none sm:text-sm"
               />
               {query && (
                 <button
@@ -461,6 +466,7 @@ export function CommandPalette({
                   onClick={() => {
                     setQuery("");
                     setGeminiProposal(null);
+                    setProposalOverride(null);
                     setGeminiAsk(null);
                     setAiError(null);
                   }}
@@ -492,9 +498,11 @@ export function CommandPalette({
                 <Command.Group heading="Quick-Add Proposal">
                   <AiConfirmCard
                     proposal={activeProposal}
+                    onChange={setProposalOverride}
                     onConfirm={() => confirmProposal(activeProposal)}
                     onDismiss={() => {
                       setGeminiProposal(null);
+                      setProposalOverride(null);
                       setQuery("");
                     }}
                     confirmLabel="Confirm & Save"

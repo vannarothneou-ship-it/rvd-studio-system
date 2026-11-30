@@ -28,9 +28,11 @@ import {
   money,
   previousMonth,
   recordToUSD,
+  resolveExpenseSubCategory,
   safeKhrRate,
   setCategoryLimit,
   shortDate,
+  summarizeSubCategories,
   today,
   uid,
   type Account,
@@ -484,6 +486,7 @@ export function CategoryInspectorDrawer({
   const [timelineRange, setTimelineRange] =
     useState<CategoryTimelineRange>("1m");
   const [showAllItems, setShowAllItems] = useState(false);
+  const [selectedSubCategory, setSelectedSubCategory] = useState<string>("All");
   const [compareMode, setCompareMode] = useState<CompareMode>("prev");
   const [compareMonth, setCompareMonth] = useState(() => previousMonth(month));
   const [compareCategory, setCompareCategory] = useState(() => {
@@ -495,6 +498,7 @@ export function CategoryInspectorDrawer({
     setLimitInput(String(limit));
     setSavedFlash(false);
     setShowAllItems(false);
+    setSelectedSubCategory("All");
     const others = expenseCategoriesFor(account).filter((c) => c !== category);
     setCompareCategory((cur) =>
       cur && cur !== category && others.includes(cur)
@@ -509,6 +513,7 @@ export function CategoryInspectorDrawer({
 
   useEffect(() => {
     setShowAllItems(false);
+    setSelectedSubCategory("All");
   }, [timelineRange]);
 
   useEffect(() => {
@@ -524,6 +529,19 @@ export function CategoryInspectorDrawer({
     if (!category) return null;
     return buildCategoryTimeline(db, account, category, timelineRange, month);
   }, [db, account, category, timelineRange, month]);
+
+  const rNow = safeKhrRate(db.settings.khrRate);
+  const subBreakdown = useMemo(
+    () => (timeline ? summarizeSubCategories(timeline.items, rNow) : []),
+    [timeline, rNow],
+  );
+  const filteredTimelineItems = useMemo(() => {
+    if (!timeline) return [];
+    if (selectedSubCategory === "All") return timeline.items;
+    return timeline.items.filter(
+      (e) => resolveExpenseSubCategory(e) === selectedSubCategory,
+    );
+  }, [timeline, selectedSubCategory]);
 
   const categoryChoices = useMemo(
     () => expenseCategoriesFor(account).filter((c) => c !== category),
@@ -622,10 +640,10 @@ export function CategoryInspectorDrawer({
     timelineRange === "6m" ||
     timelineRange === "12m" ||
     timelineRange === "all";
-  const hasMoreItems = timeline.items.length > DEFAULT_INSPECTOR_TX;
+  const hasMoreItems = filteredTimelineItems.length > DEFAULT_INSPECTOR_TX;
   const visibleItems = showAllItems
-    ? timeline.items
-    : timeline.items.slice(0, DEFAULT_INSPECTOR_TX);
+    ? filteredTimelineItems
+    : filteredTimelineItems.slice(0, DEFAULT_INSPECTOR_TX);
 
   const saveLimit = () => {
     const val = Number(limitInput);
@@ -793,6 +811,66 @@ export function CategoryInspectorDrawer({
             </div>
           </div>
 
+          {/* Sub-category Breakdown */}
+          {subBreakdown.length > 0 && (
+            <div className="border-b border-border/70 pb-4">
+              <div className="mb-2.5 flex items-center justify-between gap-2">
+                <span className="label-mono">Sub-category breakdown</span>
+                {selectedSubCategory !== "All" && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSubCategory("All")}
+                    className="rounded-lg border border-border bg-secondary px-2 py-0.5 text-[0.68rem] font-semibold text-primary hover:bg-accent"
+                  >
+                    Show all ({timeline.items.length})
+                  </button>
+                )}
+              </div>
+              <div className="space-y-2">
+                {subBreakdown.map((sub) => {
+                  const active = selectedSubCategory === sub.subCategory;
+                  return (
+                    <button
+                      key={sub.subCategory}
+                      type="button"
+                      onClick={() =>
+                        setSelectedSubCategory((cur) =>
+                          cur === sub.subCategory ? "All" : sub.subCategory,
+                        )
+                      }
+                      className={cn(
+                        "w-full rounded-xl border px-3 py-2 text-left transition-colors",
+                        active
+                          ? "border-primary bg-primary/12"
+                          : "border-border/70 bg-muted/30 hover:border-primary/40 hover:bg-muted/50",
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="min-w-0 truncate font-semibold text-foreground">
+                          {sub.subCategory}
+                        </span>
+                        <span className="font-num shrink-0 text-muted-foreground">
+                          <strong className="text-foreground">
+                            {privacyHidden ? "••••" : money(sub.totalUSD)}
+                          </strong>{" "}
+                          · {sub.count}x ({sub.sharePct}%)
+                        </span>
+                      </div>
+                      <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-border/60">
+                        <div
+                          className="h-full rounded-full bg-primary transition-all"
+                          style={{
+                            width: `${Math.max(4, Math.min(100, sub.sharePct))}%`,
+                          }}
+                        />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* Enhanced Period / Category Comparison */}
           <div className="border-b border-border/70 pb-4 text-sm">
             <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
@@ -927,7 +1005,9 @@ export function CategoryInspectorDrawer({
           <div>
             <div className="mb-2.5 flex items-center justify-between gap-2">
               <span className="label-mono">
-                What I paid for ({timeline.items.length})
+                {selectedSubCategory === "All"
+                  ? `What I paid for (${filteredTimelineItems.length})`
+                  : `${selectedSubCategory} (${filteredTimelineItems.length})`}
               </span>
               <div className="flex items-center gap-1.5">
                 {hasMoreItems && (
@@ -937,7 +1017,7 @@ export function CategoryInspectorDrawer({
                     aria-label={
                       showAllItems
                         ? "Show 6 recent transactions"
-                        : `Show all ${timeline.items.length} transactions`
+                        : `Show all ${filteredTimelineItems.length} transactions`
                     }
                     className="inline-flex items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground"
                   >
@@ -949,7 +1029,7 @@ export function CategoryInspectorDrawer({
                     ) : (
                       <>
                         <Eye className="h-3 w-3" />
-                        <span>Show all ({timeline.items.length})</span>
+                        <span>Show all ({filteredTimelineItems.length})</span>
                       </>
                     )}
                   </button>
@@ -967,9 +1047,11 @@ export function CategoryInspectorDrawer({
               </div>
             </div>
 
-            {timeline.items.length === 0 ? (
+            {filteredTimelineItems.length === 0 ? (
               <p className="rounded-xl border border-border bg-muted/30 p-4 text-center text-xs text-muted-foreground">
-                No {category} transactions in {timeline.scopeLabel}.
+                No{" "}
+                {selectedSubCategory === "All" ? category : selectedSubCategory}{" "}
+                transactions in {timeline.scopeLabel}.
               </p>
             ) : (
               <>
@@ -977,6 +1059,7 @@ export function CategoryInspectorDrawer({
                   {visibleItems.map((e) => {
                     const ItemIcon = expenseItemIcon(e);
                     const usd = recordToUSD(e, r);
+                    const subLabel = resolveExpenseSubCategory(e);
                     return (
                       <li key={e.id}>
                         <button
@@ -992,7 +1075,7 @@ export function CategoryInspectorDrawer({
                               {e.description || e.vendor || category}
                             </p>
                             <p className="truncate text-[0.72rem] text-muted-foreground">
-                              {shortDate(e.date)}
+                              {shortDate(e.date)} · {subLabel}
                               {e.vendor ? ` · ${e.vendor}` : ""}
                             </p>
                           </div>
@@ -1019,7 +1102,7 @@ export function CategoryInspectorDrawer({
                       <>
                         <Eye className="h-3.5 w-3.5" />
                         <span>
-                          Show all {timeline.items.length} transactions
+                          Show all {filteredTimelineItems.length} transactions
                         </span>
                       </>
                     )}

@@ -1,5 +1,6 @@
 import {
-  FunctionDeclaration,
+  FunctionCallingConfigMode,
+  type FunctionDeclaration,
   GoogleGenAI,
   ThinkingLevel,
   Type,
@@ -178,6 +179,20 @@ const READ_ONLY_TOOL_DECLARATIONS: FunctionDeclaration[] = [
     },
   },
   {
+    name: "summarize_project",
+    description:
+      "Summarize a single Studio project with status, schedule health, quote amount, billed vs paid vs unpaid totals, logged expenses, profit margin, linked documents, and active tasks.",
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        query: {
+          type: Type.STRING,
+          description: "Project code, project name, or client name.",
+        },
+      },
+    },
+  },
+  {
     name: "list_upcoming_schedule",
     description:
       "Read upcoming tasks, calendar events, birthdays, Cambodia holidays, and Prius car ODO maintenance reminders.",
@@ -221,84 +236,268 @@ const READ_ONLY_TOOL_DECLARATIONS: FunctionDeclaration[] = [
   },
 ];
 
-const QUICK_ADD_SCHEMA = {
-  type: Type.OBJECT,
-  properties: {
-    proposalKind: {
-      type: Type.STRING,
-      description:
-        "One of: 'expense', 'income', 'invoice', 'reminder', 'work-task', 'event'.",
-    },
-    account: {
-      type: Type.STRING,
-      description: "'Personal' or 'Studio' (for expense/income).",
-    },
-    amount: {
-      type: Type.NUMBER,
-      description: "Positive numeric amount in the chosen currency, or 0.",
-    },
-    currency: {
-      type: Type.STRING,
-      description: "'USD' or 'KHR'.",
-    },
-    category: {
-      type: Type.STRING,
-      description:
-        "Expense category (e.g. Food, Prius 2012, Transportation, Utilities, Software and subscriptions, Printing and production) or income source.",
-    },
-    vendor: {
-      type: Type.STRING,
-      description: "'Debit' or 'Credit'.",
-    },
-    description: {
-      type: Type.STRING,
-      description: "Concise item or service description.",
-    },
-    date: {
-      type: Type.STRING,
-      description: "Resolved ISO date YYYY-MM-DD.",
-    },
-    clientName: {
-      type: Type.STRING,
-      description: "Client name when proposalKind='invoice'.",
-    },
-    docKind: {
-      type: Type.STRING,
-      description: "'Invoice' or 'Quotation' when proposalKind='invoice'.",
-    },
-    reminderCategory: {
-      type: Type.STRING,
-      description:
-        "'car-odo', 'birthday', 'bill', or 'general' when proposalKind='reminder'.",
-    },
-    title: {
-      type: Type.STRING,
-      description: "Title for reminder, work-task, or calendar event.",
-    },
-    odoKm: {
-      type: Type.NUMBER,
-      description:
-        "Target odometer km when reminderCategory='car-odo', else 0.",
-    },
-    recurrence: {
-      type: Type.STRING,
-      description: "'none', 'daily', 'weekly', 'monthly', or 'yearly'.",
-    },
-    workProject: {
-      type: Type.STRING,
-      description: "Work project tag when proposalKind='work-task'.",
-    },
-    artworkCount: {
-      type: Type.NUMBER,
-      description: "Artwork piece count >= 1 for work-task.",
-    },
-    eventScope: {
-      type: Type.STRING,
-      description: "'Studio', 'Personal', or 'Work' for calendar events.",
+export const QUICK_ADD_TOOL_DECLARATIONS: FunctionDeclaration[] = [
+  {
+    name: "createTransaction",
+    description:
+      "Prepare an expense or income confirm card (Personal or Studio, USD or KHR) with category, subCategory, payment method, and date.",
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        txType: {
+          type: Type.STRING,
+          description: "'expense' or 'income'.",
+        },
+        account: {
+          type: Type.STRING,
+          description: "'Personal' or 'Studio'.",
+        },
+        amount: {
+          type: Type.NUMBER,
+          description: "Positive numeric amount in the chosen currency, or 0.",
+        },
+        currency: {
+          type: Type.STRING,
+          description: "'USD' or 'KHR'.",
+        },
+        category: {
+          type: Type.STRING,
+          description:
+            "Expense category (Food, Prius 2012, Transportation, Utilities, Kid, Personal Spending, Medical & Healthcare, Saving & Investing, Software and subscriptions, Printing and production, Other) or income source.",
+        },
+        subCategory: {
+          type: Type.STRING,
+          description:
+            "Specific sub-category inside category (e.g. 'Coffee & Drinks', 'Lunch', 'Dinner', 'Groceries' under Food; 'Gasoline', 'Ride-hailing (Grab / PassApp)' under Transportation; 'Fuel', 'Oil & Fluids' under Prius 2012).",
+        },
+        vendor: {
+          type: Type.STRING,
+          description: "'Debit' or 'Credit'.",
+        },
+        description: {
+          type: Type.STRING,
+          description: "Concise item, vendor, or note.",
+        },
+        date: {
+          type: Type.STRING,
+          description: "Resolved ISO date YYYY-MM-DD.",
+        },
+      },
+      required: ["txType", "account", "amount", "currency", "category", "description", "date"],
     },
   },
-  required: ["proposalKind", "description", "date"],
-};
+  {
+    name: "createTask",
+    description: "Prepare a Studio/Work deliverable task confirm card.",
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        workProject: {
+          type: Type.STRING,
+          description: "Work project tag (e.g. DBG, Connexion, OCIC).",
+        },
+        title: {
+          type: Type.STRING,
+          description: "Concise deliverable task title.",
+        },
+        artworkCount: {
+          type: Type.NUMBER,
+          description: "Piece count >= 1.",
+        },
+        date: {
+          type: Type.STRING,
+          description: "Due date YYYY-MM-DD.",
+        },
+      },
+      required: ["workProject", "title", "date"],
+    },
+  },
+  {
+    name: "createReminder",
+    description:
+      "Prepare a reminder confirm card (Car service ODO mileage, yearly Birthday, Bill/Rent, or General reminder).",
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        reminderCategory: {
+          type: Type.STRING,
+          description: "'car-odo', 'birthday', 'bill', or 'general'.",
+        },
+        title: {
+          type: Type.STRING,
+          description: "Reminder title.",
+        },
+        date: {
+          type: Type.STRING,
+          description: "Target or check date YYYY-MM-DD.",
+        },
+        odoKm: {
+          type: Type.NUMBER,
+          description: "Target odometer km when reminderCategory='car-odo', else 0.",
+        },
+        recurrence: {
+          type: Type.STRING,
+          description: "'none', 'daily', 'weekly', 'monthly', or 'yearly'.",
+        },
+        description: {
+          type: Type.STRING,
+          description: "Optional context note.",
+        },
+      },
+      required: ["reminderCategory", "title", "date", "recurrence"],
+    },
+  },
+  {
+    name: "createInvoice",
+    description: "Prepare a Studio Invoice or Quotation draft confirm card for a client.",
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        docKind: {
+          type: Type.STRING,
+          description: "'Invoice' or 'Quotation'.",
+        },
+        clientName: {
+          type: Type.STRING,
+          description: "Client name.",
+        },
+        amount: {
+          type: Type.NUMBER,
+          description: "Numeric amount in chosen currency, or 0.",
+        },
+        currency: {
+          type: Type.STRING,
+          description: "'USD' or 'KHR'.",
+        },
+        description: {
+          type: Type.STRING,
+          description: "Service scope or line-item title.",
+        },
+        date: {
+          type: Type.STRING,
+          description: "Due date or valid-until ISO date YYYY-MM-DD.",
+        },
+      },
+      required: ["docKind", "clientName", "amount", "currency", "description", "date"],
+    },
+  },
+  {
+    name: "convertDocument",
+    description:
+      "Prepare a confirm card to convert an existing Quotation, Agreement, or Invoice into the next document type.",
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        sourceQuery: {
+          type: Type.STRING,
+          description: "Document number (e.g. QUO-2026-002) or client name.",
+        },
+        targetKind: {
+          type: Type.STRING,
+          description: "Target document kind: 'Agreement', 'Invoice', or 'Delivery note'.",
+        },
+      },
+      required: ["sourceQuery", "targetKind"],
+    },
+  },
+  {
+    name: "createCalendarEvent",
+    description: "Prepare a Studio, Personal, or Work calendar event/deadline confirm card.",
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        eventScope: {
+          type: Type.STRING,
+          description: "'Studio', 'Personal', or 'Work'.",
+        },
+        title: {
+          type: Type.STRING,
+          description: "Event title.",
+        },
+        date: {
+          type: Type.STRING,
+          description: "ISO date YYYY-MM-DD.",
+        },
+        description: {
+          type: Type.STRING,
+          description: "Optional context note.",
+        },
+      },
+      required: ["eventScope", "title", "date"],
+    },
+  },
+];
+
+function mapFunctionCallToQuickAddParsed(
+  name: string | undefined,
+  args: Record<string, unknown>,
+  fallbackDate: string,
+): Record<string, unknown> {
+  if (name === "createTransaction") {
+    return {
+      proposalKind: args["txType"] === "income" ? "income" : "expense",
+      account: args["account"] === "Studio" ? "Studio" : "Personal",
+      amount: Number(args["amount"]) || 0,
+      currency: args["currency"] === "KHR" ? "KHR" : "USD",
+      category: String(args["category"] ?? "Other"),
+      subCategory: String(args["subCategory"] ?? ""),
+      vendor: args["vendor"] === "Credit" ? "Credit" : "Debit",
+      description: String(args["description"] ?? "Item"),
+      date: String(args["date"] ?? fallbackDate),
+    };
+  }
+  if (name === "createTask") {
+    return {
+      proposalKind: "work-task",
+      workProject: String(args["workProject"] ?? "DBG"),
+      title: String(args["title"] ?? "Task"),
+      artworkCount: Math.max(1, Number(args["artworkCount"]) || 1),
+      description: String(args["title"] ?? "Task"),
+      date: String(args["date"] ?? fallbackDate),
+    };
+  }
+  if (name === "createReminder") {
+    return {
+      proposalKind: "reminder",
+      reminderCategory: String(args["reminderCategory"] ?? "general"),
+      title: String(args["title"] ?? "Reminder"),
+      odoKm: Number(args["odoKm"]) || 0,
+      recurrence: String(args["recurrence"] ?? "none"),
+      description: String(args["description"] ?? args["title"] ?? "Reminder"),
+      date: String(args["date"] ?? fallbackDate),
+    };
+  }
+  if (name === "createInvoice") {
+    return {
+      proposalKind: "invoice",
+      docKind: args["docKind"] === "Quotation" ? "Quotation" : "Invoice",
+      clientName: String(args["clientName"] ?? "Studio Client"),
+      amount: Number(args["amount"]) || 0,
+      currency: args["currency"] === "KHR" ? "KHR" : "USD",
+      description: String(args["description"] ?? "Design services"),
+      date: String(args["date"] ?? fallbackDate),
+    };
+  }
+  if (name === "convertDocument") {
+    return {
+      proposalKind: "convert-doc",
+      sourceQuery: String(args["sourceQuery"] ?? ""),
+      targetKind: String(args["targetKind"] ?? "Invoice"),
+      description: String(args["sourceQuery"] ?? "Convert document"),
+      date: fallbackDate,
+    };
+  }
+  if (name === "createCalendarEvent") {
+    return {
+      proposalKind: "event",
+      eventScope: String(args["eventScope"] ?? "Work"),
+      title: String(args["title"] ?? "Event"),
+      description: String(args["description"] ?? args["title"] ?? "Event"),
+      date: String(args["date"] ?? fallbackDate),
+    };
+  }
+  return args;
+}
 
 export async function handleAiRequest(
   request: Request,
@@ -369,21 +568,33 @@ export async function handleAiRequest(
         .slice(0, 60)
         .map((c) => c.name)
         .join(", ");
+      const docList = req.documents
+        .slice(0, 40)
+        .map((d) => `${d.no} (${d.kind}, ${d.clientName})`)
+        .join(", ");
       const res = await ai.models.generateContent({
         model: AI_MODEL,
-        contents: `Reference today date: ${req.refDate}\nKnown clients: ${clientList || "None"}\nWork projects: ${req.workProjects.join(", ") || "DBG, Connexion, OCIC"}\nDefault invoice due days: ${req.dueDays}\n\nUser input: "${req.prompt}"`,
+        contents: `Reference today date: ${req.refDate}\nKnown clients: ${clientList || "None"}\nExisting documents: ${docList || "None"}\nWork projects: ${req.workProjects.join(", ") || "DBG, Connexion, OCIC"}\nDefault invoice due days: ${req.dueDays}\n\nUser input: "${req.prompt}"`,
         config: {
           systemInstruction:
-            "Classify and extract a structured quick-add proposal for RothVan Studio Ledger (Phnom Penh, USD & KHR, Khmer & English). Birthdays always get recurrence='yearly' and reminderCategory='birthday'. Car service / odometer inputs get reminderCategory='car-odo' with numeric odoKm. Invoices/quotes for clients get proposalKind='invoice'. Meals/coffee/spending get proposalKind='expense'. Never invent missing amounts.",
-          responseMimeType: "application/json",
-          responseSchema: QUICK_ADD_SCHEMA,
+            "Select the single matching confirm-card function tool for RothVan Studio Ledger (Phnom Penh, USD & KHR, Khmer & English). Use convertDocument when converting an existing quotation/agreement/invoice; createInvoice for new client invoices/quotes; createReminder for birthdays (recurrence='yearly') and car ODO mileage (reminderCategory='car-odo'); createTask for studio work items; createCalendarEvent for calendar milestones/events; createTransaction for expenses or income (auto-picking category and subCategory: e.g. coffee -> Food / Coffee & Drinks, gasoline -> Transportation / Gasoline, ptt fuel -> Prius 2012 / Fuel). Never invent missing amounts.",
+          tools: [{ functionDeclarations: QUICK_ADD_TOOL_DECLARATIONS }],
+          toolConfig: {
+            functionCallingConfig: {
+              mode: FunctionCallingConfigMode.ANY,
+            },
+          },
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
         },
       });
-      const parsed = JSON.parse((res.text ?? "{}").trim()) as Record<
-        string,
-        unknown
-      >;
+      const call = res.functionCalls?.[0];
+      const parsed = call
+        ? mapFunctionCallToQuickAddParsed(
+            call.name,
+            (call.args ?? {}) as Record<string, unknown>,
+            req.refDate,
+          )
+        : (JSON.parse((res.text ?? "{}").trim()) as Record<string, unknown>);
       return jsonReply({ ok: true, parsed }, 200);
     }
 

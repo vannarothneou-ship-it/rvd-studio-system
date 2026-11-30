@@ -1,12 +1,15 @@
 import {
   addDays,
+  documentKind,
   expenseAccount,
   getProjectHealth,
+  invoiceTotals,
   invoiceView,
   isInvoice,
   normalizeWorkStage,
   recordToUSD,
   safeKhrRate,
+  toUSD,
   today,
   type DB,
 } from "@/lib/store";
@@ -20,6 +23,7 @@ import {
   getDueReminders,
 } from "@/lib/reminders";
 import { getCambodiaHolidays } from "@/lib/kh-holidays";
+import { summarizeSubCategories } from "@/lib/subcategories";
 import type { AiAskFact, AiAskResponse, AiReadToolName } from "./types";
 
 export interface ReadOnlyToolResult {
@@ -139,6 +143,105 @@ export function executeAiReadTool(
       };
     }
 
+    case "summarize_project": {
+      const query = String(args["query"] ?? "")
+        .trim()
+        .toLowerCase();
+      const clientMap = new Map(db.clients.map((c) => [c.id, c.name]));
+      const matched =
+        (query
+          ? db.projects.find(
+              (p) =>
+                p.name.toLowerCase().includes(query) ||
+                p.code.toLowerCase().includes(query) ||
+                (clientMap.get(p.clientId) ?? "").toLowerCase().includes(query),
+            )
+          : undefined) ??
+        db.projects.find((p) =>
+          ["In production", "Quoted", "Inquiry", "On hold"].includes(p.status),
+        ) ??
+        db.projects[0];
+
+      if (!matched) {
+        return {
+          tool,
+          data: { found: false, note: "No studio projects logged yet." },
+        };
+      }
+
+      const health = getProjectHealth(matched, refDate);
+      const clientName = clientMap.get(matched.clientId) ?? "Studio";
+      const linkedDocs = db.invoices.filter((d) => d.projectId === matched.id);
+      let billedUSD = 0;
+      let paidUSD = 0;
+      let unpaidUSD = 0;
+      for (const doc of linkedDocs) {
+        const k = documentKind(doc);
+        if (k === "Invoice") {
+          const v = invoiceView(doc, db);
+          billedUSD += v.totalUSD;
+          paidUSD += v.paidUSD;
+          if (v.status !== "Draft") unpaidUSD += v.balanceUSD;
+        }
+      }
+      const projExpenses = db.expenses.filter(
+        (e) => e.projectId === matched.id,
+      );
+      const expenseUSD = projExpenses.reduce(
+        (s, e) => s + recordToUSD(e, rate),
+        0,
+      );
+      const quoteUSD = toUSD(
+        Number(matched.quote) || 0,
+        "USD",
+        rate,
+      );
+      const revBasis = billedUSD > 0 ? billedUSD : quoteUSD;
+      const profitUSD = revBasis - expenseUSD;
+      const marginPct =
+        revBasis > 0 ? Math.round((profitUSD / revBasis) * 100) : 0;
+
+      const linkedTasks = (db.workTasks ?? []).filter((t) => {
+        const key = `${t.projectName} ${t.company}`.toLowerCase();
+        return (
+          key.includes(matched.code.toLowerCase()) ||
+          key.includes(matched.name.toLowerCase()) ||
+          (clientName !== "Studio" && key.includes(clientName.toLowerCase()))
+        );
+      });
+
+      return {
+        tool,
+        data: {
+          found: true,
+          code: matched.code,
+          name: matched.name,
+          client: clientName,
+          status: matched.status,
+          health: health.status,
+          healthReason: health.reason,
+          due: matched.due,
+          quoteUSD: Math.round(quoteUSD * 100) / 100,
+          billedUSD: Math.round(billedUSD * 100) / 100,
+          paidUSD: Math.round(paidUSD * 100) / 100,
+          unpaidUSD: Math.round(unpaidUSD * 100) / 100,
+          expenseUSD: Math.round(expenseUSD * 100) / 100,
+          profitUSD: Math.round(profitUSD * 100) / 100,
+          marginPct,
+          documentCount: linkedDocs.length,
+          documents: linkedDocs.slice(0, 6).map((d) => ({
+            no: d.no,
+            kind: documentKind(d),
+            total: Math.round(invoiceTotals(d).total * 100) / 100,
+            currency: d.currency,
+          })),
+          activeTaskCount: linkedTasks.filter(
+            (t) => normalizeWorkStage(t.status) !== "Completed",
+          ).length,
+        },
+      };
+    }
+
     case "list_upcoming_schedule": {
       const days = Math.min(30, Math.max(1, Number(args["days"]) || 7));
       const horizon = addDays(refDate, days);
@@ -246,6 +349,9 @@ export function executeAiReadTool(
           ? args["month"]
           : snap.month;
       if (scope === "Personal") {
+        const personalMonthExps = db.expenses.filter(
+          (e) => expenseAccount(e) === "Personal" && e.date.startsWith(month),
+        );
         return {
           tool,
           data: {
@@ -258,15 +364,27 @@ export function executeAiReadTool(
               pct: c.pct,
               baseline3moUSD: Math.round(c.baseline3moUSD * 100) / 100,
               status: c.status,
+              subCategories: summarizeSubCategories(
+                personalMonthExps.filter(
+                  (e) => (e.category || "Other") === c.category,
+                ),
+                rate,
+              )
+                .slice(0, 5)
+                .map((s) => ({
+                  subCategory: s.subCategory,
+                  spentUSD: Math.round(s.totalUSD * 100) / 100,
+                  count: s.count,
+                })),
             })),
           },
         };
       }
       const byCat = new Map<string, number>();
-      for (const e of db.expenses) {
-        if (expenseAccount(e) !== "Studio" || !e.date.startsWith(month)) {
-          continue;
-        }
+      const studioMonthExps = db.expenses.filter(
+        (e) => expenseAccount(e) === "Studio" && e.date.startsWith(month),
+      );
+      for (const e of studioMonthExps) {
         byCat.set(
           e.category,
           (byCat.get(e.category) ?? 0) + recordToUSD(e, rate),
@@ -276,6 +394,16 @@ export function executeAiReadTool(
         .map(([category, spentUSD]) => ({
           category,
           spentUSD: Math.round(spentUSD * 100) / 100,
+          subCategories: summarizeSubCategories(
+            studioMonthExps.filter((e) => (e.category || "Other") === category),
+            rate,
+          )
+            .slice(0, 5)
+            .map((s) => ({
+              subCategory: s.subCategory,
+              spentUSD: Math.round(s.totalUSD * 100) / 100,
+              count: s.count,
+            })),
         }))
         .sort((a, b) => b.spentUSD - a.spentUSD);
       return {
@@ -305,6 +433,13 @@ export function buildReadOnlyToolBundle(
       c.name.trim().length >= 3 &&
       question.toLowerCase().includes(c.name.trim().toLowerCase()),
   );
+  const projectQueryMatch = db.projects.find((p) => {
+    const ql = question.toLowerCase();
+    return (
+      (p.name.trim().length >= 3 && ql.includes(p.name.trim().toLowerCase())) ||
+      (p.code.trim().length >= 3 && ql.includes(p.code.trim().toLowerCase()))
+    );
+  });
   return {
     get_financial_summary: executeAiReadTool(
       db,
@@ -322,6 +457,12 @@ export function buildReadOnlyToolBundle(
       db,
       "list_projects_health",
       { statusFilter: "active" },
+      refDate,
+    ).data,
+    summarize_project: executeAiReadTool(
+      db,
+      "summarize_project",
+      { query: projectQueryMatch?.name ?? clientQueryMatch?.name ?? "" },
       refDate,
     ).data,
     list_upcoming_schedule: executeAiReadTool(
@@ -353,6 +494,44 @@ export function askDataLocal(
   question: string,
   refDate: string = today(),
 ): AiAskResponse {
+  const ql = question.toLowerCase();
+  const matchedProj = db.projects.find(
+    (p) =>
+      (p.name.trim().length >= 3 && ql.includes(p.name.trim().toLowerCase())) ||
+      (p.code.trim().length >= 3 && ql.includes(p.code.trim().toLowerCase())),
+  );
+  if (
+    matchedProj ||
+    (/\bsummariz(?:e|ing)|summary\b/i.test(ql) && /\bproject\b/i.test(ql))
+  ) {
+    const sumRes = executeAiReadTool(
+      db,
+      "summarize_project",
+      { query: matchedProj?.name ?? "" },
+      refDate,
+    );
+    if (sumRes.data["found"] === true) {
+      const d = sumRes.data;
+      return {
+        answer: `${String(d["code"])} · ${String(d["name"])} (${String(d["client"])}) is ${String(d["status"])} (${String(d["health"])}). Quote $${Number(d["quoteUSD"]).toFixed(2)}, billed $${Number(d["billedUSD"]).toFixed(2)} (collected $${Number(d["paidUSD"]).toFixed(2)}, unpaid $${Number(d["unpaidUSD"]).toFixed(2)}), costs $${Number(d["expenseUSD"]).toFixed(2)} → ${Number(d["marginPct"])}% margin.`,
+        facts: [
+          { label: "Status", value: String(d["status"]) },
+          {
+            label: "Billed / Quote",
+            value: `$${Math.round(Number(d["billedUSD"]) || Number(d["quoteUSD"])).toLocaleString("en-US")}`,
+          },
+          {
+            label: "Margin",
+            value: `${Number(d["marginPct"])}%`,
+          },
+        ],
+        routeHint: { label: "Open Projects", to: "/projects" },
+        toolsUsed: ["summarize_project"],
+        source: "local",
+      };
+    }
+  }
+
   const snap = computeCentralIntelligence(db, refDate);
   const res = askCentralDB(db, snap, question);
   const q = question.toLowerCase();

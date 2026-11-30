@@ -1,5 +1,7 @@
 import {
   addDays,
+  documentKind,
+  invoiceTotals,
   money,
   today,
   uid,
@@ -9,6 +11,7 @@ import {
   type RecurrencePattern,
 } from "@/lib/store";
 import { formatOdoKm } from "@/lib/reminders";
+import { inferSubCategory } from "@/lib/subcategories";
 import { buildReadOnlyToolBundle } from "./tools";
 import type {
   AiAskResponse,
@@ -39,11 +42,18 @@ export async function parseQuickAddWithGemini(
   db: DB,
   refDate: string = today(),
 ): Promise<QuickAddProposal> {
+  const clientMap = new Map(db.clients.map((c) => [c.id, c.name]));
   const data = await postAi<{ parsed: Record<string, unknown> }>({
     mode: "quick-add",
     prompt,
     refDate,
     clients: db.clients.slice(0, 100).map((c) => ({ id: c.id, name: c.name })),
+    documents: db.invoices.slice(0, 80).map((d) => ({
+      id: d.id,
+      no: d.no,
+      kind: documentKind(d),
+      clientName: clientMap.get(d.clientId) ?? "Studio Client",
+    })),
     workProjects: db.settings.workProjects ?? [],
     dueDays: db.settings.dueDays || 14,
   });
@@ -57,6 +67,62 @@ export async function parseQuickAddWithGemini(
   const currency: Currency = p["currency"] === "KHR" ? "KHR" : "USD";
   const amount = Math.max(0, Number(p["amount"]) || 0);
   const description = String(p["description"] ?? "").trim() || "Item";
+
+  if (kind === "convert-doc") {
+    const rawQuery = String(
+      p["sourceQuery"] ?? p["docNo"] ?? p["clientName"] ?? description,
+    )
+      .trim()
+      .toLowerCase();
+    const rawTarget = String(p["targetKind"] ?? "Invoice").toLowerCase();
+    const targetKind: Extract<
+      DocumentType,
+      "Agreement" | "Invoice" | "Delivery note"
+    > = rawTarget.includes("agree")
+      ? "Agreement"
+      : rawTarget.includes("deliv")
+        ? "Delivery note"
+        : "Invoice";
+    const matchedDoc =
+      db.invoices.find(
+        (d) =>
+          d.no.toLowerCase() === rawQuery ||
+          rawQuery.includes(d.no.toLowerCase()),
+      ) ??
+      db.invoices.find((d) => {
+        const cname = (clientMap.get(d.clientId) ?? "").toLowerCase();
+        return cname.length >= 2 && rawQuery.includes(cname);
+      }) ??
+      db.invoices.find((d) => documentKind(d) === "Quotation");
+
+    if (matchedDoc) {
+      const sourceKind = documentKind(matchedDoc);
+      const clientName = clientMap.get(matchedDoc.clientId) ?? "Studio Client";
+      const total = invoiceTotals(matchedDoc).total;
+      return {
+        id: uid(),
+        kind: "convert-doc",
+        confidence: "high",
+        source: "gemini",
+        summary: `Convert ${matchedDoc.no} (${sourceKind}) → ${targetKind} · ${clientName}`,
+        fields: [
+          { label: "Source", value: `${matchedDoc.no} (${sourceKind})` },
+          { label: "Convert to", value: targetKind },
+          { label: "Client", value: clientName },
+          { label: "Total", value: money(total, matchedDoc.currency) },
+        ],
+        data: {
+          sourceDocId: matchedDoc.id,
+          sourceDocNo: matchedDoc.no,
+          sourceKind,
+          targetKind,
+          clientName,
+          amount: total,
+          currency: matchedDoc.currency,
+        },
+      };
+    }
+  }
 
   if (kind === "invoice") {
     const rawClient = String(p["clientName"] ?? "Studio Client").trim();
@@ -263,6 +329,9 @@ export async function parseQuickAddWithGemini(
 
   const account = p["account"] === "Studio" ? "Studio" : "Personal";
   const category = String(p["category"] ?? "Other").trim() || "Other";
+  const rawSub = String(p["subCategory"] ?? "").trim();
+  const subCategory =
+    rawSub || inferSubCategory(category, `${description} ${prompt}`);
   const vendor = p["vendor"] === "Credit" ? "Credit" : "Debit";
   const fmt = money(amount, currency);
   return {
@@ -275,6 +344,7 @@ export async function parseQuickAddWithGemini(
       { label: "Workspace", value: account },
       { label: "Amount", value: fmt },
       { label: "Category", value: category },
+      { label: "Sub-category", value: subCategory },
       { label: "Method", value: vendor },
       { label: "Item", value: description },
       { label: "Date", value: date },
@@ -284,6 +354,7 @@ export async function parseQuickAddWithGemini(
       amount,
       currency,
       category,
+      subCategory,
       vendor,
       description,
       date,

@@ -50,6 +50,7 @@ import {
   STUDIO_INCOME_SOURCES,
   deletePayment,
   getDB,
+  inferSubCategory,
   invoiceView,
   isInvoice,
   money,
@@ -238,20 +239,23 @@ function persistRecordToStore(
     }
 
     savedKind = "expense";
+    const resolvedDesc =
+      rec.merchantOrPayer &&
+      !rec.description.toLowerCase().includes(rec.merchantOrPayer.toLowerCase())
+        ? `${rec.merchantOrPayer} — ${rec.description}`
+        : buildDescription(rec);
     const exp: Expense = stampFxSnapshot(
       {
         id: rec.id,
         date: rec.date || today(),
         projectId: rec.account === "Studio" ? rec.projectId || "" : "",
         category: rec.category || "Other",
+        subCategory: inferSubCategory(
+          rec.category || "Other",
+          `${rec.merchantOrPayer} ${resolvedDesc}`,
+        ),
         vendor: rec.method || "Debit",
-        description:
-          rec.merchantOrPayer &&
-          !rec.description
-            .toLowerCase()
-            .includes(rec.merchantOrPayer.toLowerCase())
-            ? `${rec.merchantOrPayer} — ${rec.description}`
-            : buildDescription(rec),
+        description: resolvedDesc,
         amount: Math.max(0, Number(rec.amount) || 0),
         currency: rec.currency,
         receipt: rec.receiptThumb,

@@ -17,6 +17,14 @@ export type {
   NoteRecord,
   RecurrencePattern,
 };
+export {
+  SUB_CATEGORIES,
+  inferSubCategory,
+  resolveExpenseSubCategory,
+  subCategoriesFor,
+  summarizeSubCategories,
+  type SubCategorySummaryItem,
+} from "./subcategories";
 
 export const PROJECT_STATUSES = [
   "Inquiry",
@@ -404,6 +412,7 @@ export interface Expense {
   date: string;
   projectId: string;
   category: string;
+  subCategory?: string;
   vendor: string;
   description: string;
   amount: number;

@@ -2,6 +2,8 @@ import {
   addDays,
   compactMoney,
   convertDocument,
+  documentKind,
+  invoiceTotals,
   money,
   nextInvoiceNo,
   safeKhrRate,
@@ -24,6 +26,7 @@ import {
 } from "@/lib/store";
 import { buildQuickWorkTask, parseQuickCommand } from "@/lib/ai-central-engine";
 import { formatOdoKm } from "@/lib/reminders";
+import { inferSubCategory } from "@/lib/subcategories";
 import type { QuickAddProposal } from "./types";
 
 const MONTHS_MAP: Record<string, number> = {
@@ -378,6 +381,73 @@ export function parseNaturalQuickAdd(
   }
 
   // -----------------------------------------------------------------------
+  // 2b. Convert Existing Document ("convert QUO-2026-002 to invoice")
+  // -----------------------------------------------------------------------
+  const convertMatch = trimmed.match(
+    /\b(?:convert|turn|upgrade|promote)\b\s+(.+?)\s+\b(?:to|into)\s+(?:an?\s+)?(agreement|invoice|delivery\s*note|delivery)\b/i,
+  );
+  if (convertMatch?.[1] && convertMatch[2]) {
+    const queryPart = convertMatch[1].trim().toLowerCase();
+    const rawTarget = convertMatch[2].trim().toLowerCase();
+    const targetKind: Extract<
+      DocumentType,
+      "Agreement" | "Invoice" | "Delivery note"
+    > = rawTarget.includes("agree")
+      ? "Agreement"
+      : rawTarget.includes("deliv")
+        ? "Delivery note"
+        : "Invoice";
+
+    const clientMap = new Map(db.clients.map((c) => [c.id, c.name]));
+    const matchedDoc =
+      db.invoices.find(
+        (d) => d.no.toLowerCase() === queryPart || queryPart.includes(d.no.toLowerCase()),
+      ) ??
+      db.invoices.find((d) => {
+        const cname = (clientMap.get(d.clientId) ?? "").toLowerCase();
+        const k = documentKind(d).toLowerCase();
+        return (
+          (cname.length >= 3 &&
+            (queryPart.includes(cname) ||
+              queryPart.includes(cname.split(/\s+/)[0] ?? "__"))) &&
+          (queryPart.includes("quote") ||
+            queryPart.includes("quotation") ||
+            queryPart.includes("agree") ||
+            queryPart.includes("inv") ||
+            k === "quotation")
+        );
+      });
+
+    if (matchedDoc) {
+      const sourceKind = documentKind(matchedDoc);
+      const clientName = clientMap.get(matchedDoc.clientId) ?? "Studio Client";
+      const total = invoiceTotals(matchedDoc).total;
+      return {
+        id: uid(),
+        kind: "convert-doc",
+        confidence: "high",
+        source: "local",
+        summary: `Convert ${matchedDoc.no} (${sourceKind}) → ${targetKind} · ${clientName}`,
+        fields: [
+          { label: "Source", value: `${matchedDoc.no} (${sourceKind})` },
+          { label: "Convert to", value: targetKind },
+          { label: "Client", value: clientName },
+          { label: "Total", value: money(total, matchedDoc.currency) },
+        ],
+        data: {
+          sourceDocId: matchedDoc.id,
+          sourceDocNo: matchedDoc.no,
+          sourceKind,
+          targetKind,
+          clientName,
+          amount: total,
+          currency: matchedDoc.currency,
+        },
+      };
+    }
+  }
+
+  // -----------------------------------------------------------------------
   // 3. Client Invoice / Quotation ("Somerset invoice $1200")
   // -----------------------------------------------------------------------
   const docMatch = trimmed.match(/\b(invoices?|inv|quotations?|quotes?)\b/i);
@@ -554,6 +624,7 @@ export function parseNaturalQuickAdd(
         { label: "Workspace", value: legacy.data.account },
         { label: "Amount", value: fmt },
         { label: "Category", value: legacy.data.category },
+        { label: "Sub-category", value: legacy.data.subCategory },
         { label: "Method", value: legacy.data.vendor },
         { label: "Item", value: legacy.data.description },
         { label: "Date", value: legacy.data.date },
@@ -600,6 +671,166 @@ export function parseNaturalQuickAdd(
   };
 }
 
+export function syncProposalSummaryAndFields(
+  proposal: QuickAddProposal,
+): QuickAddProposal {
+  switch (proposal.kind) {
+    case "expense": {
+      const subCategory =
+        proposal.data.subCategory?.trim() ||
+        inferSubCategory(proposal.data.category, proposal.data.description);
+      const fmt = money(proposal.data.amount, proposal.data.currency);
+      return {
+        ...proposal,
+        summary: `${proposal.data.account} expense · -${fmt} · ${proposal.data.category}`,
+        fields: [
+          { label: "Workspace", value: proposal.data.account },
+          { label: "Amount", value: fmt },
+          { label: "Category", value: proposal.data.category },
+          { label: "Sub-category", value: subCategory },
+          { label: "Method", value: proposal.data.vendor },
+          { label: "Item", value: proposal.data.description },
+          { label: "Date", value: proposal.data.date },
+        ],
+        data: {
+          ...proposal.data,
+          subCategory,
+        },
+      };
+    }
+
+    case "income": {
+      const fmt = money(proposal.data.amount, proposal.data.currency);
+      return {
+        ...proposal,
+        summary: `${proposal.data.account} income · +${fmt} · ${proposal.data.source}`,
+        fields: [
+          { label: "Workspace", value: proposal.data.account },
+          { label: "Amount", value: fmt },
+          { label: "Source", value: proposal.data.source },
+          { label: "Method", value: proposal.data.accountMethod },
+          { label: "Date", value: proposal.data.date },
+        ],
+      };
+    }
+
+    case "invoice": {
+      const fmtAmt =
+        proposal.data.amount > 0
+          ? money(proposal.data.amount, proposal.data.currency)
+          : "Draft amount";
+      return {
+        ...proposal,
+        summary: `${proposal.data.docKind} for ${proposal.data.clientName} · ${fmtAmt}`,
+        fields: [
+          { label: "Document", value: proposal.data.docKind },
+          {
+            label: "Client",
+            value: proposal.data.isNewClient
+              ? `${proposal.data.clientName} (New)`
+              : proposal.data.clientName,
+          },
+          { label: "Amount", value: fmtAmt },
+          {
+            label:
+              proposal.data.docKind === "Quotation" ? "Valid until" : "Due",
+            value: proposal.data.due,
+          },
+        ],
+      };
+    }
+
+    case "reminder": {
+      if (proposal.data.category === "car-odo" && proposal.data.odoKm) {
+        const targetStr =
+          formatOdoKm(proposal.data.odoKm) || `${proposal.data.odoKm} km`;
+        return {
+          ...proposal,
+          summary: `Car ODO reminder · ${proposal.data.title} at ${targetStr}`,
+          fields: [
+            { label: "Type", value: "Car Service (ODO)" },
+            { label: "Title", value: proposal.data.title },
+            { label: "Target ODO", value: targetStr },
+            { label: "Check date", value: proposal.data.date },
+          ],
+        };
+      }
+      if (proposal.data.category === "birthday") {
+        return {
+          ...proposal,
+          summary: `Birthday · ${proposal.data.title} (${proposal.data.date}, yearly)`,
+          fields: [
+            { label: "Type", value: "Birthday" },
+            { label: "Title", value: proposal.data.title },
+            { label: "Date", value: proposal.data.date },
+            { label: "Repeat", value: "Yearly" },
+          ],
+        };
+      }
+      return {
+        ...proposal,
+        summary: `Reminder · ${proposal.data.title} (${proposal.data.date})`,
+        fields: [
+          { label: "Type", value: "Reminder" },
+          { label: "Title", value: proposal.data.title },
+          { label: "Date", value: proposal.data.date },
+          { label: "Repeat", value: proposal.data.recurrence },
+        ],
+      };
+    }
+
+    case "work-task": {
+      return {
+        ...proposal,
+        summary: `Work task · ${proposal.data.projectName} · ${proposal.data.title}`,
+        fields: [
+          { label: "Project", value: proposal.data.projectName },
+          { label: "Task", value: proposal.data.title },
+          { label: "Qty", value: `${proposal.data.artworkCount} pcs` },
+          { label: "Due", value: proposal.data.dueDate },
+        ],
+      };
+    }
+
+    case "event": {
+      const kindLabel =
+        proposal.data.kind === "milestone"
+          ? "milestone"
+          : proposal.data.kind === "deadline"
+            ? "deadline"
+            : "event";
+      return {
+        ...proposal,
+        summary: `Calendar ${kindLabel} · ${proposal.data.title} (${proposal.data.date})`,
+        fields: [
+          { label: "Scope", value: proposal.data.scope },
+          { label: "Title", value: proposal.data.title },
+          { label: "Date", value: proposal.data.date },
+        ],
+      };
+    }
+
+    case "convert-doc": {
+      return {
+        ...proposal,
+        summary: `Convert ${proposal.data.sourceDocNo} (${proposal.data.sourceKind}) → ${proposal.data.targetKind} · ${proposal.data.clientName}`,
+        fields: [
+          {
+            label: "Source",
+            value: `${proposal.data.sourceDocNo} (${proposal.data.sourceKind})`,
+          },
+          { label: "Convert to", value: proposal.data.targetKind },
+          { label: "Client", value: proposal.data.clientName },
+          {
+            label: "Total",
+            value: money(proposal.data.amount, proposal.data.currency),
+          },
+        ],
+      };
+    }
+  }
+}
+
 export interface AppliedQuickAddResult {
   nextDb: DB;
   summary: string;
@@ -619,12 +850,16 @@ export function applyQuickAddProposal(
 
   switch (proposal.kind) {
     case "expense": {
+      const resolvedSub =
+        proposal.data.subCategory?.trim() ||
+        inferSubCategory(proposal.data.category, proposal.data.description);
       const created = stampFxSnapshot<Expense>(
         {
           id: uid(),
           date: proposal.data.date || refDate,
           projectId: "",
           category: proposal.data.category,
+          subCategory: resolvedSub,
           vendor: proposal.data.vendor,
           description: proposal.data.description,
           amount: proposal.data.amount,
@@ -848,6 +1083,34 @@ export function applyQuickAddProposal(
         undo: (cur) => ({
           ...cur,
           events: (cur.events ?? []).filter((x) => x.id !== ev.id),
+        }),
+      };
+    }
+
+    case "convert-doc": {
+      const source = db.invoices.find(
+        (d) => d.id === proposal.data.sourceDocId,
+      );
+      if (!source) {
+        return {
+          nextDb: db,
+          summary: `Document ${proposal.data.sourceDocNo} not found.`,
+          undo: (cur) => cur,
+        };
+      }
+      const converted = convertDocument(
+        source,
+        proposal.data.targetKind,
+        db.invoices,
+      );
+      const nextDb = saveDocument(db, converted);
+      return {
+        nextDb,
+        summary: `Converted ${source.no} → ${converted.no} (${proposal.data.targetKind})`,
+        navigateTo: { to: "/invoices/$id", params: { id: converted.id } },
+        undo: (cur) => ({
+          ...cur,
+          invoices: cur.invoices.filter((x) => x.id !== converted.id),
         }),
       };
     }
