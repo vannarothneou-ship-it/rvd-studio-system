@@ -13,6 +13,7 @@ import type {
   NoteRecord,
   PaymentRecord,
   ProjectRecord,
+  RecurringEntryRecord,
   ReminderRecord,
   ServiceRecord,
   SettingsRecord,
@@ -44,6 +45,7 @@ export class RothVanLedgerDB extends Dexie {
   categories!: Table<CategoryRecord, string>;
   budgets!: Table<BudgetRecord, string>;
   goals!: Table<GoalRecord, string>;
+  recurringEntries!: Table<RecurringEntryRecord, string>;
   documents!: Table<DocumentRecord, string>;
   files!: Table<FileRecord, string>;
   notes!: Table<NoteRecord, string>;
@@ -129,6 +131,39 @@ export class RothVanLedgerDB extends Dexie {
         await tx.table("meta").put({
           key: "dexieVersion",
           value: 2,
+        });
+      });
+
+    this.version(3)
+      .stores({
+        clients: "id, code, name, status",
+        services: "id, code, pillar, name",
+        projects: "id, code, clientId, status, due",
+        tasks: "id, code, status, projectName, dueDate",
+        events: "id, date, scope, kind, projectId",
+        accounts: "id, scope, method",
+        transactions:
+          "id, txKind, scope, date, categoryOrSource, invoiceId, projectId",
+        payments: "id, invoiceId, date, method",
+        categories: "id, scope, kind, name",
+        budgets: "id, scope, category",
+        goals: "id, account, kind",
+        recurringEntries: "id, scope, kind, cadence, nextDate, active",
+        documents: "id, no, kind, clientId, projectId, issue, due",
+        files: "id, kind, linkedType, linkedId, createdAt",
+        notes: "id, scope, pinned, linkedProjectId, updatedAt",
+        reminders: "id, date, category",
+        settings: "id",
+        activityLog: "id, timestamp, action, entity, entityId",
+        caseStudies: "id, itemId, source, updatedAt",
+        learnedRules: "id, pattern, txType",
+        syncQueue: "id, entity, entityId, status, createdAt",
+        meta: "key",
+      })
+      .upgrade(async (tx) => {
+        await tx.table("meta").put({
+          key: "dexieVersion",
+          value: 3,
         });
       });
   }

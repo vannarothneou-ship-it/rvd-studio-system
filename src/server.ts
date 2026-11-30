@@ -3,6 +3,7 @@ import "./lib/error-capture";
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 import { handleAiRequest } from "./ai/server";
+import { handleBakongRequest } from "./lib/bakong-server";
 import { handleCalendarIcsRequest } from "./lib/ics-endpoint";
 import { handleScanReceiptRequest } from "./lib/receipt-scanner";
 import { handleSupabaseRequest } from "./lib/supabase-server";
@@ -81,6 +82,9 @@ export default {
       }
       if (url.pathname === "/api/supabase") {
         return await handleSupabaseRequest(request, env);
+      }
+      if (url.pathname === "/api/bakong") {
+        return await handleBakongRequest(request, env);
       }
 
       const handler = await getServerEntry();

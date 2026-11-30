@@ -459,8 +459,27 @@ export interface StudioIncome {
   reference?: string;
   receipt?: string;
   projectId?: string;
+  invoiceId?: string;
+  linkedPaymentId?: string;
   exchangeRate?: number;
   usdAmount?: number;
+}
+export type RecurringCadence = "daily" | "weekly" | "monthly" | "yearly";
+export interface RecurringEntry {
+  id: string;
+  scope: Account;
+  kind: "expense" | "income";
+  title: string;
+  amount: number;
+  currency: Currency;
+  categoryOrSource: string;
+  subCategory?: string | undefined;
+  method: string;
+  cadence: RecurringCadence;
+  nextDate: string;
+  lastPostedDate?: string;
+  active: boolean;
+  notes: string;
 }
 export type GoalCadence = "daily" | "monthly" | "yearly";
 export interface GoalContribution {
@@ -601,6 +620,7 @@ export interface DB {
   reminders?: CalendarReminder[];
   learnedReceiptRules?: LearnedReceiptRule[];
   goals: Goal[];
+  recurringEntries?: RecurringEntry[];
   settings: Settings;
   categoryLimits?: Record<string, number>;
   caseStudies?: Record<string, CaseStudyDoc>;
@@ -1094,6 +1114,34 @@ export function migrateAndValidateDB(raw: unknown, fallbackSeed?: DB): DB {
       ? (p["learnedReceiptRules"] as LearnedReceiptRule[])
       : [],
     goals: Array.isArray(p["goals"]) ? (p["goals"] as Goal[]) : seeded.goals,
+    recurringEntries: Array.isArray(p["recurringEntries"])
+      ? (p["recurringEntries"] as RecurringEntry[]).map((re) => {
+          const cadence: RecurringCadence =
+            re.cadence === "daily" ||
+            re.cadence === "weekly" ||
+            re.cadence === "yearly"
+              ? re.cadence
+              : "monthly";
+          return {
+            ...re,
+            id: re.id?.trim() || uid(),
+            scope: re.scope === "Personal" ? "Personal" : "Studio",
+            kind: re.kind === "income" ? "income" : "expense",
+            title: re.title?.trim() || re.categoryOrSource || "Recurring item",
+            amount: sanitizeMoneyAmount(re.amount),
+            currency: sanitizeCurrency(re.currency),
+            categoryOrSource: re.categoryOrSource?.trim() || "Other",
+            method: re.method?.trim() || "Debit",
+            cadence,
+            nextDate: sanitizeIsoDate(re.nextDate),
+            ...(re.lastPostedDate
+              ? { lastPostedDate: sanitizeIsoDate(re.lastPostedDate) }
+              : {}),
+            active: re.active !== false,
+            notes: re.notes ?? "",
+          };
+        })
+      : [],
     settings,
     categoryLimits:
       p["categoryLimits"] &&
@@ -1521,6 +1569,7 @@ function getLedgerIndex(db: DB): LedgerIndex {
   const latestDateByMonth = new Map<string, string>();
   let earliestYM = today().slice(0, 7);
 
+  const paymentIds = new Set(db.payments.map((p) => p.id));
   for (const p of db.payments) {
     pushMap(paymentsByInvoice, p.invoiceId, p);
     if (p.date.length >= 7) {
@@ -1538,6 +1587,8 @@ function getLedgerIndex(db: DB): LedgerIndex {
   }
 
   for (const si of db.studioIncome ?? []) {
+    // Auto-created StudioIncome entries mirror invoice payments; skip here so cash aggregators never double-count.
+    if (isLinkedPaymentStudioIncome(si, paymentIds)) continue;
     studioIncomeAll.push(si);
     if (/^\d{4}-\d{2}/.test(si.date)) {
       const ym = si.date.slice(0, 7);
@@ -2678,7 +2729,9 @@ export function periodBreakdownBars(
           groupBy === "method" ? p.method || "Bank" : "Client invoices";
         add(key, "in", usd);
       }
+      const paymentIds = new Set(db.payments.map((p) => p.id));
       for (const si of db.studioIncome ?? []) {
+        if (isLinkedPaymentStudioIncome(si, paymentIds)) continue;
         if (!matchesDate(si.date)) continue;
         const usd = recordToUSD(si, r);
         const key =
@@ -3882,6 +3935,48 @@ export function reconcileProjects(db: DB): DB {
     }),
   };
 }
+export function isLinkedPaymentStudioIncome(
+  si: Pick<StudioIncome, "id" | "linkedPaymentId">,
+  paymentIds: ReadonlySet<string>,
+): boolean {
+  if (si.linkedPaymentId && paymentIds.has(si.linkedPaymentId)) return true;
+  if (si.id.startsWith("sinc-pay-")) {
+    const stripped = si.id.slice("sinc-pay-".length);
+    if (paymentIds.has(stripped)) return true;
+  }
+  return false;
+}
+
+function buildLinkedStudioIncomeForPayment(
+  db: DB,
+  inv: Invoice,
+  payment: Payment,
+): StudioIncome {
+  const rate = safeKhrRate(
+    payment.exchangeRate ?? inv.exchangeRate ?? db.settings.khrRate,
+  );
+  const client = db.clients.find((c) => c.id === inv.clientId);
+  const method = payment.method?.trim() || "Bank transfer";
+  return stampFxSnapshot(
+    {
+      id: `sinc-pay-${payment.id}`,
+      linkedPaymentId: payment.id,
+      invoiceId: inv.id,
+      date: payment.date,
+      source: "Client work",
+      accountMethod: method,
+      method,
+      description: `${client?.name ? `${client.name} · ` : ""}${inv.no}${payment.reference ? ` (${payment.reference})` : ""}`,
+      amount: payment.amount,
+      currency: payment.currency,
+      reference: payment.reference ?? "",
+      projectId: inv.projectId,
+    },
+    rate,
+    true,
+  );
+}
+
 export function recordPayment(db: DB, payment: Payment): DB {
   const inv = db.invoices.find((i) => i.id === payment.invoiceId);
   if (!inv || !isInvoice(inv))
@@ -3902,6 +3997,18 @@ export function recordPayment(db: DB, payment: Payment): DB {
   )
     throw new Error("Enter a payment within the outstanding balance.");
   const stampedPayment = stampFxSnapshot(payment, rate, true);
+  const linkedEntry = buildLinkedStudioIncomeForPayment(
+    db,
+    inv,
+    stampedPayment,
+  );
+  const studioIncome = [
+    ...(db.studioIncome ?? []).filter(
+      (si) =>
+        si.id !== linkedEntry.id && si.linkedPaymentId !== stampedPayment.id,
+    ),
+    linkedEntry,
+  ];
   const invoices = db.invoices.map((i) =>
     i.id === inv.id && !i.sent ? { ...i, sent: true } : i,
   );
@@ -3915,20 +4022,154 @@ export function recordPayment(db: DB, payment: Payment): DB {
     invoices,
     clients,
     payments: [...db.payments, stampedPayment],
+    studioIncome,
   });
 }
 export function deletePayment(db: DB, paymentId: string): DB {
   return reconcileProjects({
     ...db,
     payments: db.payments.filter((x) => x.id !== paymentId),
+    studioIncome: (db.studioIncome ?? []).filter(
+      (si) =>
+        si.linkedPaymentId !== paymentId && si.id !== `sinc-pay-${paymentId}`,
+    ),
   });
 }
 export function restorePayment(db: DB, payment: Payment): DB {
   if (db.payments.some((x) => x.id === payment.id)) return db;
+  const inv = db.invoices.find((i) => i.id === payment.invoiceId);
+  const studioIncome =
+    inv && isInvoice(inv)
+      ? [
+          ...(db.studioIncome ?? []).filter(
+            (si) =>
+              si.id !== `sinc-pay-${payment.id}` &&
+              si.linkedPaymentId !== payment.id,
+          ),
+          buildLinkedStudioIncomeForPayment(db, inv, payment),
+        ]
+      : (db.studioIncome ?? []);
   return reconcileProjects({
     ...db,
     payments: [...db.payments, payment],
+    studioIncome,
   });
+}
+
+export function advanceRecurrenceDate(
+  isoDate: string,
+  cadence: RecurringCadence,
+): string {
+  const clean = sanitizeIsoDate(isoDate);
+  if (cadence === "daily") return addDays(clean, 1);
+  if (cadence === "weekly") return addDays(clean, 7);
+  const [y, m, d] = clean.split("-").map(Number);
+  const dt = new Date(Date.UTC(y || 2026, (m || 1) - 1, d || 1));
+  if (cadence === "monthly") dt.setUTCMonth(dt.getUTCMonth() + 1);
+  else dt.setUTCFullYear(dt.getUTCFullYear() + 1);
+  return dt.toISOString().slice(0, 10);
+}
+
+export function dueRecurringEntries(
+  db: DB,
+  refDate = today(),
+): RecurringEntry[] {
+  return (db.recurringEntries ?? [])
+    .filter((r) => r.active && r.nextDate <= refDate)
+    .sort((a, b) => a.nextDate.localeCompare(b.nextDate));
+}
+
+export function postRecurringEntry(
+  db: DB,
+  entryId: string,
+  postDate = today(),
+): DB {
+  const entry = (db.recurringEntries ?? []).find((r) => r.id === entryId);
+  if (!entry) return db;
+  const date = sanitizeIsoDate(postDate);
+  const rate = safeKhrRate(db.settings.khrRate);
+  let nextNextDate = advanceRecurrenceDate(
+    entry.nextDate || date,
+    entry.cadence,
+  );
+  let guard = 0;
+  while (nextNextDate <= date && guard < 36) {
+    nextNextDate = advanceRecurrenceDate(nextNextDate, entry.cadence);
+    guard += 1;
+  }
+
+  const nextEntries = (db.recurringEntries ?? []).map((r) =>
+    r.id === entry.id
+      ? { ...r, lastPostedDate: date, nextDate: nextNextDate }
+      : r,
+  );
+
+  if (entry.kind === "expense") {
+    const exp = stampFxSnapshot(
+      {
+        id: uid(),
+        date,
+        projectId: "",
+        category: entry.categoryOrSource,
+        ...(entry.subCategory ? { subCategory: entry.subCategory } : {}),
+        vendor: entry.method || "Debit",
+        description: entry.title,
+        amount: entry.amount,
+        currency: entry.currency,
+        receipt: "",
+        account: entry.scope,
+        recurrence: entry.cadence,
+      },
+      rate,
+      true,
+    );
+    return {
+      ...db,
+      expenses: [exp, ...db.expenses],
+      recurringEntries: nextEntries,
+    };
+  }
+
+  if (entry.scope === "Personal") {
+    const inc = stampFxSnapshot(
+      {
+        id: uid(),
+        date,
+        source: entry.categoryOrSource,
+        accountMethod: entry.method || "Debit",
+        description: entry.title,
+        amount: entry.amount,
+        currency: entry.currency,
+      },
+      rate,
+      true,
+    );
+    return {
+      ...db,
+      personalIncome: [inc, ...(db.personalIncome ?? [])],
+      recurringEntries: nextEntries,
+    };
+  }
+
+  const sinc = stampFxSnapshot(
+    {
+      id: uid(),
+      date,
+      source: entry.categoryOrSource,
+      accountMethod: entry.method || "Bank transfer",
+      method: entry.method || "Bank transfer",
+      description: entry.title,
+      amount: entry.amount,
+      currency: entry.currency,
+    },
+    rate,
+    true,
+  );
+  return {
+    ...db,
+    studioIncome: [sinc, ...(db.studioIncome ?? [])],
+    recurringEntries: nextEntries,
+  };
 }
 export function invoiceDeleteBlocker(db: DB, invoiceId: string): string | null {
   const count = db.payments.filter((p) => p.invoiceId === invoiceId).length;

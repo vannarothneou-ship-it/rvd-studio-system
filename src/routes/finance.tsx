@@ -105,6 +105,7 @@ import {
   inferSubCategory,
   invoiceView,
   isInvoice,
+  isLinkedPaymentStudioIncome,
   money,
   periodBreakdownBars,
   recordToUSD,
@@ -596,32 +597,32 @@ function Page() {
         usd: number;
         studioIncome: StudioIncome;
       };
-  const filteredStudioIncomeEntries = useMemo<StudioIncomeEntry[]>(
-    () =>
-      [
-        ...db.payments.map((p) => ({
-          kind: "payment" as const,
-          id: `pay-${p.id}`,
-          date: p.date,
-          usd: recordToUSD(p, r),
-          payment: p,
-        })),
-        ...(db.studioIncome ?? []).map((si) => ({
+  const filteredStudioIncomeEntries = useMemo<StudioIncomeEntry[]>(() => {
+    const paymentIds = new Set(db.payments.map((p) => p.id));
+    return [
+      ...db.payments.map((p) => ({
+        kind: "payment" as const,
+        id: `pay-${p.id}`,
+        date: p.date,
+        usd: recordToUSD(p, r),
+        payment: p,
+      })),
+      ...(db.studioIncome ?? [])
+        .filter((si) => !isLinkedPaymentStudioIncome(si, paymentIds))
+        .map((si) => ({
           kind: "studioIncome" as const,
           id: `sinc-${si.id}`,
           date: si.date,
           usd: recordToUSD(si, r),
           studioIncome: si,
         })),
-      ]
-        .filter(
-          (row) =>
-            studioIncomeMonth === "all" ||
-            row.date.startsWith(studioIncomeMonth),
-        )
-        .sort((a, b) => b.date.localeCompare(a.date)),
-    [db.payments, db.studioIncome, studioIncomeMonth, r],
-  );
+    ]
+      .filter(
+        (row) =>
+          studioIncomeMonth === "all" || row.date.startsWith(studioIncomeMonth),
+      )
+      .sort((a, b) => b.date.localeCompare(a.date));
+  }, [db.payments, db.studioIncome, studioIncomeMonth, r]);
   const studioIncomeTotalUSD = useMemo(
     () => filteredStudioIncomeEntries.reduce((acc, row) => acc + row.usd, 0),
     [filteredStudioIncomeEntries],
@@ -680,6 +681,7 @@ function Page() {
     const invMap = new Map(db.invoices.map((i) => [i.id, i]));
     const clientMap = new Map(db.clients.map((c) => [c.id, c.name]));
 
+    const paymentIds = new Set(db.payments.map((p) => p.id));
     const entries: Entry[] = [
       ...db.payments
         .filter((p) => {
@@ -699,15 +701,17 @@ function Page() {
             usd: recordToUSD(p, r),
           };
         }),
-      ...(db.studioIncome ?? []).map((si) => ({
-        id: `sinc-${si.id}`,
-        date: si.date,
-        workspace: "Studio" as const,
-        direction: "income" as const,
-        title: si.description || si.source,
-        sub: `${si.source}${si.method ? ` · ${si.method}` : ""}`,
-        usd: recordToUSD(si, r),
-      })),
+      ...(db.studioIncome ?? [])
+        .filter((si) => !isLinkedPaymentStudioIncome(si, paymentIds))
+        .map((si) => ({
+          id: `sinc-${si.id}`,
+          date: si.date,
+          workspace: "Studio" as const,
+          direction: "income" as const,
+          title: si.description || si.source,
+          sub: `${si.source}${si.method ? ` · ${si.method}` : ""}`,
+          usd: recordToUSD(si, r),
+        })),
       ...(db.personalIncome ?? []).map((inc) => ({
         id: `pinc-${inc.id}`,
         date: inc.date,

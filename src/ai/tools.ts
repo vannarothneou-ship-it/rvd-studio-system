@@ -191,11 +191,7 @@ export function executeAiReadTool(
         (s, e) => s + recordToUSD(e, rate),
         0,
       );
-      const quoteUSD = toUSD(
-        Number(matched.quote) || 0,
-        "USD",
-        rate,
-      );
+      const quoteUSD = toUSD(Number(matched.quote) || 0, "USD", rate);
       const revBasis = billedUSD > 0 ? billedUSD : quoteUSD;
       const profitUSD = revBasis - expenseUSD;
       const marginPct =

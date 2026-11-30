@@ -177,7 +177,7 @@ describe("RothVanRepository over Dexie", () => {
     expect(pendingCount).toBe(0);
   });
 
-  it("upgrades legacy v1 backup payloads sequentially to v5 via runVersionedSchemaMigrations", () => {
+  it("upgrades legacy v1 backup payloads sequentially to current SCHEMA_VERSION via runVersionedSchemaMigrations", () => {
     const legacyV1 = {
       schemaVersion: 1,
       clients: [],
@@ -190,11 +190,12 @@ describe("RothVanRepository over Dexie", () => {
       settings: emptyDB().settings,
     };
     const { payload, appliedVersions } = runVersionedSchemaMigrations(legacyV1);
-    expect(appliedVersions).toEqual([2, 3, 4, 5]);
+    expect(appliedVersions).toEqual([2, 3, 4, 5, SCHEMA_VERSION]);
     expect(payload["schemaVersion"]).toBe(SCHEMA_VERSION);
     expect(Array.isArray(payload["notes"])).toBe(true);
     expect(Array.isArray(payload["events"])).toBe(true);
     expect(Array.isArray(payload["activityLog"])).toBe(true);
+    expect(Array.isArray(payload["recurringEntries"])).toBe(true);
   });
 
   it("nudges when backup is missing or older than 7 days", () => {

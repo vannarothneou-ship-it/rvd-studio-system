@@ -149,6 +149,7 @@ export const transactionRecordSchema = z.object({
   description: z.string(),
   projectId: z.string().optional(),
   invoiceId: z.string().optional(),
+  linkedPaymentId: z.string().optional(),
   reference: z.string().optional(),
   receipt: z.string().optional(),
   recurrence: recurrenceSchema.optional(),
@@ -380,6 +381,7 @@ export const syncQueueEntitySchema = z.enum([
   "category",
   "budget",
   "goal",
+  "recurring",
   "reminder",
   "attachment",
   "note",
@@ -414,6 +416,23 @@ export const ledgerMetaSchema = z.object({
   value: z.unknown(),
 });
 
+export const recurringEntrySchema = z.object({
+  id: z.string().min(1),
+  scope: accountScopeSchema,
+  kind: z.enum(["expense", "income"]),
+  title: z.string().min(1),
+  amount: z.number().nonnegative(),
+  currency: currencySchema.default("USD"),
+  categoryOrSource: z.string().min(1),
+  subCategory: z.string().optional(),
+  method: z.string().default("Debit"),
+  cadence: z.enum(["daily", "weekly", "monthly", "yearly"]),
+  nextDate: z.string(),
+  lastPostedDate: z.string().optional(),
+  active: z.boolean().default(true),
+  notes: z.string().default(""),
+});
+
 export type ClientRecord = z.infer<typeof clientSchema>;
 export type ServiceRecord = z.infer<typeof serviceSchema>;
 export type ProjectRecord = z.infer<typeof projectSchema>;
@@ -425,6 +444,7 @@ export type TransferRecord = z.infer<typeof transferSchema>;
 export type CategoryRecord = z.infer<typeof categoryRecordSchema>;
 export type BudgetRecord = z.infer<typeof budgetRecordSchema>;
 export type GoalRecord = z.infer<typeof goalSchema>;
+export type RecurringEntryRecord = z.infer<typeof recurringEntrySchema>;
 export type DocumentRecord = z.infer<typeof documentSchema>;
 export type PaymentRecord = z.infer<typeof paymentRecordSchema>;
 export type FileRecord = z.infer<typeof fileRecordSchema>;

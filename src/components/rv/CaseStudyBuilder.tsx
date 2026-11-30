@@ -1342,22 +1342,14 @@ export function CaseStudyBuilder({
                       return wrap(
                         <div
                           className={cn(
-                            "rounded-2xl border-l-4 border border-current/15 p-4",
+                            "rounded-2xl border border-current/15 p-4",
                             cardSurface,
                           )}
-                          style={{
-                            borderLeftColor:
-                              doc.theme === "paper"
-                                ? "#b57c16"
-                                : doc.theme === "slate"
-                                  ? "#59c19c"
-                                  : "#e2b857",
-                          }}
                         >
                           {block.title && (
                             <p
                               className={cn(
-                                "font-num mb-1 text-[0.68rem] font-bold uppercase tracking-wider",
+                                "font-num mb-1.5 text-[0.68rem] font-bold uppercase tracking-wider",
                                 accentText,
                               )}
                             >
@@ -1365,6 +1357,15 @@ export function CaseStudyBuilder({
                             </p>
                           )}
                           <p className="font-display text-sm italic leading-relaxed opacity-90">
+                            <span
+                              aria-hidden="true"
+                              className={cn(
+                                "mr-1.5 font-serif text-base not-italic",
+                                accentText,
+                              )}
+                            >
+                              “
+                            </span>
                             {block.text}
                           </p>
                         </div>,

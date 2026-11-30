@@ -64,6 +64,7 @@ import {
   goalAccount,
   invoiceView,
   isInvoice,
+  isLinkedPaymentStudioIncome,
   money,
   needsFollowUp,
   recordPayment,
@@ -380,16 +381,24 @@ function StudioDashboard() {
             invoiceId: p.invoiceId,
           };
         }),
-        ...(db.studioIncome ?? []).map((si) => ({
-          date: si.date,
-          title: si.description || si.source,
-          sub: `Studio income · ${si.method || si.accountMethod}`,
-          amt: recordToUSD(si, r),
-          kind: "in" as const,
-          expense: null as DB["expenses"][number] | null,
-          studioIncome: si,
-          invoiceId: null as string | null,
-        })),
+        ...(db.studioIncome ?? [])
+          .filter(
+            (si) =>
+              !isLinkedPaymentStudioIncome(
+                si,
+                new Set(db.payments.map((p) => p.id)),
+              ),
+          )
+          .map((si) => ({
+            date: si.date,
+            title: si.description || si.source,
+            sub: `Studio income · ${si.method || si.accountMethod}`,
+            amt: recordToUSD(si, r),
+            kind: "in" as const,
+            expense: null as DB["expenses"][number] | null,
+            studioIncome: si,
+            invoiceId: null as string | null,
+          })),
         ...db.expenses
           .filter((e) => expenseAccount(e) === "Studio")
           .map((e) => ({

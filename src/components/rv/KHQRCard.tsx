@@ -1,7 +1,14 @@
 import { useMemo, useState } from "react";
-import { Check, Copy } from "lucide-react";
+import {
+  Check,
+  Copy,
+  ExternalLink,
+  RefreshCw,
+  ShieldCheck,
+} from "lucide-react";
 import { toast } from "sonner";
 import {
+  buildBakongDeeplink,
   buildKHQRPayload,
   encodeQrMatrix,
   qrMatrixToSvgPath,
@@ -19,6 +26,7 @@ export function KHQRCard({
   fallbackImage,
   compact = false,
   paper = false,
+  showMd5 = false,
   className,
 }: {
   bakongAccountId?: string | undefined;
@@ -30,6 +38,7 @@ export function KHQRCard({
   fallbackImage?: string | undefined;
   compact?: boolean | undefined;
   paper?: boolean | undefined;
+  showMd5?: boolean | undefined;
   className?: string | undefined;
 }) {
   const [copied, setCopied] = useState(false);
@@ -181,6 +190,12 @@ export function KHQRCard({
         </span>
       </div>
 
+      {!paper && showMd5 && (
+        <div className="border-t border-[#e5e7eb] bg-[#f9fafb] px-2 py-0.5 text-center font-mono text-[8.5px] text-[#6b7280]">
+          MD5 {built.khqr.md5.slice(0, 8)}…
+        </div>
+      )}
+
       {!paper && (
         <button
           type="button"
@@ -199,6 +214,240 @@ export function KHQRCard({
             </>
           )}
         </button>
+      )}
+    </div>
+  );
+}
+
+export function BakongPayActions({
+  bakongAccountId,
+  merchantName,
+  merchantCity = "Phnom Penh",
+  currency = "USD",
+  amount,
+  billNumber,
+  isPaidInFull = false,
+  onPaymentDetected,
+}: {
+  bakongAccountId?: string | undefined;
+  merchantName: string;
+  merchantCity?: string | undefined;
+  currency?: KHQRCurrency | undefined;
+  amount?: number | undefined;
+  billNumber?: string | undefined;
+  isPaidInFull?: boolean | undefined;
+  onPaymentDetected?: (tx: {
+    amount: number;
+    currency: KHQRCurrency;
+    md5: string;
+    reference: string;
+  }) => void;
+}) {
+  const [checking, setChecking] = useState(false);
+  const [copiedMd5, setCopiedMd5] = useState(false);
+  const [statusNote, setStatusNote] = useState<string | null>(null);
+  const [customLink, setCustomLink] = useState<string | null>(null);
+
+  const built = useMemo(() => {
+    const id = bakongAccountId?.trim() ?? "";
+    if (!id) return null;
+    try {
+      return buildKHQRPayload({
+        bakongAccountId: id,
+        merchantName,
+        merchantCity,
+        currency,
+        amount,
+        billNumber,
+      });
+    } catch {
+      return null;
+    }
+  }, [
+    bakongAccountId,
+    merchantName,
+    merchantCity,
+    currency,
+    amount,
+    billNumber,
+  ]);
+
+  const fallbackDeeplink = useMemo(() => {
+    if (!built) return "";
+    try {
+      return buildBakongDeeplink({
+        payload: built.payload,
+        appName: merchantName || "RothVan Studio Ledger",
+      });
+    } catch {
+      return "";
+    }
+  }, [built, merchantName]);
+
+  if (!built) return null;
+
+  const copyMd5 = async () => {
+    try {
+      await navigator.clipboard.writeText(built.md5);
+      setCopiedMd5(true);
+      toast.success("KHQR MD5 hash copied");
+      window.setTimeout(() => setCopiedMd5(false), 1800);
+    } catch {
+      toast.error("Could not copy MD5 hash");
+    }
+  };
+
+  const refreshDeeplink = async () => {
+    try {
+      const res = await fetch("/api/bakong", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          action: "generateDeeplink",
+          payload: built.payload,
+          appName: merchantName || "RothVan Studio Ledger",
+          callbackUrl:
+            typeof window !== "undefined" ? window.location.href : undefined,
+        }),
+      });
+      const json = (await res.json()) as { shortLink?: string };
+      if (json.shortLink) {
+        setCustomLink(json.shortLink);
+        toast.success("Bakong deeplink refreshed");
+      }
+    } catch {
+      toast.error("Could not refresh Bakong deeplink");
+    }
+  };
+
+  const checkMd5Payment = async () => {
+    if (checking) return;
+    setChecking(true);
+    setStatusNote(null);
+    try {
+      const res = await fetch("/api/bakong", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          action: "checkByMd5",
+          md5: built.md5,
+        }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        paid?: boolean;
+        mode?: string;
+        configured?: boolean;
+        responseMessage?: string;
+        error?: string;
+        transaction?: {
+          hash?: string;
+          amount?: number;
+          currency?: KHQRCurrency;
+        } | null;
+      };
+
+      if (!res.ok) {
+        const msg =
+          data.error ||
+          "Bakong check could not run. Verify server configuration.";
+        setStatusNote(msg);
+        toast.error(msg);
+        return;
+      }
+
+      if (data.paid) {
+        const paidAmt =
+          data.transaction?.amount && data.transaction.amount > 0
+            ? data.transaction.amount
+            : (amount ?? 0);
+        const paidCurrency: KHQRCurrency =
+          data.transaction?.currency ?? currency;
+        const hash = data.transaction?.hash?.trim();
+        const ref = hash
+          ? `KHQR ${hash.slice(0, 10)}`
+          : `KHQR MD5 ${built.md5.slice(0, 8)}`;
+        setStatusNote(`Confirmed in Bakong ${data.mode ?? "sandbox"} (${ref})`);
+        if (!isPaidInFull && paidAmt > 0 && onPaymentDetected) {
+          onPaymentDetected({
+            amount: paidAmt,
+            currency: paidCurrency,
+            md5: built.md5,
+            reference: ref,
+          });
+        } else {
+          toast.success("Bakong confirmed this KHQR transaction is paid.");
+        }
+      } else {
+        const msg = `No payment received yet (${data.mode ?? "sandbox"} · MD5 ${built.md5.slice(0, 8)})`;
+        setStatusNote(msg);
+        toast.message(msg);
+      }
+    } catch {
+      const msg = "Network error while checking Bakong payment.";
+      setStatusNote(msg);
+      toast.error(msg);
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const href = customLink || fallbackDeeplink;
+
+  return (
+    <div className="mt-2.5 space-y-2">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          onClick={copyMd5}
+          className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-border bg-secondary px-2.5 text-[0.72rem] font-mono text-muted-foreground transition-colors hover:border-primary/45 hover:text-foreground"
+          title={`Copy full MD5: ${built.md5}`}
+        >
+          {copiedMd5 ? (
+            <Check className="h-3 w-3 text-positive" />
+          ) : (
+            <Copy className="h-3 w-3" />
+          )}
+          MD5 {built.md5.slice(0, 12)}…
+        </button>
+
+        {href && (
+          <a
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-border bg-secondary px-2.5 text-xs font-medium text-foreground transition-colors hover:border-primary/45"
+          >
+            <ExternalLink className="h-3.5 w-3.5 text-primary" />
+            Open Bakong
+          </a>
+        )}
+
+        <button
+          type="button"
+          onClick={refreshDeeplink}
+          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-border bg-secondary/70 px-2.5 text-[0.72rem] font-medium text-muted-foreground transition-colors hover:text-foreground"
+        >
+          Deeplink
+        </button>
+
+        <button
+          type="button"
+          onClick={checkMd5Payment}
+          disabled={checking}
+          className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/12 px-2.5 text-xs font-semibold text-primary transition-colors hover:bg-primary hover:text-primary-foreground disabled:opacity-55"
+        >
+          {checking ? (
+            <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <ShieldCheck className="h-3.5 w-3.5" />
+          )}
+          {checking ? "Checking…" : "Check payment (Sandbox)"}
+        </button>
+      </div>
+
+      {statusNote && (
+        <p className="text-[0.72rem] text-muted-foreground">{statusNote}</p>
       )}
     </div>
   );

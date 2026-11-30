@@ -283,7 +283,15 @@ export const QUICK_ADD_TOOL_DECLARATIONS: FunctionDeclaration[] = [
           description: "Resolved ISO date YYYY-MM-DD.",
         },
       },
-      required: ["txType", "account", "amount", "currency", "category", "description", "date"],
+      required: [
+        "txType",
+        "account",
+        "amount",
+        "currency",
+        "category",
+        "description",
+        "date",
+      ],
     },
   },
   {
@@ -333,7 +341,8 @@ export const QUICK_ADD_TOOL_DECLARATIONS: FunctionDeclaration[] = [
         },
         odoKm: {
           type: Type.NUMBER,
-          description: "Target odometer km when reminderCategory='car-odo', else 0.",
+          description:
+            "Target odometer km when reminderCategory='car-odo', else 0.",
         },
         recurrence: {
           type: Type.STRING,
@@ -349,7 +358,8 @@ export const QUICK_ADD_TOOL_DECLARATIONS: FunctionDeclaration[] = [
   },
   {
     name: "createInvoice",
-    description: "Prepare a Studio Invoice or Quotation draft confirm card for a client.",
+    description:
+      "Prepare a Studio Invoice or Quotation draft confirm card for a client.",
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -378,7 +388,14 @@ export const QUICK_ADD_TOOL_DECLARATIONS: FunctionDeclaration[] = [
           description: "Due date or valid-until ISO date YYYY-MM-DD.",
         },
       },
-      required: ["docKind", "clientName", "amount", "currency", "description", "date"],
+      required: [
+        "docKind",
+        "clientName",
+        "amount",
+        "currency",
+        "description",
+        "date",
+      ],
     },
   },
   {
@@ -394,7 +411,8 @@ export const QUICK_ADD_TOOL_DECLARATIONS: FunctionDeclaration[] = [
         },
         targetKind: {
           type: Type.STRING,
-          description: "Target document kind: 'Agreement', 'Invoice', or 'Delivery note'.",
+          description:
+            "Target document kind: 'Agreement', 'Invoice', or 'Delivery note'.",
         },
       },
       required: ["sourceQuery", "targetKind"],
@@ -402,7 +420,8 @@ export const QUICK_ADD_TOOL_DECLARATIONS: FunctionDeclaration[] = [
   },
   {
     name: "createCalendarEvent",
-    description: "Prepare a Studio, Personal, or Work calendar event/deadline confirm card.",
+    description:
+      "Prepare a Studio, Personal, or Work calendar event/deadline confirm card.",
     parameters: {
       type: Type.OBJECT,
       properties: {

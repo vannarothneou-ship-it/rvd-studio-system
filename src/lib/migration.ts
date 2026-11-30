@@ -18,6 +18,7 @@ import {
   noteSchema,
   paymentRecordSchema,
   projectSchema,
+  recurringEntrySchema,
   reminderSchema,
   serviceSchema,
   settingsRecordSchema,
@@ -35,6 +36,7 @@ import {
   type NoteRecord,
   type PaymentRecord,
   type ProjectRecord,
+  type RecurringEntryRecord,
   type ReminderRecord,
   type ServiceRecord,
   type SettingsRecord,
@@ -95,6 +97,7 @@ export interface NormalizedLedgerBundle {
   categories: CategoryRecord[];
   budgets: BudgetRecord[];
   goals: GoalRecord[];
+  recurringEntries: RecurringEntryRecord[];
   documents: DocumentRecord[];
   files: FileRecord[];
   notes: NoteRecord[];
@@ -170,9 +173,21 @@ export const LEDGER_SCHEMA_MIGRATIONS: SchemaMigrationStep[] = [
       "Normalize schemaVersion to v5 unified Dexie + Supabase repository schema",
     migrate: (raw) => ({
       ...raw,
-      schemaVersion: SCHEMA_VERSION,
+      schemaVersion: 5,
       lastBackupAt:
         typeof raw["lastBackupAt"] === "string" ? raw["lastBackupAt"] : "",
+    }),
+  },
+  {
+    fromVersion: 7,
+    toVersion: SCHEMA_VERSION,
+    description: "Ensure recurringEntries array exists for Phase 4 schedules",
+    migrate: (raw) => ({
+      ...raw,
+      schemaVersion: SCHEMA_VERSION,
+      recurringEntries: Array.isArray(raw["recurringEntries"])
+        ? raw["recurringEntries"]
+        : [],
     }),
   },
 ];
@@ -364,6 +379,8 @@ export function dbToNormalizedBundle(
         accountMethod: si.accountMethod || si.method || "Bank Transfer",
         description: si.description || "",
         projectId: si.projectId || "",
+        ...(si.invoiceId ? { invoiceId: si.invoiceId } : {}),
+        ...(si.linkedPaymentId ? { linkedPaymentId: si.linkedPaymentId } : {}),
         reference: si.reference || "",
         receipt: si.receipt || "",
       }),
@@ -458,6 +475,9 @@ export function dbToNormalizedBundle(
   );
 
   const goals = db.goals.map((g) => goalSchema.parse(g));
+  const recurringEntries = (db.recurringEntries ?? []).map((re) =>
+    recurringEntrySchema.parse(re),
+  );
   const documents = db.invoices.map((d) => documentSchema.parse(d));
 
   const filesMap = new Map<string, FileRecord>();
@@ -528,6 +548,7 @@ export function dbToNormalizedBundle(
     categories,
     budgets,
     goals,
+    recurringEntries,
     documents,
     files: Array.from(filesMap.values()),
     notes,
@@ -551,6 +572,7 @@ export function normalizedTablesToDb(params: {
   payments?: PaymentRecord[] | undefined;
   budgets: BudgetRecord[];
   goals: GoalRecord[];
+  recurringEntries?: RecurringEntryRecord[] | undefined;
   documents: DocumentRecord[];
   notes: NoteRecord[];
   reminders: ReminderRecord[];
@@ -628,6 +650,8 @@ export function normalizedTablesToDb(params: {
         reference: tx.reference ?? "",
         receipt: tx.receipt ?? "",
         projectId: tx.projectId ?? "",
+        ...(tx.invoiceId ? { invoiceId: tx.invoiceId } : {}),
+        ...(tx.linkedPaymentId ? { linkedPaymentId: tx.linkedPaymentId } : {}),
         exchangeRate: tx.exchangeRate,
         usdAmount,
       });
@@ -693,6 +717,7 @@ export function normalizedTablesToDb(params: {
     reminders: params.reminders,
     learnedReceiptRules: params.learnedReceiptRules ?? [],
     goals: params.goals,
+    recurringEntries: params.recurringEntries ?? [],
     settings: cleanSettings,
     categoryLimits,
     caseStudies: params.caseStudies ?? {},
@@ -754,6 +779,7 @@ export async function writeBundleToDexie(
       dexieDb.categories,
       dexieDb.budgets,
       dexieDb.goals,
+      dexieDb.recurringEntries,
       dexieDb.documents,
       dexieDb.files,
       dexieDb.notes,
@@ -777,6 +803,7 @@ export async function writeBundleToDexie(
         dexieDb.categories.clear(),
         dexieDb.budgets.clear(),
         dexieDb.goals.clear(),
+        dexieDb.recurringEntries.clear(),
         dexieDb.documents.clear(),
         dexieDb.files.clear(),
         dexieDb.notes.clear(),
@@ -817,6 +844,9 @@ export async function writeBundleToDexie(
           ? dexieDb.budgets.bulkPut(bundle.budgets)
           : undefined,
         bundle.goals.length ? dexieDb.goals.bulkPut(bundle.goals) : undefined,
+        bundle.recurringEntries.length
+          ? dexieDb.recurringEntries.bulkPut(bundle.recurringEntries)
+          : undefined,
         bundle.documents.length
           ? dexieDb.documents.bulkPut(bundle.documents)
           : undefined,
@@ -926,6 +956,7 @@ export async function readDbSnapshotFromDexie(
     payments,
     budgets,
     goals,
+    recurringEntries,
     documents,
     notes,
     reminders,
@@ -944,6 +975,9 @@ export async function readDbSnapshotFromDexie(
     dexieDb.payments.toArray(),
     dexieDb.budgets.toArray(),
     dexieDb.goals.toArray(),
+    dexieDb.recurringEntries
+      ? dexieDb.recurringEntries.toArray().catch(() => [])
+      : Promise.resolve([]),
     dexieDb.documents.toArray(),
     dexieDb.notes.toArray(),
     dexieDb.reminders.toArray(),
@@ -969,6 +1003,7 @@ export async function readDbSnapshotFromDexie(
     payments,
     budgets,
     goals,
+    recurringEntries,
     documents,
     notes,
     reminders,

@@ -5,6 +5,7 @@ import {
   invoiceTotals,
   invoiceView,
   isInvoice,
+  isLinkedPaymentStudioIncome,
   money,
   normalizeWorkStage,
   recordToUSD,
@@ -145,7 +146,9 @@ export function buildWeeklyReview(
       collectedUSD += recordToUSD(p, rate);
     }
   }
+  const paymentIds = new Set(db.payments.map((p) => p.id));
   for (const s of db.studioIncome ?? []) {
+    if (isLinkedPaymentStudioIncome(s, paymentIds)) continue;
     if (s.date >= startDate && s.date <= endDate) {
       collectedUSD += recordToUSD(s, rate);
     }

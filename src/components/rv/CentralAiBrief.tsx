@@ -294,8 +294,8 @@ export function CentralAiBrief({
       {/* TAB 1: BRIEF (Daily Brief + Weekly Review + Smart Suggestions) */}
       {tab === "brief" && (
         <div className="mt-3 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/35 p-2.5">
-            <div className="inline-flex rounded-lg border border-border bg-background/65 p-0.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+            <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5">
               {(["daily", "weekly"] as const).map((r) => (
                 <button
                   key={r}
@@ -325,7 +325,7 @@ export function CentralAiBrief({
 
           {briefBusy && <SkeletonCard lines={2} />}
 
-          <div className="rounded-xl border border-border/60 bg-secondary/35 p-3 text-xs">
+          <div className="border-b border-border/60 pb-3 text-xs">
             <p className="font-semibold text-foreground">
               {hideBalances
                 ? (briefRange === "daily"
@@ -349,7 +349,7 @@ export function CentralAiBrief({
               </ul>
             )}
             {aiBriefCopy && aiBriefCopy.kind === briefRange && (
-              <div className="mt-2.5 border-t border-border/60 pt-2.5">
+              <div className="mt-2.5 border-t border-border/50 pt-2.5">
                 <p className="font-semibold text-primary">
                   {aiBriefCopy.summary}
                 </p>
@@ -365,14 +365,14 @@ export function CentralAiBrief({
           </div>
 
           {smartSuggestions.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-1.5 pb-1">
               {smartSuggestions.slice(0, 3).map((s) => (
                 <Link
                   key={s.id}
                   to={s.to ?? "/"}
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-border bg-secondary/70 px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:border-primary/45"
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-border/80 bg-secondary/50 px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:border-primary/45"
                 >
-                  <Sparkles className="h-3 w-3 shrink-0 text-primary" />
+                  <ArrowRight className="h-3 w-3 shrink-0 text-primary" />
                   <span className="truncate">{s.title}</span>
                 </Link>
               ))}

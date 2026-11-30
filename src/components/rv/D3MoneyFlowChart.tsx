@@ -467,7 +467,10 @@ export function D3MoneyFlowChart({
       // Income bars (when income present)
       if (hasIncome) {
         g.selectAll("rect.bar-in")
-          .data(normalizedTimelinePoints, (d) => (d as MoneyFlowTimelinePoint).key)
+          .data(
+            normalizedTimelinePoints,
+            (d) => (d as MoneyFlowTimelinePoint).key,
+          )
           .join("rect")
           .attr("class", "bar-in")
           .attr("x", (d) => (xScale(d.key) ?? 0) + bandW / 2 - singleW - 1.5)
@@ -485,7 +488,10 @@ export function D3MoneyFlowChart({
 
       // Spend bars
       g.selectAll("rect.bar-out")
-        .data(normalizedTimelinePoints, (d) => (d as MoneyFlowTimelinePoint).key)
+        .data(
+          normalizedTimelinePoints,
+          (d) => (d as MoneyFlowTimelinePoint).key,
+        )
         .join("rect")
         .attr("class", "bar-out")
         .attr("x", (d) =>
@@ -686,7 +692,10 @@ export function D3MoneyFlowChart({
       .style("opacity", 0)
       .style("pointer-events", "none");
 
-    const stepW = Math.max(14, innerW / Math.max(1, normalizedTimelinePoints.length - 1));
+    const stepW = Math.max(
+      14,
+      innerW / Math.max(1, normalizedTimelinePoints.length - 1),
+    );
     g.selectAll("rect.line-hit")
       .data(normalizedTimelinePoints)
       .join("rect")
@@ -865,7 +874,8 @@ export function D3MoneyFlowChart({
               ? categoryIcon(entry.category)
               : Sparkles;
             const total =
-              normalizedPieData.reduce((sum, datum) => sum + datum.value, 0) || 1;
+              normalizedPieData.reduce((sum, datum) => sum + datum.value, 0) ||
+              1;
             const pct = Math.round((entry.value / total) * 100);
             const active = activeSliceId === entry.id;
             return (

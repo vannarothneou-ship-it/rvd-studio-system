@@ -5,20 +5,24 @@ import {
   ArrowLeftRight,
   Briefcase,
   Calculator,
+  Check,
   ChevronDown,
   ChevronUp,
   Clock,
   Info,
   Landmark,
   Layers,
+  Pause,
   Percent,
+  Play,
   Plus,
   Repeat,
   ShieldCheck,
   TrendingUp,
   Wallet,
 } from "lucide-react";
-import { Btn, Empty, Glass, SlideDrawer } from "@/components/rv/ui";
+import { Btn, Empty, F, Glass, Sel, SlideDrawer } from "@/components/rv/ui";
+import { TrendChartCanvas } from "@/components/rv/LazyCharts";
 import { SwipeRow } from "@/components/rv/SwipeRow";
 import { upsert } from "@/components/rv/Crud";
 import {
@@ -36,16 +40,30 @@ import {
   type ReceivablesAgeingBucket,
 } from "@/lib/finance-engine";
 import {
+  CARD_METHODS,
+  EXPENSE_CATEGORIES,
+  PAY_METHODS,
+  PERSONAL_CATEGORIES,
+  PERSONAL_INCOME_SOURCES,
+  STUDIO_INCOME_SOURCES,
   compactMoney,
+  dueRecurringEntries,
   money,
+  postRecurringEntry,
   recordToUSD,
   safeKhrRate,
   setDB,
   shortDate,
+  subCategoriesFor,
+  today,
+  uid,
   type Account,
   type AccountTransfer,
+  type Currency,
   type DB,
   type Expense,
+  type RecurringCadence,
+  type RecurringEntry,
 } from "@/lib/store";
 import { showUndoToast } from "@/lib/undo";
 import { cn } from "@/lib/utils";
@@ -198,6 +216,9 @@ export function FinanceAnalyticsPanel({
     ReceivablesAgeingBucket["id"] | "all"
   >("all");
   const [showAllProjects, setShowAllProjects] = useState(false);
+  const [recurringDraft, setRecurringDraft] = useState<RecurringEntry | null>(
+    null,
+  );
 
   const openTrace = (payload: TraceViewPayload) => {
     if (onOpenTrace) onOpenTrace(payload);
@@ -238,11 +259,37 @@ export function FinanceAnalyticsPanel({
     () => buildThreeMonthCashForecast(db, scope),
     [db, scope],
   );
+  const forecastChartRows = useMemo(
+    () =>
+      forecast.months.map((m) => ({
+        label: m.label,
+        fullDate: `${m.label} · Est. ending ${money(m.endingBalanceUSD)}`,
+        inflow: Math.round(m.totalProjectedInUSD * 100) / 100,
+        outflow:
+          Math.round((m.projectedOutUSD + m.reserveSetAsideUSD) * 100) / 100,
+      })),
+    [forecast.months],
+  );
   const runways = useMemo(() => buildRunwayMetrics(db), [db]);
   const recurring = useMemo(
     () => detectRecurringExpenses(db, scope),
     [db, scope],
   );
+  const scheduledRecurring = useMemo(() => {
+    const all = [...(db.recurringEntries ?? [])];
+    const filtered =
+      scope === "Combined" ? all : all.filter((item) => item.scope === scope);
+    return filtered.sort((a, b) => {
+      if (a.active !== b.active) return a.active ? -1 : 1;
+      return a.nextDate.localeCompare(b.nextDate);
+    });
+  }, [db.recurringEntries, scope]);
+  const dueScheduledCount = useMemo(() => {
+    const ref = today();
+    return dueRecurringEntries(db, ref).filter(
+      (item) => scope === "Combined" || item.scope === scope,
+    ).length;
+  }, [db, scope]);
 
   const ageing = useMemo(
     () => (scope === "Personal" ? null : buildReceivablesAgeing(db)),
@@ -706,6 +753,26 @@ export function FinanceAnalyticsPanel({
           </div>
         )}
 
+        {/* D3 3-Month Forecast Chart */}
+        {forecastChartRows.length > 0 && (
+          <div className="mt-3 rounded-xl border border-border/70 bg-secondary/25 p-2.5">
+            <div className="mb-1 flex items-center justify-between text-[0.7rem] text-muted-foreground">
+              <span>Projected In vs Out + Reserve</span>
+              <span className="font-num">3-month trajectory</span>
+            </div>
+            <TrendChartCanvas
+              mode="bar"
+              data={forecastChartRows}
+              primaryKey="inflow"
+              primaryName="Projected In"
+              secondaryKey="outflow"
+              secondaryName="Out + Reserve"
+              gradientId={`rv-forecast-${scope.toLowerCase()}`}
+              height={186}
+            />
+          </div>
+        )}
+
         {/* 3-Month Table */}
         <div className="mt-3 space-y-1.5">
           {forecast.months.map((m) => (
@@ -1027,94 +1094,344 @@ export function FinanceAnalyticsPanel({
         </Glass>
       )}
 
-      {/* 4. Recurring Expenses & Subscriptions */}
+      {/* 4. Recurring Schedules, Bills & Subscriptions */}
       <Glass>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Repeat className="h-4 w-4 text-primary" />
               <h2 className="font-display text-base font-bold sm:text-lg">
-                Recurring Bills &amp; Subscriptions
+                Recurring Schedules &amp; Subscriptions
               </h2>
+              {dueScheduledCount > 0 && (
+                <span className="rounded-md bg-amber-500/15 px-2 py-0.5 text-[0.68rem] font-semibold text-amber-500">
+                  {dueScheduledCount} due
+                </span>
+              )}
             </div>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Tagged subscriptions and multi-month repeating{" "}
-              {scope.toLowerCase()} expenses
+              Scheduled recurring income/bills &amp; detected{" "}
+              {scope.toLowerCase()} subscriptions
             </p>
           </div>
-          <div className="text-right">
-            <p className="font-num text-sm font-bold text-foreground">
-              {fmt(recurring.monthlyTotalUSD)}/mo{" "}
-              <span className="text-[0.68rem] font-normal text-muted-foreground">
-                (est.)
-              </span>
-            </p>
-            <p className="font-num text-[0.7rem] text-muted-foreground">
-              ~{fmt(recurring.annualizedTotalUSD, true)}/yr
-            </p>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="text-right">
+              <p className="font-num text-sm font-bold text-foreground">
+                {fmt(recurring.monthlyTotalUSD)}/mo{" "}
+                <span className="text-[0.68rem] font-normal text-muted-foreground">
+                  (est.)
+                </span>
+              </p>
+              <p className="font-num text-[0.7rem] text-muted-foreground">
+                ~{fmt(recurring.annualizedTotalUSD, true)}/yr
+              </p>
+            </div>
+            <Btn
+              type="button"
+              variant="gold"
+              className="min-h-[38px] px-3 text-xs"
+              onClick={() => {
+                const defaultScope: Account =
+                  scope === "Studio" ? "Studio" : "Personal";
+                setRecurringDraft({
+                  id: uid(),
+                  scope: defaultScope,
+                  kind: "expense",
+                  title: "",
+                  amount: 0,
+                  currency: "USD",
+                  categoryOrSource:
+                    defaultScope === "Studio"
+                      ? EXPENSE_CATEGORIES[0]!
+                      : PERSONAL_CATEGORIES[0]!,
+                  method: defaultScope === "Studio" ? "Bank transfer" : "Debit",
+                  cadence: "monthly",
+                  nextDate: today(),
+                  active: true,
+                  notes: "",
+                });
+              }}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add recurring
+            </Btn>
           </div>
         </div>
 
-        {recurring.items.length === 0 ? (
+        {/* Interactive Recurring Schedules */}
+        {scheduledRecurring.length > 0 && (
+          <div className="mb-4">
+            <p className="label-mono mb-1.5">
+              Scheduled entries ({scheduledRecurring.length})
+            </p>
+            <ul className="divide-y divide-border/75 rounded-xl border border-border/80 bg-secondary/25">
+              {scheduledRecurring.map((entry) => {
+                const isDue = entry.active && entry.nextDate <= today();
+                const usd = recordToUSD(entry, r);
+                return (
+                  <li key={entry.id} className="px-2">
+                    <SwipeRow
+                      onEdit={() => setRecurringDraft(entry)}
+                      onDelete={() => {
+                        const removed = entry;
+                        setDB((d) => ({
+                          ...d,
+                          recurringEntries: (d.recurringEntries ?? []).filter(
+                            (x) => x.id !== removed.id,
+                          ),
+                        }));
+                        showUndoToast(
+                          `Removed "${removed.title || removed.categoryOrSource}"`,
+                          () =>
+                            setDB((d) => ({
+                              ...d,
+                              recurringEntries: upsert(
+                                d.recurringEntries ?? [],
+                                removed,
+                              ),
+                            })),
+                        );
+                      }}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => setRecurringDraft(entry)}
+                          className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                        >
+                          <span
+                            className={cn(
+                              "grid h-8 w-8 shrink-0 place-items-center rounded-xl border",
+                              isDue
+                                ? "border-amber-500/40 bg-amber-500/12 text-amber-500"
+                                : entry.kind === "income"
+                                  ? "border-positive/35 bg-positive/10 text-positive"
+                                  : "border-border bg-muted text-primary",
+                            )}
+                          >
+                            <Repeat className="h-3.5 w-3.5" />
+                          </span>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <p
+                                className={cn(
+                                  "truncate font-semibold",
+                                  entry.active
+                                    ? "text-foreground"
+                                    : "text-muted-foreground line-through",
+                                )}
+                              >
+                                {entry.title || entry.categoryOrSource}
+                              </p>
+                              {isDue && (
+                                <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[0.65rem] font-semibold text-amber-500">
+                                  Due
+                                </span>
+                              )}
+                            </div>
+                            <p className="truncate text-[0.7rem] text-muted-foreground">
+                              {entry.scope} ·{" "}
+                              {entry.kind === "income" ? "Income" : "Expense"} ·{" "}
+                              {entry.categoryOrSource} · {entry.cadence} · Next{" "}
+                              {shortDate(entry.nextDate)}
+                            </p>
+                          </div>
+                        </button>
+
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <span
+                            className={cn(
+                              "font-num mr-1 font-bold",
+                              entry.kind === "income"
+                                ? "text-positive"
+                                : "text-destructive",
+                            )}
+                          >
+                            {privacyHidden
+                              ? "••••"
+                              : `${entry.kind === "income" ? "+" : "-"}${money(entry.amount, entry.currency)}`}
+                            {!privacyHidden && entry.currency === "KHR" && (
+                              <span className="ml-1 text-[0.65rem] font-normal text-muted-foreground">
+                                ({compactMoney(usd)})
+                              </span>
+                            )}
+                          </span>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const prevSnap = {
+                                recurringEntries: db.recurringEntries ?? [],
+                                expenses: db.expenses,
+                                personalIncome: db.personalIncome ?? [],
+                                studioIncome: db.studioIncome ?? [],
+                              };
+                              setDB((d) =>
+                                postRecurringEntry(d, entry.id, today()),
+                              );
+                              showUndoToast(
+                                `Posted "${entry.title || entry.categoryOrSource}"`,
+                                () =>
+                                  setDB((d) => ({
+                                    ...d,
+                                    ...prevSnap,
+                                  })),
+                                { variant: "success" },
+                              );
+                            }}
+                            className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-primary/40 bg-primary/12 px-2.5 text-[0.7rem] font-semibold text-primary transition-colors hover:bg-primary hover:text-primary-foreground"
+                          >
+                            <Check className="h-3 w-3" />
+                            Post
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const prevActive = entry.active;
+                              setDB((d) => ({
+                                ...d,
+                                recurringEntries: (
+                                  d.recurringEntries ?? []
+                                ).map((x) =>
+                                  x.id === entry.id
+                                    ? { ...x, active: !prevActive }
+                                    : x,
+                                ),
+                              }));
+                              showUndoToast(
+                                prevActive
+                                  ? "Recurring schedule paused"
+                                  : "Recurring schedule resumed",
+                                () =>
+                                  setDB((d) => ({
+                                    ...d,
+                                    recurringEntries: (
+                                      d.recurringEntries ?? []
+                                    ).map((x) =>
+                                      x.id === entry.id
+                                        ? { ...x, active: prevActive }
+                                        : x,
+                                    ),
+                                  })),
+                              );
+                            }}
+                            className="inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg border border-border bg-secondary text-muted-foreground transition-colors hover:text-foreground"
+                            aria-label={
+                              entry.active
+                                ? "Pause schedule"
+                                : "Resume schedule"
+                            }
+                            title={
+                              entry.active
+                                ? "Pause schedule"
+                                : "Resume schedule"
+                            }
+                          >
+                            {entry.active ? (
+                              <Pause className="h-3.5 w-3.5" />
+                            ) : (
+                              <Play className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    </SwipeRow>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+
+        {recurring.items.length === 0 && scheduledRecurring.length === 0 ? (
           <Empty>
-            No recurring expenses tagged or detected in {scope} yet. Mark any
-            expense as Monthly when saving to track subscriptions.
+            No recurring schedules or detected subscriptions in {scope} yet. Add
+            a recurring schedule above or mark any expense as Monthly.
           </Empty>
-        ) : (
-          <ul className="divide-y divide-border/75">
-            {recurring.items.map((item) => {
-              const expMatch = db.expenses.find((e) => e.id === item.expenseId);
-              return (
-                <li
-                  key={item.id}
-                  className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
-                >
-                  <button
-                    type="button"
-                    onClick={() => expMatch && onEditExpense?.(expMatch)}
-                    className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+        ) : recurring.items.length > 0 ? (
+          <div>
+            {scheduledRecurring.length > 0 && (
+              <p className="label-mono mb-1.5">
+                Tagged &amp; detected expenses ({recurring.items.length})
+              </p>
+            )}
+            <ul className="divide-y divide-border/75">
+              {recurring.items.map((item) => {
+                const expMatch = db.expenses.find(
+                  (e) => e.id === item.expenseId,
+                );
+                return (
+                  <li
+                    key={item.id}
+                    className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
                   >
-                    <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-border bg-muted text-primary">
-                      <Clock className="h-3.5 w-3.5" />
-                    </span>
-                    <div className="min-w-0">
-                      <p className="truncate font-semibold text-foreground">
-                        {item.label}
-                      </p>
-                      <p className="truncate text-[0.7rem] text-muted-foreground">
-                        {item.account} · {item.category} · {item.cadence} ·{" "}
-                        {item.source === "tagged"
-                          ? "Tagged"
-                          : `Detected (${item.occurrences}×)`}{" "}
-                        · Next {shortDate(item.nextExpectedDate)}
-                      </p>
-                    </div>
-                  </button>
-                  <div className="flex shrink-0 items-center gap-2">
-                    <span className="font-num font-bold text-destructive">
-                      {fmt(-item.monthlyEquivalentUSD)}/mo
-                    </span>
                     <button
                       type="button"
-                      onClick={() =>
-                        toggleExpenseRecurring(
-                          item.expenseId,
-                          item.source === "tagged",
-                        )
-                      }
-                      className="min-h-[36px] rounded-lg border border-border bg-secondary px-2.5 text-[0.7rem] font-medium text-foreground transition-colors hover:border-primary/45"
+                      onClick={() => expMatch && onEditExpense?.(expMatch)}
+                      className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
                     >
-                      {item.source === "tagged"
-                        ? "Stop repeat"
-                        : "Mark monthly"}
+                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-border bg-muted text-primary">
+                        <Clock className="h-3.5 w-3.5" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate font-semibold text-foreground">
+                          {item.label}
+                        </p>
+                        <p className="truncate text-[0.7rem] text-muted-foreground">
+                          {item.account} · {item.category} · {item.cadence} ·{" "}
+                          {item.source === "tagged"
+                            ? "Tagged"
+                            : `Detected (${item.occurrences}×)`}{" "}
+                          · Next {shortDate(item.nextExpectedDate)}
+                        </p>
+                      </div>
                     </button>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span className="font-num font-bold text-destructive">
+                        {fmt(-item.monthlyEquivalentUSD)}/mo
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          toggleExpenseRecurring(
+                            item.expenseId,
+                            item.source === "tagged",
+                          )
+                        }
+                        className="min-h-[36px] rounded-lg border border-border bg-secondary px-2.5 text-[0.7rem] font-medium text-foreground transition-colors hover:border-primary/45"
+                      >
+                        {item.source === "tagged"
+                          ? "Stop repeat"
+                          : "Mark monthly"}
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ) : null}
       </Glass>
+
+      {/* Recurring Schedule Editor Drawer */}
+      <RecurringEntryDrawer
+        draft={recurringDraft}
+        onClose={() => setRecurringDraft(null)}
+        onSave={(saved) => {
+          const prevList = db.recurringEntries ?? [];
+          setDB((d) => ({
+            ...d,
+            recurringEntries: upsert(d.recurringEntries ?? [], saved),
+          }));
+          showUndoToast(
+            `Saved recurring "${saved.title || saved.categoryOrSource}"`,
+            () => setDB((d) => ({ ...d, recurringEntries: prevList })),
+            { variant: "success" },
+          );
+          setRecurringDraft(null);
+        }}
+      />
 
       {!onOpenTrace && (
         <TraceNumbersDrawer
@@ -1124,5 +1441,272 @@ export function FinanceAnalyticsPanel({
         />
       )}
     </div>
+  );
+}
+
+function RecurringEntryDrawer({
+  draft,
+  onClose,
+  onSave,
+}: {
+  draft: RecurringEntry | null;
+  onClose: () => void;
+  onSave: (entry: RecurringEntry) => void;
+}) {
+  const [form, setForm] = useState<RecurringEntry | null>(draft);
+
+  // Sync draft when opened
+  const activeForm = form && draft && form.id === draft.id ? form : draft;
+
+  const updateForm = (patch: Partial<RecurringEntry>) => {
+    if (!activeForm) return;
+    setForm({ ...activeForm, ...patch });
+  };
+
+  if (!activeForm) {
+    return (
+      <SlideDrawer
+        open={false}
+        onClose={onClose}
+        title="Recurring schedule"
+        side="right"
+      >
+        <div />
+      </SlideDrawer>
+    );
+  }
+
+  const categoryOptions =
+    activeForm.kind === "income"
+      ? activeForm.scope === "Studio"
+        ? [...STUDIO_INCOME_SOURCES]
+        : [...PERSONAL_INCOME_SOURCES]
+      : activeForm.scope === "Studio"
+        ? [...EXPENSE_CATEGORIES]
+        : [...PERSONAL_CATEGORIES];
+
+  const methodOptions =
+    activeForm.scope === "Studio"
+      ? [...PAY_METHODS]
+      : [...CARD_METHODS, "Cash"];
+
+  const subOpts =
+    activeForm.kind === "expense"
+      ? subCategoriesFor(activeForm.categoryOrSource)
+      : [];
+
+  return (
+    <SlideDrawer
+      open={Boolean(draft)}
+      onClose={() => {
+        setForm(null);
+        onClose();
+      }}
+      title="Recurring schedule"
+      subtitle="Feeds your 3-month cash forecast & lets you post in one tap"
+      side="right"
+    >
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!(activeForm.amount > 0)) return;
+          onSave({
+            ...activeForm,
+            title: activeForm.title.trim() || activeForm.categoryOrSource,
+            notes: activeForm.notes.trim(),
+          });
+          setForm(null);
+        }}
+      >
+        <div className="grid grid-cols-2 gap-2">
+          <F label="Workspace">
+            <Sel
+              value={activeForm.scope}
+              options={["Personal", "Studio"]}
+              onChange={(nextScope) => {
+                const sc = nextScope as Account;
+                const nextCat =
+                  activeForm.kind === "income"
+                    ? sc === "Studio"
+                      ? STUDIO_INCOME_SOURCES[0]!
+                      : PERSONAL_INCOME_SOURCES[0]!
+                    : sc === "Studio"
+                      ? EXPENSE_CATEGORIES[0]!
+                      : PERSONAL_CATEGORIES[0]!;
+                updateForm({
+                  scope: sc,
+                  categoryOrSource: nextCat,
+                  method: sc === "Studio" ? "Bank transfer" : "Debit",
+                });
+              }}
+            />
+          </F>
+          <F label="Direction">
+            <Sel
+              value={activeForm.kind}
+              options={[
+                { value: "expense", label: "Expense / Bill" },
+                { value: "income", label: "Income / Retainer" },
+              ]}
+              onChange={(nextKind) => {
+                const kd = nextKind === "income" ? "income" : "expense";
+                const nextCat =
+                  kd === "income"
+                    ? activeForm.scope === "Studio"
+                      ? STUDIO_INCOME_SOURCES[0]!
+                      : PERSONAL_INCOME_SOURCES[0]!
+                    : activeForm.scope === "Studio"
+                      ? EXPENSE_CATEGORIES[0]!
+                      : PERSONAL_CATEGORIES[0]!;
+                updateForm({ kind: kd, categoryOrSource: nextCat });
+              }}
+            />
+          </F>
+        </div>
+
+        <F label="Label / Vendor">
+          <input
+            className="field"
+            value={activeForm.title}
+            onChange={(e) => updateForm({ title: e.target.value })}
+            placeholder={
+              activeForm.kind === "income"
+                ? "Monthly retainer, salary…"
+                : "Adobe CC, Studio rent, Fiber internet…"
+            }
+          />
+        </F>
+
+        <div className="grid grid-cols-2 gap-2">
+          <F label="Amount">
+            <input
+              type="number"
+              min="0"
+              step={activeForm.currency === "KHR" ? "100" : "0.01"}
+              className="field font-num"
+              value={activeForm.amount || ""}
+              onChange={(e) =>
+                updateForm({ amount: Math.max(0, Number(e.target.value) || 0) })
+              }
+              required
+            />
+          </F>
+          <F label="Currency">
+            <Sel
+              value={activeForm.currency}
+              options={["USD", "KHR"]}
+              onChange={(c) => updateForm({ currency: c as Currency })}
+            />
+          </F>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <F label={activeForm.kind === "income" ? "Source" : "Category"}>
+            <Sel
+              value={
+                categoryOptions.includes(activeForm.categoryOrSource)
+                  ? activeForm.categoryOrSource
+                  : categoryOptions[0]!
+              }
+              options={categoryOptions}
+              onChange={(val) =>
+                updateForm({ categoryOrSource: val, subCategory: undefined })
+              }
+            />
+          </F>
+          <F label="Cadence">
+            <Sel
+              value={activeForm.cadence}
+              options={[
+                { value: "daily", label: "Daily" },
+                { value: "weekly", label: "Weekly" },
+                { value: "monthly", label: "Monthly" },
+                { value: "yearly", label: "Yearly" },
+              ]}
+              onChange={(val) =>
+                updateForm({ cadence: val as RecurringCadence })
+              }
+            />
+          </F>
+        </div>
+
+        {subOpts.length > 0 && (
+          <F label="Sub-category (optional)">
+            <Sel
+              value={activeForm.subCategory ?? ""}
+              placeholder="Auto-detect sub-category"
+              options={[...subOpts]}
+              onChange={(val) => updateForm({ subCategory: val || undefined })}
+            />
+          </F>
+        )}
+
+        <div className="grid grid-cols-2 gap-2">
+          <F label="Account / Method">
+            <Sel
+              value={
+                methodOptions.includes(activeForm.method)
+                  ? activeForm.method
+                  : methodOptions[0]!
+              }
+              options={methodOptions}
+              onChange={(val) => updateForm({ method: val })}
+            />
+          </F>
+          <F label="Next due date">
+            <input
+              type="date"
+              className="field font-num"
+              value={activeForm.nextDate}
+              onChange={(e) => updateForm({ nextDate: e.target.value })}
+              required
+            />
+          </F>
+        </div>
+
+        <F label="Notes (optional)">
+          <input
+            className="field"
+            value={activeForm.notes}
+            onChange={(e) => updateForm({ notes: e.target.value })}
+            placeholder="Reminder or account note"
+          />
+        </F>
+
+        <div className="flex items-center justify-between rounded-xl border border-border bg-secondary/40 px-3 py-2.5">
+          <span className="text-xs font-medium text-foreground">
+            Include in forecast &amp; due alerts
+          </span>
+          <input
+            type="checkbox"
+            checked={activeForm.active}
+            onChange={(e) => updateForm({ active: e.target.checked })}
+            className="h-4 w-4 accent-primary"
+          />
+        </div>
+
+        <div className="flex gap-2 pt-2">
+          <Btn
+            type="button"
+            className="flex-1"
+            onClick={() => {
+              setForm(null);
+              onClose();
+            }}
+          >
+            Cancel
+          </Btn>
+          <Btn
+            type="submit"
+            variant="gold"
+            className="flex-1"
+            disabled={!(activeForm.amount > 0)}
+          >
+            Save schedule
+          </Btn>
+        </div>
+      </form>
+    </SlideDrawer>
   );
 }

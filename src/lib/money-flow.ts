@@ -3,6 +3,7 @@ import {
   categoryLimit,
   expenseAccount,
   isInvoice,
+  isLinkedPaymentStudioIncome,
   previousMonth,
   recordToUSD,
   safeKhrRate,
@@ -305,7 +306,9 @@ export function buildMoneyFlowData(
       if (!invIds.has(p.invoiceId) || !inCurrent(p.date)) continue;
       addSource("Client work", recordToUSD(p, r));
     }
+    const paymentIds = new Set(db.payments.map((p) => p.id));
     for (const sinc of db.studioIncome ?? []) {
+      if (isLinkedPaymentStudioIncome(sinc, paymentIds)) continue;
       if (!inCurrent(sinc.date)) continue;
       addSource(sinc.source || "Studio income", recordToUSD(sinc, r));
     }
@@ -626,7 +629,9 @@ export function buildMoneyFlowData(
       if (!invIds.has(p.invoiceId) || !inCurrent(p.date)) continue;
       addTimelinePoint(keyForDate(p.date), "income", recordToUSD(p, r));
     }
+    const paymentIds = new Set(db.payments.map((p) => p.id));
     for (const sinc of db.studioIncome ?? []) {
+      if (isLinkedPaymentStudioIncome(sinc, paymentIds)) continue;
       if (!inCurrent(sinc.date)) continue;
       addTimelinePoint(keyForDate(sinc.date), "income", recordToUSD(sinc, r));
     }

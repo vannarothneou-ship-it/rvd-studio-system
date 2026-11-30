@@ -15,7 +15,6 @@ import {
   ScanLine,
   Search,
   Settings,
-  Sparkles,
   Sun,
   Users,
   Wallet,
@@ -340,7 +339,9 @@ function ShellInner({ children }: { children: ReactNode }) {
         <div className="no-scrollbar flex-1 space-y-6 overflow-y-auto pr-0.5">
           {SIDEBAR_GROUPS.map((group) => (
             <div key={group.label}>
-              <p className="mb-2 px-2 text-[0.64rem] font-semibold uppercase tracking-[0.14em] text-muted-foreground/75">{group.label}</p>
+              <p className="mb-2 px-2 text-[0.64rem] font-semibold uppercase tracking-[0.14em] text-muted-foreground/75">
+                {group.label}
+              </p>
               <ul className="space-y-0.5">
                 {group.items.map((item) => {
                   const Icon = item.icon;
@@ -353,7 +354,7 @@ function ShellInner({ children }: { children: ReactNode }) {
                         className={cn(
                           "ios-tap flex min-h-[38px] items-center gap-2.5 rounded-xl px-2.5 text-xs font-medium transition-colors",
                           on
-                            ? "border-primary bg-primary/8 font-semibold text-primary"
+                            ? "bg-primary/12 font-semibold text-primary"
                             : "text-muted-foreground hover:bg-accent/70 hover:text-foreground",
                         )}
                       >
@@ -421,7 +422,7 @@ function ShellInner({ children }: { children: ReactNode }) {
               })}
             </div>
 
-            {/* Global Header Actions: Search, Privacy Eye, AI, Theme */}
+            {/* Global Header Actions: Search, Privacy Eye, Scan, Theme */}
             <div className="flex shrink-0 items-center gap-0.5 min-[375px]:gap-1 sm:gap-1.5">
               <button
                 type="button"
@@ -454,17 +455,6 @@ function ShellInner({ children }: { children: ReactNode }) {
                 ) : (
                   <Eye className="h-4 w-4" />
                 )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => togglePalette(true)}
-                aria-label="Ask AI & Quick Commands"
-                title="AI Quick Command"
-                className="grid h-11 w-10 place-items-center rounded-xl text-primary transition-colors hover:bg-primary/15 min-[375px]:w-11 sm:h-9 sm:w-auto sm:gap-1.5 sm:border sm:border-primary/35 sm:bg-primary/10 sm:px-2.5 sm:text-xs sm:font-semibold"
-              >
-                <Sparkles className="h-4 w-4 shrink-0" />
-                <span className="hidden md:inline">AI</span>
               </button>
 
               <button

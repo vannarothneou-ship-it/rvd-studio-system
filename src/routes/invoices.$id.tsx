@@ -26,7 +26,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { InvoiceDoc } from "@/components/rv/InvoiceDoc";
-import { KHQRCard } from "@/components/rv/KHQRCard";
+import { BakongPayActions, KHQRCard } from "@/components/rv/KHQRCard";
 import { ServicePicker } from "@/components/rv/ServicePicker";
 import { shareDocument } from "@/lib/doc-share";
 import { buildLocalDraft } from "@/ai/brief-and-suggestions";
@@ -1363,9 +1363,55 @@ function Editor() {
                   ? "Using uploaded static KHQR image fallback on PDF."
                   : "Supports USD (840) and KHR (116) dynamic amount codes."}
             </p>
+            {db.settings.bakongAccountId && (
+              <BakongPayActions
+                bakongAccountId={db.settings.bakongAccountId}
+                merchantName={
+                  db.settings.bakongMerchantName ||
+                  db.settings.abaName ||
+                  db.settings.businessName
+                }
+                merchantCity={db.settings.bakongCity || "Phnom Penh"}
+                currency={draft.currency}
+                amount={v.balance > 0.005 ? v.balance : v.total}
+                billNumber={draft.no}
+                isPaidInFull={v.balance <= 0.005}
+                onPaymentDetected={(tx) => {
+                  if (v.balance <= 0.005) return;
+                  if (!draft.sent) save({ sent: true });
+                  const amt = Math.min(
+                    v.balance,
+                    tx.currency === draft.currency ? tx.amount : v.balance,
+                  );
+                  const paymentId = uid();
+                  const nextPayment = {
+                    id: paymentId,
+                    invoiceId: draft.id,
+                    date: today(),
+                    amount:
+                      draft.currency === "KHR"
+                        ? Math.round(amt)
+                        : Math.round(amt * 100) / 100,
+                    currency: draft.currency,
+                    exchangeRate: safeKhrRate(
+                      draft.exchangeRate ?? db.settings.khrRate,
+                    ),
+                    method: "KHQR",
+                    reference: tx.reference,
+                  };
+                  setDB((d) => recordPayment(d, nextPayment));
+                  showUndoToast(
+                    `KHQR payment verified & recorded (${money(nextPayment.amount, nextPayment.currency)})`,
+                    () => setDB((d) => deletePayment(d, paymentId)),
+                    { variant: "success" },
+                  );
+                }}
+              />
+            )}
           </div>
           <KHQRCard
             compact
+            showMd5
             bakongAccountId={db.settings.bakongAccountId}
             merchantName={
               db.settings.bakongMerchantName ||
@@ -1785,73 +1831,6 @@ function Editor() {
           <Preview inv={draft} />
         </div>
       </div>
-      {/* Quick Bottom Function Bar */}
-      <Glass className="no-print mt-6 flex flex-wrap items-center justify-between gap-3 p-3.5">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="label-mono mr-1">Switch function</span>
-          {DOCUMENT_TYPES.map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => {
-                if (isNew) {
-                  switchNewKind(t);
-                } else {
-                  nav({
-                    to: "/invoices/$id",
-                    params: { id: "new" },
-                    search: {
-                      kind: t,
-                      ...(draft.clientId ? { client: draft.clientId } : {}),
-                      ...(draft.projectId ? { project: draft.projectId } : {}),
-                    },
-                  });
-                }
-              }}
-              className={cn(
-                "min-h-[44px] rounded-lg border px-3 py-1 text-xs font-medium whitespace-nowrap shrink-0 transition-colors sm:min-h-[34px]",
-                isNew && t === kind
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "border-border bg-secondary text-muted-foreground hover:border-primary/40 hover:text-foreground",
-              )}
-            >
-              {isNew ? t : `+ New ${t}`}
-            </button>
-          ))}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Link to="/projects">
-            <Btn type="button" className="text-xs whitespace-nowrap shrink-0">
-              <FolderKanban className="h-3.5 w-3.5" />
-              Projects
-            </Btn>
-          </Link>
-          <Link to="/clients">
-            <Btn type="button" className="text-xs whitespace-nowrap shrink-0">
-              <Users className="h-3.5 w-3.5" />
-              Clients
-            </Btn>
-          </Link>
-          <Link to="/services">
-            <Btn type="button" className="text-xs whitespace-nowrap shrink-0">
-              <Layers className="h-3.5 w-3.5" />
-              Services
-            </Btn>
-          </Link>
-          <Link to="/finance">
-            <Btn type="button" className="text-xs whitespace-nowrap shrink-0">
-              <Briefcase className="h-3.5 w-3.5" />
-              Finance
-            </Btn>
-          </Link>
-          <Link to="/invoices">
-            <Btn type="button" className="text-xs whitespace-nowrap shrink-0">
-              <FileText className="h-3.5 w-3.5" />
-              All documents
-            </Btn>
-          </Link>
-        </div>
-      </Glass>
 
       <PaymentModal
         open={payOpen}

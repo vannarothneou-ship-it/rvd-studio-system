@@ -26,7 +26,6 @@ import {
   PiggyBank,
   Plus,
   ScanLine,
-  Sparkles,
   Users,
   Wallet,
 } from "lucide-react";
@@ -137,6 +136,7 @@ import {
   getProjectHealth,
   invoiceView,
   isInvoice,
+  isLinkedPaymentStudioIncome,
   money,
   normalizeWorkStage,
   periodBreakdownBars,
@@ -481,7 +481,9 @@ function CommandDashboard() {
       });
     }
 
+    const paymentIds = new Set(db.payments.map((p) => p.id));
     for (const si of db.studioIncome ?? []) {
+      if (isLinkedPaymentStudioIncome(si, paymentIds)) continue;
       items.push({
         id: `sinc-${si.id}`,
         date: si.date,
@@ -827,7 +829,7 @@ function CommandDashboard() {
       />
 
       {/* Today on Your Calendar compact strip */}
-      <Glass className="mb-4 py-3">
+      <div className="mb-4 rounded-2xl border border-border/75 bg-card/60 px-4 py-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
             <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
@@ -907,7 +909,7 @@ function CommandDashboard() {
             </Link>
           </div>
         </div>
-      </Glass>
+      </div>
 
       {/* Hero Personal Balance + Banking Quick Tiles */}
       <Glass className="mb-4 overflow-hidden">
@@ -1250,7 +1252,7 @@ function CommandDashboard() {
                         value={String(output.workActive)}
                       />
                       <Stat
-                        icon={Sparkles}
+                        icon={Layers3}
                         label="Art"
                         value={String(output.totalArtworks)}
                       />
@@ -1772,7 +1774,7 @@ function CommandDashboard() {
                     <Glass className="h-full">
                       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
-                          <Sparkles className="h-4 w-4 text-primary" />
+                          <ImageIcon className="h-4 w-4 text-primary" />
                           <h2 className="font-display text-base font-bold">
                             Portfolio Showcase
                           </h2>

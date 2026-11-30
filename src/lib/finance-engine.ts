@@ -12,6 +12,7 @@ import {
   expenseAccount,
   invoiceView,
   isInvoice,
+  isLinkedPaymentStudioIncome,
   previousMonth,
   today,
   workspaceBalances,
@@ -361,7 +362,9 @@ export function buildAccountBalances(
     });
   }
 
+  const paymentIds = new Set(db.payments.map((p) => p.id));
   for (const si of db.studioIncome ?? []) {
+    if (isLinkedPaymentStudioIncome(si, paymentIds)) continue;
     const acc = ensure(
       "Studio",
       si.accountMethod || si.method || "Bank transfer",
@@ -598,8 +601,10 @@ export function buildProjectProfitability(db: DB): ProjectProfitabilityRow[] {
       }
     }
 
+    const paymentIds = new Set(db.payments.map((p) => p.id));
     for (const si of db.studioIncome ?? []) {
       if (si.projectId !== proj.id) continue;
+      if (isLinkedPaymentStudioIncome(si, paymentIds)) continue;
       const minor = recordToUsdMinor(si, r);
       collectedMinor = addMinor(collectedMinor, minor);
       traceItems.push({
@@ -814,7 +819,9 @@ function scopeMonthlyStats(
         inMinor = addMinor(inMinor, recordToUsdMinor(pay, r));
       }
     }
+    const paymentIds = new Set(db.payments.map((p) => p.id));
     for (const si of db.studioIncome ?? []) {
+      if (isLinkedPaymentStudioIncome(si, paymentIds)) continue;
       if (monthSet.has(si.date.slice(0, 7))) {
         inMinor = addMinor(inMinor, recordToUsdMinor(si, r));
       }
@@ -1072,9 +1079,34 @@ export function buildThreeMonthCashForecast(
   );
   const recurring = detectRecurringExpenses(db, scope, refDate);
   const recurringMinor = toMinorUnits(recurring.monthlyTotalUSD, "USD");
+  const rate = safeExchangeRate(db.settings.khrRate);
+  let scheduledRecurringOutMinor = 0;
+  let scheduledRecurringInMinor = 0;
+  for (const re of db.recurringEntries ?? []) {
+    if (!re.active) continue;
+    if (scope !== "Combined" && re.scope !== scope) continue;
+    const usdMinor = recordToUsdMinor(
+      { amount: re.amount, currency: re.currency, exchangeRate: rate },
+      rate,
+    );
+    const eqMinor = monthlyEquivalentMinor(usdMinor, re.cadence);
+    if (re.kind === "expense") {
+      scheduledRecurringOutMinor = addMinor(
+        scheduledRecurringOutMinor,
+        eqMinor,
+      );
+    } else {
+      scheduledRecurringInMinor = addMinor(scheduledRecurringInMinor, eqMinor);
+    }
+  }
 
   // Use trailing average burn, but floor by known monthly recurring commitments so subscriptions aren't understated.
-  const baselineOutMinor = Math.max(avgOutMinor, recurringMinor);
+  const baselineOutMinor = Math.max(
+    avgOutMinor,
+    recurringMinor,
+    scheduledRecurringOutMinor,
+  );
+  const baselineInMinor = Math.max(avgInMinor, scheduledRecurringInMinor);
 
   const rawReservePct = Number(db.settings.planningReservePct);
   const reservePct =
@@ -1126,7 +1158,7 @@ export function buildThreeMonthCashForecast(
       dueArByMonthMinor.get(ym) ?? 0,
       idx === 0 ? weightedOverdueM1Minor : 0,
     );
-    const projectedInMinor = addMinor(avgInMinor, scheduledArMinor);
+    const projectedInMinor = addMinor(baselineInMinor, scheduledArMinor);
     const projectedOutMinor = baselineOutMinor;
 
     // Studio reserve applies only to positive net cash flow if Studio scope is included
@@ -1163,7 +1195,7 @@ export function buildThreeMonthCashForecast(
     return {
       month: ym,
       label,
-      baselineInUSD: fromMinorUnits(avgInMinor, "USD"),
+      baselineInUSD: fromMinorUnits(baselineInMinor, "USD"),
       scheduledArUSD: fromMinorUnits(scheduledArMinor, "USD"),
       totalProjectedInUSD: fromMinorUnits(projectedInMinor, "USD"),
       projectedOutUSD: fromMinorUnits(projectedOutMinor, "USD"),
@@ -1288,7 +1320,9 @@ export function buildScopeSummaryTrace(
         currency: pay.currency,
       });
     }
+    const paymentIds = new Set(db.payments.map((p) => p.id));
     for (const si of db.studioIncome ?? []) {
+      if (isLinkedPaymentStudioIncome(si, paymentIds)) continue;
       const m = recordToUsdMinor(si, r);
       inflowsMinor = addMinor(inflowsMinor, m);
       items.push({

@@ -649,7 +649,7 @@
 }
 .project-calendar .fc-daygrid-day-number {
   font-family:
-    "Inter", "Plus Jakarta Sans", "Noto Sans Khmer", system-ui, sans-serif;
+    "DM Sans", "Plus Jakarta Sans", "Noto Sans Khmer", system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
   padding: 6px;
   font-size: 0.8rem;
@@ -711,7 +711,7 @@
   width: 210mm;
   min-height: 297mm;
   padding: 14mm 14mm 12mm;
-  font-family: "Inter", "Noto Sans Khmer", sans-serif;
+  font-family: "DM Sans", "Plus Jakarta Sans", "Noto Sans Khmer", sans-serif;
   font-size: 9.5pt;
   line-height: 1.45;
   box-sizing: border-box;

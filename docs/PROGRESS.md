@@ -180,3 +180,74 @@
 ### Next Phase
 
 - **Phase 4 — Money and payments:** Studio vs Personal separation polish, monthly categories, recurring entries, saving goals, forecast chart, Bakong KHQR on invoices (generate, deeplink, payment check by MD5 in sandbox first), and auto-creating ledger entries when a payment is received.
+
+---
+
+## Phase 4 — Money, Payments, Bakong KHQR & UX/Runtime Cleanup (2026-11-30)
+
+### What Changed
+
+- **Dev Client Entry Runtime Fix (`src/client.tsx`):** Added explicit TanStack Start client hydration entry matching `@tanstack/react-start/dist/plugin/default-entry/client.tsx` to eliminate the `Uncaught TypeError: Failed to fetch dynamically imported module` failure in dev/preview.
+- **UX / AI-Slop Refinements:**
+  - `Shell.tsx`: Removed duplicate top-bar `Sparkles` "AI" shortcut (Search `⌘K` opens Command Palette) and polished desktop active sidebar state (`bg-primary/12 font-semibold text-primary`).
+  - `CaseStudyBuilder.tsx`: Replaced heavy left accent stripe (`border-l-4`) on testimonials with hairline border + clean quotation mark.
+  - `CentralAiBrief.tsx` & `styles.css`: Flattened nested stacked bordered boxes in Brief tab into clean hairline dividers; swapped remaining decorative `Sparkles` icons in `index.tsx` and `CentralAiBrief.tsx` for semantic icons (`Layers3`, `ImageIcon`, `ArrowRight`); aligned font stack (`DM Sans`, `Plus Jakarta Sans`, `Noto Sans Khmer`).
+  - `index.tsx` & `invoices.$id.tsx`: Flattened Today's compact calendar strip into a clean hairline container and removed the duplicate `Quick Bottom Function Bar` from invoice detail pages.
+- **Auto-Created Payment Ledger & Zero Double-Counting (`store.ts`, `schemas.ts`, `db.ts`, `migration.ts`, `finance-engine.ts`, `money-flow.ts`, `ai-central-engine.ts`, `brief-and-suggestions.ts`, route feeds):**
+  - `recordPayment` now auto-creates/upserts a linked `StudioIncome` ledger row (`sinc-pay-{id}` with `linkedPaymentId`, `invoiceId`), while `deletePayment` / `restorePayment` atomically clean up or restore both.
+  - Exported `isLinkedPaymentStudioIncome` and filtered linked payment ledger rows across every financial aggregator (`store.ts`, `finance-engine.ts`, `money-flow.ts`, `ai-central-engine.ts`, `brief-and-suggestions.ts`) and combined/activity UI feeds (`index.tsx`, `finance.tsx`, `personal.tsx`, `studio.tsx`) so invoice collections are never double-counted.
+- **Recurring Schedules & D3 Forecast Chart (`schemas.ts`, `db.ts`, `migration.ts`, `store.ts`, `finance-engine.ts`, `FinanceAnalyticsPanel.tsx`):**
+  - Added `RecurringEntry` (`recurringEntries` store in Dexie v3 non-destructive upgrade + normalized v8 JSON/cloud migration), schedule cadence helpers (`advanceRecurrenceDate`, `dueRecurringEntries`, `postRecurringEntry`), forecast integration in `buildThreeMonthCashForecast`, an interactive D3 3-Month Cash Forecast bar chart (`TrendChartCanvas`), and full Recurring Schedule CRUD + Due alerts + one-tap Post with Undo inside `FinanceAnalyticsPanel.tsx`.
+- **Bakong KHQR MD5, Deeplink & Sandbox Check (`khqr.ts`, `bakong-server.ts`, `server.ts`, `KHQRCard.tsx`, `invoices.$id.tsx`, `.env.example`):**
+  - Added pure-TS RFC 1321 `md5Hex`, `khqrMd5`, and `buildBakongDeeplink` in `src/lib/khqr.ts`.
+  - Created server-only `/api/bakong` (`src/lib/bakong-server.ts` + `src/server.ts`) supporting sandbox-first (`BAKONG_SANDBOX="true"`, `sit-api-bakong.nbc.gov.kh`) `checkByMd5` verification and `generateDeeplink` with Origin checks, rate limiting, and Zod validation.
+  - Wired `KHQRCard` & `BakongPayActions` onto invoice detail views so verified sandbox payments auto-record `Payment` + linked `StudioIncome` ledger entries with Undo toast.
+
+### Files Touched
+
+- `src/client.tsx` _(new)_
+- `src/lib/bakong-server.ts` _(new)_
+- `src/lib/phase4.test.ts` _(new)_
+- `src/components/rv/Shell.tsx`
+- `src/components/rv/CaseStudyBuilder.tsx`
+- `src/components/rv/CentralAiBrief.tsx`
+- `src/components/rv/KHQRCard.tsx`
+- `src/components/rv/FinanceAnalyticsPanel.tsx`
+- `src/lib/schemas.ts`
+- `src/lib/db.ts`
+- `src/lib/store.ts`
+- `src/lib/migration.ts`
+- `src/lib/finance-engine.ts`
+- `src/lib/money-flow.ts`
+- `src/lib/ai-central-engine.ts`
+- `src/lib/khqr.ts`
+- `src/lib/repository.test.ts`
+- `src/ai/brief-and-suggestions.ts`
+- `src/server.ts`
+- `src/styles.css`
+- `src/routes/index.tsx`
+- `src/routes/finance.tsx`
+- `src/routes/personal.tsx`
+- `src/routes/studio.tsx`
+- `src/routes/invoices.$id.tsx`
+- `.env.example`
+- `docs/PROGRESS.md`
+- `docs/QA.md`
+
+### Tests Run
+
+- `npx prettier --write` on touched files — PASS
+- `npx tsc --noEmit` — PASS (`0` errors)
+- `npx vitest run` — PASS (`29` test files, `200` tests)
+- `compile_applet` + `lint_applet` — Verified at turn end
+- Security & hygiene grep (`VITE_*`, `window.alert/open/confirm`, `recharts`, `border-l-4`, `.patch`) — PASS
+
+### Known Issues
+
+- Live Bakong sandbox/production `checkByMd5` API verification requires `BAKONG_API_TOKEN` configured in server environment secrets (sandbox mode defaults to `sit-api-bakong.nbc.gov.kh`; unconfigured returns sanitized `503`).
+- Physical iPhone 13 Safari visual/touch pass awaits user verification on the restarted preview URL.
+
+### Next Phase
+
+- **Phase 5 — Calendar and reminders:** Reminders with pop-up N days before (car ODO mileage, birthdays, special days), bundled editable Cambodian holiday JSON, mobile agenda view, drag to reschedule, ICS feed, and optional Telegram bot / Web Push notifications.
+

@@ -428,8 +428,7 @@ export function BreakdownPieCard({
 
   const total = slices.reduce(
     (sum, slice) =>
-      sum +
-      (Number.isFinite(slice.value) ? Math.max(0, slice.value) : 0),
+      sum + (Number.isFinite(slice.value) ? Math.max(0, slice.value) : 0),
     0,
   );
   const donutSlices: D3DonutSlice[] = useMemo(

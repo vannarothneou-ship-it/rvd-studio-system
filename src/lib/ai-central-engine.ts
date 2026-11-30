@@ -12,6 +12,7 @@ import {
   invoiceTotals,
   invoiceView,
   isInvoice,
+  isLinkedPaymentStudioIncome,
   needsFollowUp,
   normalizeWorkStage,
   PERSONAL_CATEGORIES,
@@ -281,7 +282,9 @@ export function computeCentralIntelligence(
     if (ym === month) thisMonthIn += usd;
   }
 
+  const paymentIds = new Set(db.payments.map((p) => p.id));
   for (const sinc of db.studioIncome ?? []) {
+    if (isLinkedPaymentStudioIncome(sinc, paymentIds)) continue;
     const usd = recordToUSD(sinc, rate);
     studioInAll += usd;
     const ym = sinc.date.slice(0, 7);

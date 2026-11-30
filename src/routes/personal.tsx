@@ -106,6 +106,7 @@ import {
   goalAccount,
   groupLedgerRowsByMonth,
   isInvoice,
+  isLinkedPaymentStudioIncome,
   money,
   periodBreakdownBars,
   personalCategoryTotals,
@@ -608,15 +609,23 @@ function PersonalPage() {
             invoiceId: p.invoiceId,
           };
         }),
-      ...(db.studioIncome ?? []).map((si) => ({
-        kind: "studioIncome" as const,
-        id: `sinc-${si.id}`,
-        date: si.date,
-        title: si.description || si.source,
-        sub: `${si.source} · ${si.method || si.accountMethod}`,
-        usd: recordToUSD(si, r),
-        studioIncome: si,
-      })),
+      ...(db.studioIncome ?? [])
+        .filter(
+          (si) =>
+            !isLinkedPaymentStudioIncome(
+              si,
+              new Set(db.payments.map((p) => p.id)),
+            ),
+        )
+        .map((si) => ({
+          kind: "studioIncome" as const,
+          id: `sinc-${si.id}`,
+          date: si.date,
+          title: si.description || si.source,
+          sub: `${si.source} · ${si.method || si.accountMethod}`,
+          usd: recordToUSD(si, r),
+          studioIncome: si,
+        })),
       ...db.expenses
         .filter((e) => expenseAccount(e) === "Studio")
         .map((e) => ({
@@ -689,16 +698,24 @@ function PersonalPage() {
             usd: recordToUSD(p, r),
           };
         }),
-      ...(db.studioIncome ?? []).map((si) => ({
-        id: `sinc-${si.id}`,
-        date: si.date,
-        scope: "Studio" as const,
-        direction: "income" as const,
-        title: si.description || si.source,
-        sub: `${si.source} · ${si.method || si.accountMethod}`,
-        usd: recordToUSD(si, r),
-        studioIncome: si,
-      })),
+      ...(db.studioIncome ?? [])
+        .filter(
+          (si) =>
+            !isLinkedPaymentStudioIncome(
+              si,
+              new Set(db.payments.map((p) => p.id)),
+            ),
+        )
+        .map((si) => ({
+          id: `sinc-${si.id}`,
+          date: si.date,
+          scope: "Studio" as const,
+          direction: "income" as const,
+          title: si.description || si.source,
+          sub: `${si.source} · ${si.method || si.accountMethod}`,
+          usd: recordToUSD(si, r),
+          studioIncome: si,
+        })),
       ...(db.personalIncome ?? []).map((pi) => ({
         id: `pinc-${pi.id}`,
         date: pi.date,

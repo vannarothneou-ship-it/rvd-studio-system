@@ -401,15 +401,17 @@ export function parseNaturalQuickAdd(
     const clientMap = new Map(db.clients.map((c) => [c.id, c.name]));
     const matchedDoc =
       db.invoices.find(
-        (d) => d.no.toLowerCase() === queryPart || queryPart.includes(d.no.toLowerCase()),
+        (d) =>
+          d.no.toLowerCase() === queryPart ||
+          queryPart.includes(d.no.toLowerCase()),
       ) ??
       db.invoices.find((d) => {
         const cname = (clientMap.get(d.clientId) ?? "").toLowerCase();
         const k = documentKind(d).toLowerCase();
         return (
-          (cname.length >= 3 &&
-            (queryPart.includes(cname) ||
-              queryPart.includes(cname.split(/\s+/)[0] ?? "__"))) &&
+          cname.length >= 3 &&
+          (queryPart.includes(cname) ||
+            queryPart.includes(cname.split(/\s+/)[0] ?? "__")) &&
           (queryPart.includes("quote") ||
             queryPart.includes("quotation") ||
             queryPart.includes("agree") ||
