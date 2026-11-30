@@ -134,15 +134,46 @@ export function D3MoneyFlowChart({
     return () => document.removeEventListener("pointerdown", onDocDown);
   }, [setActive]);
 
+  // D3 requires finite, positive values for stable pie geometry. Keep malformed
+  // persisted/imported values out of the chart instead of letting NaN reach D3.
   const normalizedPieData = useMemo<D3PieDatum[]>(() => {
-    if (pieData.length > 0) return pieData;
-    return buckets.map((b) => ({
-      id: b.id,
-      label: b.label,
-      value: b.amount,
-      color: b.color,
-    }));
+    const source =
+      pieData.length > 0
+        ? pieData
+        : buckets.map((b) => ({
+            id: b.id,
+            label: b.label,
+            value: b.amount,
+            color: b.color,
+          }));
+    return source.filter(
+      (datum) =>
+        Number.isFinite(datum.value) &&
+        datum.value > 0 &&
+        typeof datum.id === "string" &&
+        typeof datum.label === "string" &&
+        typeof datum.color === "string",
+    );
   }, [pieData, buckets]);
+
+  const normalizedTimelinePoints = useMemo<MoneyFlowTimelinePoint[]>(
+    () =>
+      timelinePoints.map((point) => {
+        const income =
+          Number.isFinite(point.income) && point.income > 0 ? point.income : 0;
+        const spend =
+          Number.isFinite(point.spend) && point.spend > 0 ? point.spend : 0;
+        return {
+          ...point,
+          income,
+          spend,
+          net: Number.isFinite(point.net) ? point.net : income - spend,
+        };
+      }),
+    [timelinePoints],
+  );
+  const safeTotalSpend =
+    Number.isFinite(totalSpend) && totalSpend > 0 ? totalSpend : 0;
 
   const activeSlice = useMemo(
     () => normalizedPieData.find((d) => d.id === activeSliceId) ?? null,
@@ -199,7 +230,7 @@ export function D3MoneyFlowChart({
 
       const pieGen = d3
         .pie<D3PieDatum>()
-        .value((d) => Math.max(0.001, d.value))
+        .value((d) => d.value)
         .sort(null)
         .padAngle(0.032);
 
@@ -210,7 +241,7 @@ export function D3MoneyFlowChart({
         .cornerRadius(9);
 
       const pieTotal =
-        normalizedPieData.reduce((s, d) => s + d.value, 0) || totalSpend || 1;
+        normalizedPieData.reduce((sum, datum) => sum + datum.value, 0) || 1;
       const arcsData = pieGen(normalizedPieData);
 
       const sliceGroups = root
@@ -325,7 +356,7 @@ export function D3MoneyFlowChart({
 
     const maxVal = Math.max(
       10,
-      d3.max(timelinePoints, (d) =>
+      d3.max(normalizedTimelinePoints, (d) =>
         Math.max(hasIncome ? d.income : 0, d.spend),
       ) ?? 10,
     );
@@ -399,22 +430,22 @@ export function D3MoneyFlowChart({
       .attr("stop-opacity", chartType === "line" ? 0.02 : 0.45);
 
     const tickStep =
-      timelinePoints.length > 16
-        ? Math.ceil(timelinePoints.length / 7)
-        : timelinePoints.length > 9
+      normalizedTimelinePoints.length > 16
+        ? Math.ceil(normalizedTimelinePoints.length / 7)
+        : normalizedTimelinePoints.length > 9
           ? 2
           : 1;
 
     if (chartType === "bar") {
       const xScale = d3
         .scaleBand<string>()
-        .domain(timelinePoints.map((d) => d.key))
+        .domain(normalizedTimelinePoints.map((d) => d.key))
         .range([0, innerW])
         .padding(0.28);
 
       // X axis ticks (concise spacing, no overlap)
       g.selectAll("text.x-tick")
-        .data(timelinePoints.filter((_, i) => i % tickStep === 0))
+        .data(normalizedTimelinePoints.filter((_, i) => i % tickStep === 0))
         .join("text")
         .attr("class", "x-tick font-num")
         .attr("x", (d) => (xScale(d.key) ?? 0) + xScale.bandwidth() / 2)
@@ -432,7 +463,7 @@ export function D3MoneyFlowChart({
       // Income bars (when income present)
       if (hasIncome) {
         g.selectAll("rect.bar-in")
-          .data(timelinePoints, (d) => (d as MoneyFlowTimelinePoint).key)
+          .data(normalizedTimelinePoints, (d) => (d as MoneyFlowTimelinePoint).key)
           .join("rect")
           .attr("class", "bar-in")
           .attr("x", (d) => (xScale(d.key) ?? 0) + bandW / 2 - singleW - 1.5)
@@ -450,7 +481,7 @@ export function D3MoneyFlowChart({
 
       // Spend bars
       g.selectAll("rect.bar-out")
-        .data(timelinePoints, (d) => (d as MoneyFlowTimelinePoint).key)
+        .data(normalizedTimelinePoints, (d) => (d as MoneyFlowTimelinePoint).key)
         .join("rect")
         .attr("class", "bar-out")
         .attr("x", (d) =>
@@ -481,7 +512,7 @@ export function D3MoneyFlowChart({
         .style("pointer-events", "none");
 
       g.selectAll("rect.hit-col")
-        .data(timelinePoints)
+        .data(normalizedTimelinePoints)
         .join("rect")
         .attr("class", "hit-col cursor-pointer")
         .attr("x", (d) => xScale(d.key) ?? 0)
@@ -517,12 +548,12 @@ export function D3MoneyFlowChart({
     // D3 Smooth Line & Area visual
     const xPoint = d3
       .scalePoint<string>()
-      .domain(timelinePoints.map((d) => d.key))
+      .domain(normalizedTimelinePoints.map((d) => d.key))
       .range([8, innerW - 8])
       .padding(0.2);
 
     g.selectAll("text.x-tick")
-      .data(timelinePoints.filter((_, i) => i % tickStep === 0))
+      .data(normalizedTimelinePoints.filter((_, i) => i % tickStep === 0))
       .join("text")
       .attr("class", "x-tick font-num")
       .attr("x", (d) => xPoint(d.key) ?? 0)
@@ -560,7 +591,7 @@ export function D3MoneyFlowChart({
         .curve(d3.curveMonotoneX);
 
       g.append("path")
-        .datum(timelinePoints)
+        .datum(normalizedTimelinePoints)
         .attr("d", incArea)
         .attr("fill", "url(#d3-mf-inc-grad)")
         .style("opacity", 0)
@@ -570,7 +601,7 @@ export function D3MoneyFlowChart({
 
       const incPath = g
         .append("path")
-        .datum(timelinePoints)
+        .datum(normalizedTimelinePoints)
         .attr("d", incLine)
         .attr("fill", "none")
         .attr("stroke", "var(--positive)")
@@ -590,7 +621,7 @@ export function D3MoneyFlowChart({
     }
 
     g.append("path")
-      .datum(timelinePoints)
+      .datum(normalizedTimelinePoints)
       .attr("d", spendArea)
       .attr("fill", "url(#d3-mf-spend-grad)")
       .style("opacity", 0)
@@ -600,7 +631,7 @@ export function D3MoneyFlowChart({
 
     const spendPath = g
       .append("path")
-      .datum(timelinePoints)
+      .datum(normalizedTimelinePoints)
       .attr("d", spendLine)
       .attr("fill", "none")
       .attr("stroke", "var(--primary)")
@@ -619,9 +650,9 @@ export function D3MoneyFlowChart({
     }
 
     // Subtle vertex dots for compact ranges
-    if (timelinePoints.length <= 16) {
+    if (normalizedTimelinePoints.length <= 16) {
       g.selectAll("circle.pt-out")
-        .data(timelinePoints)
+        .data(normalizedTimelinePoints)
         .join("circle")
         .attr("class", "pt-out pointer-events-none")
         .attr("cx", (d) => xPoint(d.key) ?? 0)
@@ -651,9 +682,9 @@ export function D3MoneyFlowChart({
       .style("opacity", 0)
       .style("pointer-events", "none");
 
-    const stepW = Math.max(14, innerW / Math.max(1, timelinePoints.length - 1));
+    const stepW = Math.max(14, innerW / Math.max(1, normalizedTimelinePoints.length - 1));
     g.selectAll("rect.line-hit")
-      .data(timelinePoints)
+      .data(normalizedTimelinePoints)
       .join("rect")
       .attr("class", "line-hit cursor-pointer")
       .attr("x", (d) => (xPoint(d.key) ?? 0) - stepW / 2)
@@ -690,7 +721,7 @@ export function D3MoneyFlowChart({
     chartType,
     range,
     normalizedPieData,
-    timelinePoints,
+    normalizedTimelinePoints,
     hasIncome,
     totalSpend,
     formatMoney,
@@ -758,7 +789,7 @@ export function D3MoneyFlowChart({
             <p className="font-num mt-1 text-base font-bold tracking-tight text-foreground sm:text-lg">
               {activeSlice
                 ? formatCompact(activeSlice.value)
-                : formatCompact(totalSpend)}
+                : formatCompact(safeTotalSpend)}
             </p>
             <p className="max-w-[110px] truncate text-[0.68rem] font-medium text-muted-foreground">
               {activeSlice ? shortFlowLabel(activeSlice.label) : "Total out"}
@@ -830,7 +861,7 @@ export function D3MoneyFlowChart({
               ? categoryIcon(entry.category)
               : Sparkles;
             const total =
-              normalizedPieData.reduce((s, d) => s + d.value, 0) || 1;
+              normalizedPieData.reduce((sum, datum) => sum + datum.value, 0) || 1;
             const pct = Math.round((entry.value / total) * 100);
             const active = activeSliceId === entry.id;
             return (
