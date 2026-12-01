@@ -1899,8 +1899,6 @@ function Editor() {
               </Btn>
             )}
           </div>
-
-
         </div>
       </Glass>
 
