@@ -221,6 +221,37 @@ describe("Editable Studio Income Dates, Flexible Payments, & Project Workflow", 
     ).toBe("2026-11-14");
   });
 
+  it("keeps payment and Studio Income mirrors consistent through delete and restore", () => {
+    let db = seedWorkflowDB();
+    const inv = db.invoices[0]!;
+    const payment: Payment = {
+      id: "pay-wf-delete-1",
+      invoiceId: inv.id,
+      date: "2026-11-08",
+      amount: 300,
+      currency: "USD",
+      method: "KHQR",
+      status: "Deposit",
+      reference: "Kickoff deposit",
+      note: "30% to start",
+    };
+
+    db = recordPayment(db, payment);
+    const linkedId = `sinc-pay-${payment.id}`;
+    expect(db.studioIncome?.some((entry) => entry.id === linkedId)).toBe(true);
+    expect(invoiceView(inv, db).totalPaid).toBe(300);
+
+    db = deletePayment(db, payment.id);
+    expect(db.payments.some((entry) => entry.id === payment.id)).toBe(false);
+    expect(db.studioIncome?.some((entry) => entry.id === linkedId)).toBe(false);
+    expect(invoiceView(inv, db).totalPaid).toBe(0);
+
+    db = restorePayment(db, payment);
+    expect(db.payments.some((entry) => entry.id === payment.id)).toBe(true);
+    expect(db.studioIncome?.filter((entry) => entry.linkedPaymentId === payment.id)).toHaveLength(1);
+    expect(invoiceView(inv, db).totalPaid).toBe(300);
+  });
+
   it("supports Pay Upon Completion mode, explicit status override, and Bento sectionOrder persistence", () => {
     let db = seedWorkflowDB();
     const inv: Invoice = {
