@@ -248,7 +248,9 @@ describe("Editable Studio Income Dates, Flexible Payments, & Project Workflow", 
 
     db = restorePayment(db, payment);
     expect(db.payments.some((entry) => entry.id === payment.id)).toBe(true);
-    expect(db.studioIncome?.filter((entry) => entry.linkedPaymentId === payment.id)).toHaveLength(1);
+    expect(
+      db.studioIncome?.filter((entry) => entry.linkedPaymentId === payment.id),
+    ).toHaveLength(1);
     expect(invoiceView(inv, db).totalPaid).toBe(300);
   });
 
