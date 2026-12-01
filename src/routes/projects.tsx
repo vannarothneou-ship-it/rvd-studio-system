@@ -1,6 +1,13 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import {
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { toast } from "sonner";
+import { showUndoToast } from "@/lib/undo";
 import {
   DndContext,
   DragOverlay,
@@ -14,11 +21,9 @@ import {
   type DragStartEvent,
 } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
-import FullCalendar from "@fullcalendar/react";
-import dayGridPlugin from "@fullcalendar/daygrid";
-import interactionPlugin, {
-  type DateClickArg,
-  type EventResizeDoneArg,
+import type {
+  DateClickArg,
+  EventResizeDoneArg,
 } from "@fullcalendar/interaction";
 import type {
   DateSelectArg,
@@ -26,6 +31,15 @@ import type {
   EventDropArg,
 } from "@fullcalendar/core";
 import {
+  LazyFullCalendar,
+  useIsDesktopMd,
+} from "@/components/rv/LazyFullCalendar";
+import { StaggerItem } from "@/components/rv/MotionPrimitives";
+import { SwipeRow } from "@/components/rv/SwipeRow";
+import { VirtualList } from "@/components/rv/VirtualList";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import {
+  ArrowRight,
   CalendarDays,
   CalendarRange,
   CheckCircle2,
@@ -40,11 +54,15 @@ import {
   Flag,
   GripVertical,
   List,
+  MessageSquareText,
   Palette,
+  Pencil,
   Plus,
   RotateCcw,
+  Search,
   SlidersHorizontal,
 } from "lucide-react";
+import { ServicePicker } from "@/components/rv/ServicePicker";
 import {
   Btn,
   Empty,
@@ -65,6 +83,8 @@ import {
   MediaCountBadge,
   MediaLightboxViewer,
 } from "@/components/rv/DesignMediaTools";
+import { ProjectWorkflowPipeline } from "@/components/rv/ProjectWorkflowPipeline";
+import { resolveProjectWorkflow } from "@/lib/project-workflow";
 import {
   DOCUMENT_TYPES,
   PROJECT_STATUSES,
@@ -78,9 +98,10 @@ import {
   isInvoice,
   money,
   parseTimelineDays,
+  recordToUSD,
+  safeKhrRate,
   setDB,
   shortDate,
-  toUSD,
   today,
   uid,
   updateProject,
@@ -90,6 +111,7 @@ import {
   type ProjectHealthStatus,
   type ShowcaseWorkItem,
 } from "@/lib/store";
+import { useRememberedFilter, useUIStore } from "@/lib/ui-store";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/projects")({
@@ -114,11 +136,21 @@ export const Route = createFileRoute("/projects")({
   component: Page,
 });
 
-import { useRef, type CSSProperties } from "react";
-
 type ViewMode = "board" | "timeline" | "calendar" | "list";
+const VIEW_MODES: readonly ViewMode[] = [
+  "board",
+  "timeline",
+  "calendar",
+  "list",
+];
+const HEALTH_FILTERS: readonly ("all" | ProjectHealthStatus)[] = [
+  "all",
+  "healthy",
+  "at-risk",
+  "delayed",
+];
 const BOARD_COL_LIMIT = 5;
-const LIST_LIMIT = 12;
+const LIST_LIMIT = 6;
 const BOARD_CONFIG_STORAGE_KEY = "rv-project-boards-v1";
 
 interface BoardColorPreset {
@@ -301,14 +333,37 @@ function toIsoDate(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
+function nextProjectStage(status: string): string | null {
+  switch (status) {
+    case "Inquiry":
+      return "Quoted";
+    case "Quoted":
+      return "In production";
+    case "In production":
+      return "Delivered";
+    case "Delivered":
+      return "Closed";
+    default:
+      return null;
+  }
+}
+
 function Page() {
   const db = useDB((d) => d);
   const nav = useNavigate();
-  const [view, setView] = useState<ViewMode>("board");
-  const [f, setF] = useState("All");
-  const [healthFilter, setHealthFilter] = useState<"all" | ProjectHealthStatus>(
-    "all",
+  const isDesktopMd = useIsDesktopMd();
+  const privacyHidden = useUIStore((s) => s.privacyHidden);
+  const [view, setView] = useRememberedFilter<ViewMode>(
+    "proj.view",
+    "board",
+    VIEW_MODES,
   );
+  const [f, setF] = useRememberedFilter<string>("proj.f", "All");
+  const [query, setQuery] = useState("");
+  const debouncedQuery = useDebouncedValue(query, 180);
+  const [healthFilter, setHealthFilter] = useRememberedFilter<
+    "all" | ProjectHealthStatus
+  >("proj.healthFilter", "all", HEALTH_FILTERS);
   const [boardConfigs, setBoardConfigs] =
     useState<Record<string, BoardConfig>>(loadBoardConfigs);
   const [boardsPanelOpen, setBoardsPanelOpen] = useState(false);
@@ -322,6 +377,7 @@ function Page() {
     mediaId?: string;
   } | null>(null);
   const [activeDragId, setActiveDragId] = useState<string | null>(null);
+  const [inlineEditId, setInlineEditId] = useState<string | null>(null);
 
   const updateBoardConfig = (status: string, patch: Partial<BoardConfig>) => {
     setBoardConfigs((prev) => {
@@ -409,6 +465,7 @@ function Page() {
     { k: "start", label: "Start", type: "date" },
     { k: "due", label: "Due", type: "date" },
     { k: "delivered", label: "Delivered", type: "date" },
+    { k: "notes", label: "Project notes", type: "textarea" },
   ];
 
   const t = today();
@@ -437,54 +494,207 @@ function Page() {
     };
   }, [projectHealthMap, db.projects.length]);
 
-  const rows = db.projects.filter((p) => {
-    if (f !== "All" && p.status !== f) return false;
-    if (healthFilter !== "all") {
-      const h = projectHealthMap.get(p.id);
-      if (h?.status !== healthFilter) return false;
-    }
-    return true;
-  });
+  const qLower = debouncedQuery.trim().toLowerCase();
+
+  const matchesSearch = useCallback(
+    (p: Project) => {
+      if (!qLower) return true;
+      const clientName =
+        db.clients.find((c) => c.id === p.clientId)?.name ?? "";
+      return `${p.code} ${p.name} ${p.status} ${clientName}`
+        .toLowerCase()
+        .includes(qLower);
+    },
+    [qLower, db.clients],
+  );
+
+  const rows = useMemo(
+    () =>
+      db.projects.filter((p) => {
+        if (f !== "All" && p.status !== f) return false;
+        if (healthFilter !== "all") {
+          const h = projectHealthMap.get(p.id);
+          if (h?.status !== healthFilter) return false;
+        }
+        if (!matchesSearch(p)) return false;
+        return true;
+      }),
+    [db.projects, f, healthFilter, projectHealthMap, matchesSearch],
+  );
   const visibleListRows = showAllList ? rows : rows.slice(0, LIST_LIMIT);
 
-  const cost = (p: Project) =>
-    db.expenses
-      .filter((e) => e.projectId === p.id)
-      .reduce(
-        (a, e) => a + toUSD(e.amount, e.currency, db.settings.khrRate),
-        0,
-      );
-  const projectBilling = (p: Project) => {
-    const docs = db.invoices.filter((i) => i.projectId === p.id);
-    const bills = docs.filter(isInvoice).map((i) => invoiceView(i, db));
-    const billed = bills.reduce((a, x) => a + x.totalUSD, 0);
-    const paid = bills.reduce(
-      (a, x) => a + toUSD(x.paid, "USD", db.settings.khrRate),
-      0,
-    );
-    return { docs, billed, paid };
-  };
+  const cost = useCallback(
+    (p: Project) =>
+      db.expenses
+        .filter((e) => e.projectId === p.id)
+        .reduce(
+          (a, e) => a + recordToUSD(e, safeKhrRate(db.settings.khrRate)),
+          0,
+        ),
+    [db.expenses, db.settings.khrRate],
+  );
 
-  const blank = (overrides: Partial<Project> = {}): Project => ({
-    id: uid(),
-    code: nextCode(
-      "RVD-",
-      db.projects.map((p) => p.code),
-      101,
-      3,
-    ),
-    clientId: "",
-    serviceId: "",
-    name: "",
-    status: "Inquiry",
-    start: "",
-    due: "",
-    delivered: "",
-    quote: 0,
-    artworkCount: 1,
-    media: [],
-    ...overrides,
-  });
+  const projectBilling = useCallback(
+    (p: Project) => {
+      const docs = db.invoices.filter((i) => i.projectId === p.id);
+      const bills = docs.filter(isInvoice).map((i) => invoiceView(i, db));
+      const billed = bills.reduce((a, x) => a + x.totalUSD, 0);
+      const paid = bills.reduce((a, x) => a + x.paidUSD, 0);
+      return { docs, billed, paid };
+    },
+    [db],
+  );
+
+  const blank = useCallback(
+    (overrides: Partial<Project> = {}): Project => ({
+      id: uid(),
+      code: nextCode(
+        "RVD-",
+        db.projects.map((p) => p.code),
+        101,
+        3,
+      ),
+      clientId: "",
+      serviceId: "",
+      name: "",
+      status: "Inquiry",
+      start: "",
+      due: "",
+      delivered: "",
+      quote: 0,
+      artworkCount: 1,
+      media: [],
+      ...overrides,
+    }),
+    [db.projects],
+  );
+
+  const advanceProjectStage = useCallback(
+    (p: Project) => {
+      const nextStatus = nextProjectStage(p.status);
+      if (!nextStatus) return;
+      const updated: Project = {
+        ...p,
+        status: nextStatus,
+        ...(nextStatus === "In production" && !p.start ? { start: t } : {}),
+        ...(nextStatus === "Delivered" && !p.delivered ? { delivered: t } : {}),
+      };
+      try {
+        setDB((d) => updateProject(d, updated));
+        const label = boardConfigs[nextStatus]?.title || nextStatus;
+        showUndoToast(
+          `${p.name || p.code} → ${label}`,
+          () => setDB((d) => updateProject(d, p)),
+          { variant: "success" },
+        );
+      } catch (err) {
+        toast.error(
+          err instanceof Error ? err.message : "Unable to update project",
+        );
+      }
+    },
+    [t, boardConfigs],
+  );
+
+  const deleteProjectFromList = useCallback(
+    (p: Project) => {
+      const blocker = projectDeleteBlocker(db, p.id);
+      if (blocker) {
+        toast.error(blocker);
+        return;
+      }
+      setDB((d) => ({
+        ...d,
+        projects: d.projects.filter((x) => x.id !== p.id),
+      }));
+      showUndoToast(`Deleted ${p.name || p.code}`, () =>
+        setDB((d) => updateProject(d, p)),
+      );
+    },
+    [db],
+  );
+
+  const duplicateProject = useCallback(
+    (p: Project) => {
+      const copy: Project = {
+        ...p,
+        id: uid(),
+        code: nextCode(
+          "RVD-",
+          db.projects.map((x) => x.code),
+          101,
+          3,
+        ),
+        name: `${p.name || p.code} (Copy)`,
+        status: "Inquiry",
+        delivered: "",
+      };
+      setDB((d) => updateProject(d, copy));
+      showUndoToast(
+        `Duplicated ${p.name || p.code}`,
+        () =>
+          setDB((d) => ({
+            ...d,
+            projects: d.projects.filter((x) => x.id !== copy.id),
+          })),
+        { variant: "success" },
+      );
+    },
+    [db.projects],
+  );
+
+  const saveInlinePatch = useCallback(
+    (p: Project, patch: Partial<Project>, message = "Project updated") => {
+      const next: Project = {
+        ...p,
+        ...patch,
+        ...(patch.status === "In production" && !p.start ? { start: t } : {}),
+        ...(patch.status === "Delivered" && !p.delivered
+          ? { delivered: t }
+          : {}),
+      };
+      if (next.start && next.due && next.due < next.start) {
+        toast.error("Due date cannot be before start date.");
+        return;
+      }
+      try {
+        setDB((d) => updateProject(d, next));
+        toast.success(message);
+      } catch (err) {
+        toast.error(
+          err instanceof Error ? err.message : "Unable to update project",
+        );
+      }
+    },
+    [t],
+  );
+
+  const openProjectLightbox = useCallback(
+    (proj: Project, mediaId?: string) => {
+      const svc = db.services.find((s) => s.id === proj.serviceId);
+      const client = db.clients.find((c) => c.id === proj.clientId);
+      setPreviewLightbox({
+        ...(mediaId ? { mediaId } : {}),
+        item: {
+          id: proj.id,
+          source: "studio",
+          code: proj.code,
+          title: proj.name || proj.code || "Project",
+          subtitle: client?.name || "Freelance Studio",
+          projectGroup: client?.name || "Freelance Studio",
+          designType: inferStudioDesignType(proj, svc),
+          status: proj.status,
+          completed: proj.status === "Delivered" || proj.status === "Closed",
+          date: proj.delivered || proj.due || proj.start || "",
+          artworkCount: Math.max(1, Number(proj.artworkCount) || 1),
+          media: proj.media ?? [],
+          notes: proj.notes ?? "",
+          featured: Boolean(proj.featured),
+        },
+      });
+    },
+    [db.services, db.clients],
+  );
 
   const save = (v: Project) => {
     const s = db.services.find((x) => x.id === v.serviceId);
@@ -506,28 +716,35 @@ function Page() {
     }
   };
 
-  const handleBoardDragStart = (event: DragStartEvent) => {
+  const handleBoardDragStart = useCallback((event: DragStartEvent) => {
     setActiveDragId(String(event.active.id));
-  };
+  }, []);
 
-  const handleBoardDragEnd = (event: DragEndEvent) => {
-    setActiveDragId(null);
-    const { active, over } = event;
-    if (!over) return;
-    const projectId = String(active.id);
-    const nextStatus = String(over.id);
-    const proj = db.projects.find((p) => p.id === projectId);
-    if (!proj || proj.status === nextStatus) return;
-    try {
-      setDB((d) => updateProject(d, { ...proj, status: nextStatus }));
-      const nextLabel = boardConfigs[nextStatus]?.title || nextStatus;
-      toast.success(`${proj.name || proj.code} → ${nextLabel}`);
-    } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Unable to move project",
-      );
-    }
-  };
+  const handleBoardDragEnd = useCallback(
+    (event: DragEndEvent) => {
+      setActiveDragId(null);
+      const { active, over } = event;
+      if (!over) return;
+      const projectId = String(active.id);
+      const nextStatus = String(over.id);
+      const proj = db.projects.find((p) => p.id === projectId);
+      if (!proj || proj.status === nextStatus) return;
+      try {
+        setDB((d) => updateProject(d, { ...proj, status: nextStatus }));
+        const nextLabel = boardConfigs[nextStatus]?.title || nextStatus;
+        showUndoToast(
+          `${proj.name || proj.code} → ${nextLabel}`,
+          () => setDB((d) => updateProject(d, proj)),
+          { variant: "success" },
+        );
+      } catch (err) {
+        toast.error(
+          err instanceof Error ? err.message : "Unable to move project",
+        );
+      }
+    },
+    [db.projects, boardConfigs],
+  );
 
   const boardColumns = PROJECT_STATUSES.filter(
     (status) => boardConfigs[status]?.visible ?? true,
@@ -559,72 +776,101 @@ function Page() {
       });
   }, [db.projects, db.clients, boardConfigs]);
 
-  const unscheduledProjects = db.projects.filter(
-    (p) => !p.start && !p.due && !["Closed", "Lost"].includes(p.status),
+  const unscheduledProjects = useMemo(
+    () =>
+      db.projects.filter(
+        (p) => !p.start && !p.due && !["Closed", "Lost"].includes(p.status),
+      ),
+    [db.projects],
   );
 
-  const onCalendarDateClick = (arg: DateClickArg) => {
-    setEdit(
-      blank({
-        start: arg.dateStr,
-        due: addDays(arg.dateStr, 6),
-        status: "In production",
-      }),
-    );
-  };
+  const scheduledMobileProjects = useMemo(
+    () =>
+      db.projects
+        .filter((p) => Boolean(p.start || p.due))
+        .sort((a, b) => (a.due || a.start).localeCompare(b.due || b.start)),
+    [db.projects],
+  );
 
-  const onCalendarSelect = (arg: DateSelectArg) => {
-    const start = toIsoDate(arg.start);
-    const inclusiveEnd = addDays(toIsoDate(arg.end), -1);
-    setEdit(
-      blank({
-        start,
-        due: inclusiveEnd >= start ? inclusiveEnd : start,
-        status: "In production",
-      }),
-    );
-  };
+  const onCalendarDateClick = useCallback(
+    (arg: DateClickArg) => {
+      setEdit(
+        blank({
+          start: arg.dateStr,
+          due: addDays(arg.dateStr, 6),
+          status: "In production",
+        }),
+      );
+    },
+    [blank],
+  );
 
-  const onCalendarEventClick = (arg: EventClickArg) => {
-    const p = db.projects.find((x) => x.id === arg.event.id);
-    if (p) setEdit(p);
-  };
+  const onCalendarSelect = useCallback(
+    (arg: DateSelectArg) => {
+      const start = toIsoDate(arg.start);
+      const inclusiveEnd = addDays(toIsoDate(arg.end), -1);
+      setEdit(
+        blank({
+          start,
+          due: inclusiveEnd >= start ? inclusiveEnd : start,
+          status: "In production",
+        }),
+      );
+    },
+    [blank],
+  );
 
-  const onCalendarEventDrop = (arg: EventDropArg) => {
-    const p = db.projects.find((x) => x.id === arg.event.id);
-    if (!p || !arg.event.start) return;
-    const start = toIsoDate(arg.event.start);
-    const due = arg.event.end ? addDays(toIsoDate(arg.event.end), -1) : start;
-    try {
-      setDB((d) =>
-        updateProject(d, { ...p, start, due: due >= start ? due : start }),
-      );
-      toast.success(`Rescheduled ${p.name || p.code}`);
-    } catch (err) {
-      arg.revert();
-      toast.error(err instanceof Error ? err.message : "Unable to reschedule");
-    }
-  };
+  const onCalendarEventClick = useCallback(
+    (arg: EventClickArg) => {
+      const p = db.projects.find((x) => x.id === arg.event.id);
+      if (p) setEdit(p);
+    },
+    [db.projects],
+  );
 
-  const onCalendarEventResize = (arg: EventResizeDoneArg) => {
-    const p = db.projects.find((x) => x.id === arg.event.id);
-    if (!p || !arg.event.start) return;
-    const start = toIsoDate(arg.event.start);
-    const due = arg.event.end ? addDays(toIsoDate(arg.event.end), -1) : start;
-    try {
-      setDB((d) =>
-        updateProject(d, { ...p, start, due: due >= start ? due : start }),
-      );
-      toast.success(
-        `Timeline updated (${shortDate(start)} – ${shortDate(due)})`,
-      );
-    } catch (err) {
-      arg.revert();
-      toast.error(
-        err instanceof Error ? err.message : "Unable to resize timeline",
-      );
-    }
-  };
+  const onCalendarEventDrop = useCallback(
+    (arg: EventDropArg) => {
+      const p = db.projects.find((x) => x.id === arg.event.id);
+      if (!p || !arg.event.start) return;
+      const start = toIsoDate(arg.event.start);
+      const due = arg.event.end ? addDays(toIsoDate(arg.event.end), -1) : start;
+      try {
+        setDB((d) =>
+          updateProject(d, { ...p, start, due: due >= start ? due : start }),
+        );
+        toast.success(`Rescheduled ${p.name || p.code}`);
+      } catch (err) {
+        arg.revert();
+        toast.error(
+          err instanceof Error ? err.message : "Unable to reschedule",
+        );
+      }
+    },
+    [db.projects],
+  );
+
+  const onCalendarEventResize = useCallback(
+    (arg: EventResizeDoneArg) => {
+      const p = db.projects.find((x) => x.id === arg.event.id);
+      if (!p || !arg.event.start) return;
+      const start = toIsoDate(arg.event.start);
+      const due = arg.event.end ? addDays(toIsoDate(arg.event.end), -1) : start;
+      try {
+        setDB((d) =>
+          updateProject(d, { ...p, start, due: due >= start ? due : start }),
+        );
+        toast.success(
+          `Timeline updated (${shortDate(start)} – ${shortDate(due)})`,
+        );
+      } catch (err) {
+        arg.revert();
+        toast.error(
+          err instanceof Error ? err.message : "Unable to resize timeline",
+        );
+      }
+    },
+    [db.projects],
+  );
 
   const live = db.projects.filter((p) => p.status === "In production");
   const pipelineTotal = db.projects
@@ -651,8 +897,8 @@ function Page() {
           <Glass delay={60} className="h-full">
             <Stat
               label="Pipeline"
-              value={compactMoney(pipelineTotal)}
-              fullValue={money(pipelineTotal)}
+              value={privacyHidden ? "••••" : compactMoney(pipelineTotal)}
+              fullValue={privacyHidden ? "••••" : money(pipelineTotal)}
             />
           </Glass>
         ),
@@ -677,19 +923,37 @@ function Page() {
         defaultSpan: 12,
         render: () => (
           <div>
-            {/* View Switcher, Health Filter & Board Visibility/Customization */}
+            {/* View Switcher, Search, Health Filter & Board Visibility/Customization */}
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5">
-              <SlidingTabs
-                layoutGroup="projects-view-tabs"
-                value={view}
-                onChange={setView}
-                options={[
-                  { id: "board", label: "Board", icon: Columns3 },
-                  { id: "timeline", label: "Timeline", icon: CalendarRange },
-                  { id: "calendar", label: "Calendar", icon: CalendarDays },
-                  { id: "list", label: "List", icon: List },
-                ]}
-              />
+              <div className="flex flex-wrap items-center gap-2">
+                <SlidingTabs
+                  layoutGroup="projects-view-tabs"
+                  value={view}
+                  onChange={setView}
+                  options={[
+                    { id: "board", label: "Board", icon: Columns3 },
+                    { id: "timeline", label: "Timeline", icon: CalendarRange },
+                    { id: "calendar", label: "Calendar", icon: CalendarDays },
+                    { id: "list", label: "List", icon: List },
+                  ]}
+                />
+                {(view === "board" || view === "list") && (
+                  <div className="relative min-w-[180px] flex-1 sm:flex-none">
+                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                    <input
+                      type="search"
+                      value={query}
+                      onChange={(e) => {
+                        setQuery(e.target.value);
+                        setShowAllList(false);
+                      }}
+                      placeholder="Filter project or client…"
+                      aria-label="Filter projects or clients"
+                      className="field h-11 w-full py-1 pl-8 text-base sm:h-8 sm:w-48 sm:text-xs"
+                    />
+                  </div>
+                )}
+              </div>
 
               <div className="flex flex-wrap items-center justify-end gap-1.5">
                 {(view === "board" || view === "list") && (
@@ -806,21 +1070,21 @@ function Page() {
                     <button
                       type="button"
                       onClick={() => setAllBoardsVisibility(false)}
-                      className="rounded-full border border-border px-2.5 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+                      className="min-h-[34px] rounded-lg border border-border bg-secondary px-2.5 py-1 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
                     >
                       Show all
                     </button>
                     <button
                       type="button"
                       onClick={() => setAllBoardsVisibility(true)}
-                      className="rounded-full border border-border px-2.5 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+                      className="min-h-[34px] rounded-lg border border-border bg-secondary px-2.5 py-1 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
                     >
                       Active (5)
                     </button>
                     <button
                       type="button"
                       onClick={resetBoardConfigs}
-                      className="inline-flex items-center gap-1 rounded-full border border-border px-2.5 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+                      className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 py-1 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
                     >
                       <RotateCcw className="h-3 w-3" />
                       Reset
@@ -877,10 +1141,10 @@ function Page() {
                             }
                             aria-label={`${cfg.visible ? "Hide" : "Show"} ${cfg.title} board`}
                             className={cn(
-                              "inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[0.68rem] font-medium transition-colors",
+                              "inline-flex min-h-[30px] shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 text-[0.68rem] font-medium transition-colors",
                               cfg.visible
                                 ? "border-primary/40 bg-primary/15 text-primary"
-                                : "border-border bg-background/60 text-muted-foreground hover:text-foreground",
+                                : "border-border bg-card text-muted-foreground hover:text-foreground",
                             )}
                           >
                             {cfg.visible ? (
@@ -898,7 +1162,7 @@ function Page() {
                         </div>
 
                         <input
-                          className="field h-8 text-xs font-medium"
+                          className="field h-11 text-base font-medium sm:h-8 sm:text-xs"
                           value={cfg.title}
                           placeholder={status}
                           aria-label={`Title for ${status} board`}
@@ -987,10 +1251,13 @@ function Page() {
                       const colProjects = db.projects.filter((p) => {
                         if (p.status !== status) return false;
                         if (healthFilter !== "all") {
-                          return (
-                            projectHealthMap.get(p.id)?.status === healthFilter
-                          );
+                          if (
+                            projectHealthMap.get(p.id)?.status !== healthFilter
+                          ) {
+                            return false;
+                          }
                         }
+                        if (!matchesSearch(p)) return false;
                         return true;
                       });
                       const isColExpanded = Boolean(expandedCols[status]);
@@ -1044,6 +1311,7 @@ function Page() {
                                 const health =
                                   projectHealthMap.get(p.id) ??
                                   getProjectHealth(p, t);
+                                const wf = resolveProjectWorkflow(p, db);
                                 return (
                                   <BoardCard
                                     key={p.id}
@@ -1056,7 +1324,27 @@ function Page() {
                                     docsCount={billing.docs.length}
                                     paidUSD={billing.paid}
                                     health={health}
+                                    workflowLabel={`${wf.completedCount}/${wf.activeTotalCount} · ${wf.currentStep.shortLabel}`}
+                                    revisionLabel={wf.revisionLabel}
+                                    extraRevisions={wf.extraRevisions}
+                                    payAfterCompletion={wf.payAfterCompletion}
+                                    privacyHidden={privacyHidden}
+                                    isInlineEditing={inlineEditId === p.id}
+                                    onToggleInlineEdit={() =>
+                                      setInlineEditId((cur) =>
+                                        cur === p.id ? null : p.id,
+                                      )
+                                    }
+                                    onInlinePatch={(patch, msg) =>
+                                      saveInlinePatch(p, patch, msg)
+                                    }
+                                    onPreviewMedia={(mediaId) =>
+                                      openProjectLightbox(p, mediaId)
+                                    }
                                     onOpen={() => setEdit(p)}
+                                    onAdvanceStage={() =>
+                                      advanceProjectStage(p)
+                                    }
                                   />
                                 );
                               })}
@@ -1102,7 +1390,7 @@ function Page() {
                         {activeDragged.name || "Untitled"}
                       </p>
                       <p className="font-num mt-1 text-xs text-primary">
-                        {money(activeDragged.quote)}
+                        {privacyHidden ? "••••" : money(activeDragged.quote)}
                       </p>
                     </div>
                   ) : null}
@@ -1117,6 +1405,7 @@ function Page() {
                 services={db.services}
                 boardConfigs={boardConfigs}
                 todayStr={t}
+                privacyHidden={privacyHidden}
                 getBilling={projectBilling}
                 onSelectProject={(p) => setEdit(p)}
                 onAdjustDates={(p, start, due) => {
@@ -1170,10 +1459,62 @@ function Page() {
                       })}
                     </div>
                   </div>
-                  <div className="overflow-x-auto pb-1">
-                    <div className="project-calendar min-w-[560px] sm:min-w-0">
-                      <FullCalendar
-                        plugins={[dayGridPlugin, interactionPlugin]}
+                  {!isDesktopMd ? (
+                    scheduledMobileProjects.length === 0 ? (
+                      <Empty>No scheduled project dates yet.</Empty>
+                    ) : (
+                      <ul className="divide-y divide-border/70">
+                        {scheduledMobileProjects.map((p) => {
+                          const clientName =
+                            db.clients.find((c) => c.id === p.clientId)?.name ??
+                            "No client";
+                          const health =
+                            projectHealthMap.get(p.id) ??
+                            getProjectHealth(p, t);
+                          return (
+                            <li
+                              key={p.id}
+                              className="flex items-center justify-between gap-3 py-2.5"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => setEdit(p)}
+                                className="min-w-0 flex-1 text-left"
+                              >
+                                <div className="flex items-center gap-1.5">
+                                  <span className="font-num text-[0.68rem] text-muted-foreground">
+                                    {p.code}
+                                  </span>
+                                  <span className="truncate text-sm font-semibold text-foreground">
+                                    {p.name || "Untitled"}
+                                  </span>
+                                </div>
+                                <p className="font-num mt-0.5 truncate text-xs text-muted-foreground">
+                                  {clientName} ·{" "}
+                                  {p.start ? `${shortDate(p.start)} → ` : ""}
+                                  {p.due ? shortDate(p.due) : "No due date"}
+                                </p>
+                              </button>
+                              <div className="flex shrink-0 items-center gap-1.5">
+                                <Pill s={health.label} />
+                                {nextProjectStage(p.status) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => advanceProjectStage(p)}
+                                    className="inline-flex min-h-[30px] items-center rounded-md border border-primary/35 bg-primary/12 px-2 text-[0.68rem] font-semibold text-primary"
+                                  >
+                                    →
+                                  </button>
+                                )}
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )
+                  ) : (
+                    <div className="project-calendar">
+                      <LazyFullCalendar
                         initialView="dayGridMonth"
                         headerToolbar={{
                           left: "prev,next today",
@@ -1195,7 +1536,7 @@ function Page() {
                         eventResize={onCalendarEventResize}
                       />
                     </div>
-                  </div>
+                  )}
                 </Glass>
 
                 {unscheduledProjects.length > 0 && (
@@ -1296,79 +1637,193 @@ function Page() {
                   <Empty>No projects here.</Empty>
                 ) : (
                   <>
-                    <ul className="divide-y divide-border">
-                      {visibleListRows.map((p, k) => {
+                    <VirtualList
+                      items={visibleListRows}
+                      getKey={(p) => p.id}
+                      estimateItemHeight={82}
+                      virtualizeThreshold={24}
+                      maxContainerHeight={600}
+                      className="divide-y divide-border"
+                      renderItem={(p, k) => {
                         const c = cost(p);
                         const billing = projectBilling(p);
                         const health =
                           projectHealthMap.get(p.id) ?? getProjectHealth(p, t);
+                        const wf = resolveProjectWorkflow(p, db);
+                        const nextStage = nextProjectStage(p.status);
                         return (
-                          <li
-                            key={p.id}
-                            className="rise"
-                            style={{
-                              animationDelay: `${Math.min(k, 12) * 25}ms`,
-                            }}
-                          >
-                            <button
-                              onClick={() => setEdit(p)}
-                              className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-lg px-2 py-3 text-left hover:bg-muted"
+                          <StaggerItem index={k}>
+                            <SwipeRow
+                              onEdit={() => setEdit(p)}
+                              onDuplicate={() => duplicateProject(p)}
+                              onDelete={() => deleteProjectFromList(p)}
                             >
-                              <div className="min-w-0">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <p className="truncate font-medium">
-                                    {p.name || "Untitled"}{" "}
-                                    <span className="font-num text-xs text-muted-foreground">
-                                      {p.code}
-                                    </span>
-                                  </p>
-                                  <Pill s={health.label} />
-                                </div>
-                                <p
-                                  className={cn(
-                                    "mt-0.5 truncate text-xs text-muted-foreground",
-                                    health.status === "delayed" &&
-                                      "text-destructive",
-                                    health.status === "at-risk" &&
-                                      "text-warning",
-                                  )}
-                                >
-                                  {db.clients.find((x) => x.id === p.clientId)
-                                    ?.name ?? "No client"}{" "}
-                                  · {p.start ? `${shortDate(p.start)} → ` : ""}
-                                  due {shortDate(p.due)} · {health.reason}
-                                  {billing.docs.length > 0 &&
-                                    ` · ${billing.docs.length} docs`}
-                                </p>
-                                {(p.media?.length ?? 0) > 0 && (
-                                  <div className="mt-1">
-                                    <MediaCountBadge media={p.media} />
+                              <div className="rounded-lg px-2 py-2.5 hover:bg-muted/70">
+                                <div className="flex flex-wrap items-center justify-between gap-2 sm:flex-nowrap">
+                                  <button
+                                    type="button"
+                                    onClick={() => setEdit(p)}
+                                    className="min-w-0 flex-1 text-left"
+                                  >
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <p className="truncate font-medium">
+                                        {p.name || "Untitled"}{" "}
+                                        <span className="font-num text-xs text-muted-foreground">
+                                          {p.code}
+                                        </span>
+                                      </p>
+                                      <Pill s={health.label} />
+                                    </div>
+                                    <p
+                                      className={cn(
+                                        "mt-0.5 truncate text-xs text-muted-foreground",
+                                        health.status === "delayed" &&
+                                          "text-destructive",
+                                        health.status === "at-risk" &&
+                                          "text-warning",
+                                      )}
+                                    >
+                                      {db.clients.find(
+                                        (x) => x.id === p.clientId,
+                                      )?.name ?? "No client"}{" "}
+                                      ·{" "}
+                                      {p.start
+                                        ? `${shortDate(p.start)} → `
+                                        : ""}
+                                      due {shortDate(p.due)} · {health.reason}
+                                      {billing.docs.length > 0 &&
+                                        ` · ${billing.docs.length} docs`}
+                                    </p>
+                                    {p.notes && (
+                                      <p className="mt-1 line-clamp-1 text-xs text-muted-foreground/90">
+                                        {p.notes}
+                                      </p>
+                                    )}
+                                    <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[0.68rem] text-muted-foreground">
+                                      <span className="font-num rounded border border-border bg-secondary px-1.5 py-0.5 text-foreground">
+                                        {wf.completedCount}/
+                                        {wf.activeTotalCount} ·{" "}
+                                        {wf.currentStep.shortLabel}
+                                      </span>
+                                      <span
+                                        className={cn(
+                                          "font-num rounded border px-1.5 py-0.5",
+                                          wf.extraRevisions > 0
+                                            ? "border-warning/40 bg-warning/15 text-warning"
+                                            : "border-border bg-muted/50",
+                                        )}
+                                      >
+                                        Rev {wf.revisionLabel}
+                                      </span>
+                                      {wf.payAfterCompletion && (
+                                        <span className="rounded border border-primary/40 bg-primary/12 px-1.5 py-0.5 font-medium text-primary">
+                                          Pay After Completion
+                                        </span>
+                                      )}
+                                      {wf.paymentSummaryLabel !==
+                                        "No Invoice" && (
+                                        <span className="font-num rounded border border-border bg-muted/50 px-1.5 py-0.5">
+                                          {wf.paymentSummaryLabel}
+                                        </span>
+                                      )}
+                                    </p>
+                                    {(p.media?.length ?? 0) > 0 && (
+                                      <div className="mt-1">
+                                        <MediaCountBadge media={p.media} />
+                                      </div>
+                                    )}
+                                  </button>
+                                  <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 sm:gap-2.5">
+                                    <div className="text-right">
+                                      <p className="font-num text-sm">
+                                        {privacyHidden
+                                          ? "••••"
+                                          : money(p.quote)}
+                                      </p>
+                                      {billing.paid > 0 && (
+                                        <p className="text-xs text-positive tabular-nums">
+                                          {privacyHidden
+                                            ? "••••"
+                                            : money(billing.paid)}{" "}
+                                          paid
+                                        </p>
+                                      )}
+                                      {c > 0 && (
+                                        <p className="text-xs text-muted-foreground tabular-nums">
+                                          margin{" "}
+                                          {privacyHidden
+                                            ? "••••"
+                                            : money(p.quote - c)}
+                                        </p>
+                                      )}
+                                    </div>
+                                    <Pill s={p.status} />
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setInlineEditId((cur) =>
+                                          cur === p.id ? null : p.id,
+                                        )
+                                      }
+                                      aria-label={`Quick edit ${p.name || p.code}`}
+                                      className={cn(
+                                        "inline-flex min-h-[44px] items-center gap-1 rounded-lg border px-2.5 text-xs font-medium transition-colors sm:min-h-[34px]",
+                                        inlineEditId === p.id
+                                          ? "border-primary bg-primary/15 text-primary"
+                                          : "border-border bg-secondary text-muted-foreground hover:text-foreground",
+                                      )}
+                                    >
+                                      <Pencil className="h-3.5 w-3.5" />
+                                      <span>Inline</span>
+                                    </button>
+                                    {nextStage && (
+                                      <button
+                                        type="button"
+                                        onClick={() => advanceProjectStage(p)}
+                                        title={`Move to ${nextStage}`}
+                                        className="hidden min-h-[44px] items-center gap-1 rounded-md border border-primary/35 bg-primary/12 px-2 text-[0.68rem] font-semibold text-primary transition-colors hover:bg-primary hover:text-primary-foreground sm:inline-flex sm:min-h-[34px]"
+                                      >
+                                        <ArrowRight className="h-3 w-3" />
+                                        <span>{nextStage}</span>
+                                      </button>
+                                    )}
+                                    <Link
+                                      to="/invoices/$id"
+                                      params={{ id: "new" }}
+                                      search={{
+                                        project: p.id,
+                                        kind: "Invoice",
+                                        ...(p.clientId
+                                          ? { client: p.clientId }
+                                          : {}),
+                                        ...(p.serviceId
+                                          ? { service: p.serviceId }
+                                          : {}),
+                                      }}
+                                      className="inline-flex min-h-[44px] items-center rounded-md border border-border bg-secondary px-2.5 text-xs font-medium text-foreground transition-colors hover:border-primary/45 hover:text-primary sm:min-h-[34px]"
+                                    >
+                                      + Inv
+                                    </Link>
                                   </div>
+                                </div>
+                                {inlineEditId === p.id && (
+                                  <InlineProjectEditor
+                                    project={p}
+                                    onPatch={(patch, msg) =>
+                                      saveInlinePatch(p, patch, msg)
+                                    }
+                                    onPreviewMedia={(mediaId) =>
+                                      openProjectLightbox(p, mediaId)
+                                    }
+                                    onDone={() => setInlineEditId(null)}
+                                  />
                                 )}
                               </div>
-                              <div className="flex items-center gap-3">
-                                <div className="text-right">
-                                  <p className="font-num text-sm">
-                                    {money(p.quote)}
-                                  </p>
-                                  {billing.paid > 0 && (
-                                    <p className="text-xs text-positive tabular-nums">
-                                      {money(billing.paid)} paid
-                                    </p>
-                                  )}
-                                  {c > 0 && (
-                                    <p className="text-xs text-muted-foreground tabular-nums">
-                                      margin {money(p.quote - c)}
-                                    </p>
-                                  )}
-                                </div>
-                                <Pill s={p.status} />
-                              </div>
-                            </button>
-                          </li>
+                            </SwipeRow>
+                          </StaggerItem>
                         );
-                      })}
-                    </ul>
+                      }}
+                    />
                     {rows.length > LIST_LIMIT && (
                       <div className="mt-4 flex items-center justify-between gap-3 border-t border-border/70 pt-3 text-xs text-muted-foreground">
                         <span>
@@ -1424,6 +1879,27 @@ function Page() {
       rows,
       visibleListRows,
       showAllList,
+      isDesktopMd,
+      query,
+      matchesSearch,
+      scheduledMobileProjects,
+      cost,
+      projectBilling,
+      blank,
+      advanceProjectStage,
+      deleteProjectFromList,
+      duplicateProject,
+      privacyHidden,
+      inlineEditId,
+      saveInlinePatch,
+      openProjectLightbox,
+      handleBoardDragStart,
+      handleBoardDragEnd,
+      onCalendarDateClick,
+      onCalendarSelect,
+      onCalendarEventClick,
+      onCalendarEventDrop,
+      onCalendarEventResize,
     ],
   );
 
@@ -1450,6 +1926,7 @@ function Page() {
         pageKey="projects"
         widgets={widgets}
         editing={editingLayout}
+        onToggleEditing={() => setEditingLayout((e) => !e)}
         onDoneEditing={() => setEditingLayout(false)}
       />
 
@@ -1483,44 +1960,76 @@ function Page() {
           const linkedDocs = isExisting
             ? db.invoices.filter((i) => i.projectId === proj.id)
             : [];
-          const svc = db.services.find((s) => s.id === proj.serviceId);
-          const client = db.clients.find((c) => c.id === proj.clientId);
           return (
             <div className="space-y-3">
+              <ProjectWorkflowPipeline
+                project={proj}
+                db={db}
+                onChangeWorkflow={(nextWorkflow, msg) => {
+                  patchProj({ workflow: nextWorkflow });
+                  if (msg) toast.success(msg);
+                }}
+                onNavigateDoc={(docId) => {
+                  setEdit(null);
+                  nav({ to: "/invoices/$id", params: { id: docId } });
+                }}
+                onCreateDoc={(docKind) => {
+                  const savedProj = { ...proj };
+                  if (!savedProj.name.trim()) {
+                    savedProj.name =
+                      db.services.find((s) => s.id === savedProj.serviceId)
+                        ?.name || "Design project";
+                  }
+                  setDB((d) => updateProject(d, savedProj));
+                  setEdit(null);
+                  nav({
+                    to: "/invoices/$id",
+                    params: { id: "new" },
+                    search: {
+                      kind: docKind,
+                      project: savedProj.id,
+                      ...(savedProj.clientId
+                        ? { client: savedProj.clientId }
+                        : {}),
+                      ...(savedProj.serviceId
+                        ? { service: savedProj.serviceId }
+                        : {}),
+                    },
+                  });
+                }}
+              />
+
               <div className="rounded-2xl border border-border bg-muted/40 p-3">
                 <span className="label-mono mb-2 block">
-                  Design mockups &amp; PDFs
+                  Quick service package picker
+                </span>
+                <ServicePicker
+                  services={db.services}
+                  selectedId={proj.serviceId}
+                  triggerLabel="Pick a service package…"
+                  title="Assign service to project"
+                  onSelect={(svc) => {
+                    const start = proj.start || today();
+                    const days = parseTimelineDays(svc.timeline, 7);
+                    patchProj({
+                      serviceId: svc.id,
+                      name: proj.name || svc.name,
+                      quote: svc.rate,
+                      due: proj.due || addDays(start, days),
+                    });
+                  }}
+                />
+              </div>
+
+              <div className="rounded-2xl border border-border bg-muted/40 p-3">
+                <span className="label-mono mb-2 block">
+                  Project notes files, images &amp; PDFs
                 </span>
                 <DesignMediaUploader
                   compact
                   media={proj.media ?? []}
                   onChange={(media) => patchProj({ media })}
-                  onPreview={(m) =>
-                    setPreviewLightbox({
-                      mediaId: m.id,
-                      item: {
-                        id: proj.id,
-                        source: "studio",
-                        code: proj.code,
-                        title: proj.name || proj.code || "Project",
-                        subtitle: client?.name || "Freelance Studio",
-                        projectGroup: client?.name || "Freelance Studio",
-                        designType: inferStudioDesignType(proj, svc),
-                        status: proj.status,
-                        completed:
-                          proj.status === "Delivered" ||
-                          proj.status === "Closed",
-                        date: proj.delivered || proj.due || proj.start || "",
-                        artworkCount: Math.max(
-                          1,
-                          Number(proj.artworkCount) || 1,
-                        ),
-                        media: proj.media ?? [],
-                        notes: "",
-                        featured: Boolean(proj.featured),
-                      },
-                    })
-                  }
+                  onPreview={(m) => openProjectLightbox(proj, m.id)}
                 />
               </div>
 
@@ -1541,7 +2050,7 @@ function Page() {
                         to="/invoices/$id"
                         params={{ id: d.id }}
                         onClick={() => setEdit(null)}
-                        className="font-num inline-flex items-center gap-1 rounded-full border border-border bg-background/60 px-2.5 py-1 hover:border-primary"
+                        className="font-num inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1 hover:border-primary"
                       >
                         <FileText className="h-3 w-3 text-primary" />
                         {documentKind(d)} · {d.no}
@@ -1596,11 +2105,15 @@ function Page() {
                   toast.error(blocker);
                   return false;
                 }
+                const removed = db.projects.find((p) => p.id === v.id) ?? v;
                 setDB((d) => ({
                   ...d,
-                  projects: d.projects.filter((p) => p.id !== v.id),
+                  projects: d.projects.filter((p) => p.id !== removed.id),
                 }));
-                toast.success("Project deleted");
+                showUndoToast(
+                  `Deleted ${removed.name || removed.code || "project"}`,
+                  () => setDB((d) => updateProject(d, removed)),
+                );
                 return true;
               }
             : undefined
@@ -1681,7 +2194,7 @@ function BoardColumn({
             type="button"
             onClick={onToggleEditMeta}
             className={cn(
-              "rounded-md p-1.5 transition-colors",
+              "inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md p-1.5 transition-colors sm:min-h-0 sm:min-w-0",
               isEditingMeta
                 ? "bg-primary/20 text-primary"
                 : "text-muted-foreground hover:bg-accent hover:text-foreground",
@@ -1694,7 +2207,7 @@ function BoardColumn({
           <button
             type="button"
             onClick={onHide}
-            className="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground sm:min-h-0 sm:min-w-0"
             title="Hide this board"
             aria-label={`Hide ${title || status} board`}
           >
@@ -1703,7 +2216,7 @@ function BoardColumn({
           <button
             type="button"
             onClick={onAdd}
-            className="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground sm:min-h-0 sm:min-w-0"
             title={`Add project in ${title || status}`}
             aria-label={`Add project in ${title || status}`}
           >
@@ -1715,7 +2228,7 @@ function BoardColumn({
       {isEditingMeta && (
         <div className="mb-3 space-y-2 rounded-xl border border-border bg-background/70 p-2.5 text-xs">
           <input
-            className="field h-8 text-xs font-medium"
+            className="field h-11 text-base font-medium sm:h-8 sm:text-xs"
             value={title}
             placeholder={status}
             aria-label={`Rename ${status} board`}
@@ -1762,26 +2275,163 @@ function BoardColumn({
   );
 }
 
+function InlineProjectEditor({
+  project,
+  onPatch,
+  onPreviewMedia,
+  onDone,
+}: {
+  project: Project;
+  onPatch: (patch: Partial<Project>, message?: string) => void;
+  onPreviewMedia: (mediaId?: string) => void;
+  onDone: () => void;
+}) {
+  const [quoteDraft, setQuoteDraft] = useState(() => String(project.quote));
+  const [notesDraft, setNotesDraft] = useState(() => project.notes ?? "");
+
+  return (
+    <div
+      className="mt-2.5 space-y-2.5 rounded-xl border border-primary/30 bg-background/85 p-3 text-xs"
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+    >
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        <label className="space-y-1">
+          <span className="label-mono block">Stage</span>
+          <select
+            className="field h-11 text-base sm:h-8 sm:text-xs"
+            value={project.status}
+            onChange={(e) =>
+              onPatch({ status: e.target.value }, `Moved to ${e.target.value}`)
+            }
+          >
+            {PROJECT_STATUSES.map((st) => (
+              <option key={st} value={st}>
+                {st}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="space-y-1">
+          <span className="label-mono block">Quote (USD)</span>
+          <input
+            type="number"
+            min={0}
+            step="any"
+            className="field h-11 text-base tabular-nums sm:h-8 sm:text-xs"
+            value={quoteDraft}
+            onChange={(e) => setQuoteDraft(e.target.value)}
+            onBlur={() => {
+              const num = Math.max(0, Number(quoteDraft) || 0);
+              if (num !== project.quote)
+                onPatch({ quote: num }, "Quote updated");
+            }}
+          />
+        </label>
+        <label className="space-y-1">
+          <span className="label-mono block">Due date</span>
+          <input
+            type="date"
+            className="field h-11 text-base sm:h-8 sm:text-xs"
+            value={project.due}
+            onChange={(e) =>
+              onPatch({ due: e.target.value }, "Due date updated")
+            }
+          />
+        </label>
+      </div>
+
+      <label className="block space-y-1">
+        <span className="label-mono block">Project notes</span>
+        <textarea
+          rows={2}
+          className="field min-h-[60px] text-base sm:text-xs"
+          placeholder="Brief, feedback, links, or print specs…"
+          value={notesDraft}
+          onChange={(e) => setNotesDraft(e.target.value)}
+          onBlur={() => {
+            if (notesDraft !== (project.notes ?? "")) {
+              onPatch({ notes: notesDraft }, "Notes saved");
+            }
+          }}
+        />
+      </label>
+
+      <div className="space-y-1.5">
+        <span className="label-mono block">
+          Project note files, images &amp; PDFs
+        </span>
+        <DesignMediaUploader
+          compact
+          media={project.media ?? []}
+          onChange={(media) => onPatch({ media }, "Project files updated")}
+          onPreview={(m) => onPreviewMedia(m.id)}
+        />
+      </div>
+
+      <div className="flex justify-end">
+        <button
+          type="button"
+          onClick={() => {
+            const num = Math.max(0, Number(quoteDraft) || 0);
+            const patch: Partial<Project> = {};
+            if (num !== project.quote) patch.quote = num;
+            if (notesDraft !== (project.notes ?? "")) patch.notes = notesDraft;
+            if (Object.keys(patch).length > 0) {
+              onPatch(patch, "Project saved");
+            }
+            onDone();
+          }}
+          className="inline-flex min-h-[44px] items-center rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground sm:min-h-[32px]"
+        >
+          Done
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function BoardCard({
   project,
   clientName,
   docsCount,
   paidUSD,
   health,
+  workflowLabel,
+  revisionLabel,
+  extraRevisions = 0,
+  payAfterCompletion = false,
+  privacyHidden = false,
+  isInlineEditing,
+  onToggleInlineEdit,
+  onInlinePatch,
+  onPreviewMedia,
   onOpen,
+  onAdvanceStage,
 }: {
   project: Project;
   clientName: string;
   docsCount: number;
   paidUSD: number;
   health: ProjectHealth;
+  workflowLabel?: string | undefined;
+  revisionLabel?: string | undefined;
+  extraRevisions?: number | undefined;
+  payAfterCompletion?: boolean | undefined;
+  privacyHidden?: boolean;
+  isInlineEditing: boolean;
+  onToggleInlineEdit: () => void;
+  onInlinePatch: (patch: Partial<Project>, message?: string) => void;
+  onPreviewMedia: (mediaId?: string) => void;
   onOpen: () => void;
+  onAdvanceStage: () => void;
 }) {
   const { attributes, listeners, setNodeRef, transform, isDragging } =
     useDraggable({ id: project.id });
   const style = transform
     ? { transform: CSS.Translate.toString(transform) }
     : undefined;
+  const nextStage = nextProjectStage(project.status);
   return (
     <div
       ref={setNodeRef}
@@ -1817,10 +2467,38 @@ function BoardCard({
             {clientName}
           </p>
         </div>
-        <span className="shrink-0 rounded-lg p-1 text-muted-foreground group-hover:text-foreground">
-          <GripVertical className="h-4 w-4" />
-        </span>
+        <div
+          className="flex shrink-0 items-center gap-0.5"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            onClick={onToggleInlineEdit}
+            aria-label={`Inline edit ${project.name || project.code}`}
+            title="Inline edit project & notes"
+            className={cn(
+              "inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg p-1.5 transition-colors sm:min-h-[28px] sm:min-w-[28px]",
+              isInlineEditing
+                ? "bg-primary/20 text-primary"
+                : "text-muted-foreground hover:bg-accent hover:text-foreground",
+            )}
+          >
+            <Pencil className="h-3.5 w-3.5" />
+          </button>
+          <span className="hidden rounded-lg p-1 text-muted-foreground group-hover:text-foreground sm:inline-flex">
+            <GripVertical className="h-4 w-4" />
+          </span>
+        </div>
       </div>
+
+      {project.notes && !isInlineEditing && (
+        <p className="mt-1.5 flex items-start gap-1.5 rounded-lg bg-background/50 px-2 py-1 text-[0.72rem] text-muted-foreground">
+          <MessageSquareText className="mt-0.5 h-3 w-3 shrink-0 text-primary" />
+          <span className="line-clamp-2">{project.notes}</span>
+        </p>
+      )}
+
       <div className="mt-2.5 flex w-full flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-border/60 pt-2 text-xs">
         <span
           className={cn(
@@ -1834,24 +2512,101 @@ function BoardCard({
             : health.reason}
         </span>
         <span className="font-num font-medium">
-          {compactMoney(project.quote)}
+          {privacyHidden ? "••••" : compactMoney(project.quote)}
           {paidUSD > 0 ? (
             <span className="ml-1 text-positive">
-              ({compactMoney(paidUSD)})
+              ({privacyHidden ? "••••" : compactMoney(paidUSD)})
             </span>
           ) : null}
         </span>
       </div>
-      {(docsCount > 0 || (project.media?.length ?? 0) > 0) && (
-        <div className="mt-1 flex flex-wrap items-center gap-2">
-          {docsCount > 0 && (
-            <span className="font-num text-[0.65rem] text-muted-foreground">
-              {docsCount} linked doc{docsCount > 1 ? "s" : ""}
+      {(docsCount > 0 || (project.media?.length ?? 0) > 0 || workflowLabel) && (
+        <div
+          className="mt-1.5 flex flex-wrap items-center gap-1.5"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {workflowLabel && (
+            <span className="font-num rounded border border-border bg-background/60 px-1.5 py-0.5 text-[0.65rem] text-foreground">
+              {workflowLabel}
             </span>
           )}
-          <MediaCountBadge media={project.media} />
+          {revisionLabel && (
+            <span
+              className={cn(
+                "font-num rounded border px-1.5 py-0.5 text-[0.65rem]",
+                extraRevisions > 0
+                  ? "border-warning/40 bg-warning/15 text-warning"
+                  : "border-border bg-background/60 text-muted-foreground",
+              )}
+            >
+              Rev {revisionLabel}
+            </span>
+          )}
+          {payAfterCompletion && (
+            <span className="rounded border border-primary/40 bg-primary/12 px-1.5 py-0.5 text-[0.65rem] font-medium text-primary">
+              Pay After Completion
+            </span>
+          )}
+          {docsCount > 0 && (
+            <span className="font-num text-[0.65rem] text-muted-foreground">
+              {docsCount} doc{docsCount > 1 ? "s" : ""}
+            </span>
+          )}
+          {(project.media?.length ?? 0) > 0 && (
+            <button
+              type="button"
+              onClick={() => onPreviewMedia(project.media?.[0]?.id)}
+              className="rounded-md transition-opacity hover:opacity-80"
+            >
+              <MediaCountBadge media={project.media} />
+            </button>
+          )}
         </div>
       )}
+
+      {isInlineEditing && (
+        <InlineProjectEditor
+          project={project}
+          onPatch={onInlinePatch}
+          onPreviewMedia={onPreviewMedia}
+          onDone={onToggleInlineEdit}
+        />
+      )}
+
+      <div
+        className="mt-2 flex items-center justify-between gap-1.5 border-t border-border/50 pt-2"
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {nextStage ? (
+          <button
+            type="button"
+            onClick={onAdvanceStage}
+            className="inline-flex min-h-[44px] items-center gap-1 rounded-md border border-primary/35 bg-primary/12 px-2.5 text-xs font-semibold text-primary transition-colors hover:bg-primary hover:text-primary-foreground sm:min-h-[30px] sm:px-2 sm:text-[0.68rem]"
+          >
+            <ArrowRight className="h-3 w-3 shrink-0" />
+            <span>{nextStage}</span>
+          </button>
+        ) : (
+          <span className="text-[0.65rem] text-muted-foreground">
+            {project.status}
+          </span>
+        )}
+        <Link
+          to="/invoices/$id"
+          params={{ id: "new" }}
+          search={{
+            project: project.id,
+            kind: project.status === "Inquiry" ? "Quotation" : "Invoice",
+            ...(project.clientId ? { client: project.clientId } : {}),
+            ...(project.serviceId ? { service: project.serviceId } : {}),
+          }}
+          className="inline-flex min-h-[44px] items-center rounded-md border border-border bg-secondary px-2.5 text-xs font-medium text-foreground transition-colors hover:border-primary/45 hover:text-primary sm:min-h-[30px] sm:px-2 sm:text-[0.68rem]"
+        >
+          {project.status === "Inquiry" ? "+ Quote" : "+ Invoice"}
+        </Link>
+      </div>
     </div>
   );
 }
@@ -1872,6 +2627,7 @@ function ProjectTimelineView({
   services,
   boardConfigs,
   todayStr,
+  privacyHidden = false,
   getBilling,
   onSelectProject,
   onAdjustDates,
@@ -1881,6 +2637,7 @@ function ProjectTimelineView({
   services: { id: string; timeline: string }[];
   boardConfigs: Record<string, BoardConfig>;
   todayStr: string;
+  privacyHidden?: boolean;
   getBilling: (p: Project) => { billed: number; paid: number };
   onSelectProject: (p: Project) => void;
   onAdjustDates: (p: Project, start: string, due: string) => void;
@@ -1949,7 +2706,7 @@ function ProjectTimelineView({
         {/* Timeline Controls */}
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center gap-1 rounded-full border border-border bg-muted p-1">
+            <div className="inline-flex items-center gap-1 rounded-lg border border-border bg-secondary p-1">
               <button
                 type="button"
                 onClick={() =>
@@ -1958,14 +2715,14 @@ function ProjectTimelineView({
                   )
                 }
                 aria-label="Previous period"
-                className="rounded-full p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                className="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
               </button>
               <button
                 type="button"
                 onClick={() => setAnchorStart(addDays(todayStr, -10))}
-                className="rounded-full px-2.5 py-1 text-xs font-medium text-foreground hover:bg-accent"
+                className="rounded-md px-2.5 py-1 text-xs font-medium text-foreground hover:bg-accent"
               >
                 Today
               </button>
@@ -1977,7 +2734,7 @@ function ProjectTimelineView({
                   )
                 }
                 aria-label="Next period"
-                className="rounded-full p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                className="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
               >
                 <ChevronRight className="h-3.5 w-3.5" />
               </button>
@@ -2047,222 +2804,312 @@ function ProjectTimelineView({
             switch to All.
           </Empty>
         ) : (
-          <div
-            ref={trackScrollRef}
-            className="overflow-x-auto rounded-2xl border border-border/70 bg-muted/20"
-          >
-            <div className="min-w-[820px]">
-              {/* Header Dates Row */}
-              <div className="grid grid-cols-[235px_minmax(0,1fr)] border-b border-border bg-muted/45">
-                <div className="px-3.5 py-2.5 text-[0.68rem] font-semibold uppercase tracking-wider text-muted-foreground">
-                  Project & deadline ({filteredScheduled.length})
-                </div>
-                <div className="relative h-9 border-l border-border">
-                  {tickDates.map((tk) => (
-                    <span
-                      key={tk.iso}
-                      style={{ left: `${tk.pct}%` }}
-                      className="font-num absolute top-1/2 -translate-y-1/2 border-l border-border/60 pl-1.5 text-[0.66rem] text-muted-foreground"
-                    >
-                      {tk.label}
-                    </span>
-                  ))}
-                  {showTodayLine && (
-                    <span
-                      style={{ left: `${todayPct}%` }}
-                      className="font-num absolute top-1 z-10 -translate-x-1/2 rounded-full bg-primary px-1.5 py-0.5 text-[0.58rem] font-bold text-primary-foreground"
-                    >
-                      Today
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              {/* Project Rows */}
-              <div className="divide-y divide-border/60">
-                {filteredScheduled.map((p) => {
-                  const startIso = p.start || p.due;
-                  const dueIso = p.due && p.due >= startIso ? p.due : startIso;
-                  const sMs = parseUtcDay(startIso);
-                  const eMs = parseUtcDay(dueIso) + DAY_MS;
-
-                  const rawLeft = ((sMs - winStartMs) / totalMs) * 100;
-                  const rawRight = ((eMs - winStartMs) / totalMs) * 100;
-                  const inWindow = rawRight > 0 && rawLeft < 100;
-                  const clampedLeft = Math.max(0, rawLeft);
-                  const clampedRight = Math.min(100, rawRight);
-                  const widthPct = Math.max(2.5, clampedRight - clampedLeft);
-
-                  const cfg = boardConfigs[p.status];
-                  const color = boardColorFor(cfg?.colorId ?? "sky");
-                  const clientName =
-                    clients.find((c) => c.id === p.clientId)?.name ??
-                    "No client";
-                  const billing = getBilling(p);
-                  const late =
-                    p.status === "In production" &&
-                    Boolean(p.due && p.due < todayStr);
-
-                  const progressPct =
-                    p.status === "Closed"
-                      ? 100
-                      : p.status === "Delivered"
-                        ? 92
-                        : p.status === "In production"
-                          ? billing.billed > 0 && billing.paid > 0
-                            ? Math.min(
-                                88,
-                                Math.max(
-                                  35,
-                                  Math.round(
-                                    (billing.paid / billing.billed) * 100,
-                                  ),
-                                ),
-                              )
-                            : 55
-                          : p.status === "Quoted"
-                            ? 28
-                            : 15;
-
-                  return (
-                    <div
-                      key={p.id}
-                      className="grid grid-cols-[235px_minmax(0,1fr)] items-center transition-colors hover:bg-muted/35"
-                    >
-                      {/* Sticky Left Summary */}
-                      <div className="flex items-center justify-between gap-2 px-3 py-2.5">
+          <>
+            {/* Mobile-first compact milestone & duration cards (< 768px) */}
+            <div className="space-y-2.5 md:hidden">
+              {filteredScheduled.map((p) => {
+                const startIso = p.start || p.due;
+                const dueIso = p.due && p.due >= startIso ? p.due : startIso;
+                const cfg = boardConfigs[p.status];
+                const color = boardColorFor(cfg?.colorId ?? "sky");
+                const clientName =
+                  clients.find((c) => c.id === p.clientId)?.name ?? "No client";
+                const late =
+                  p.status === "In production" &&
+                  Boolean(p.due && p.due < todayStr);
+                return (
+                  <div
+                    key={p.id}
+                    className="rounded-xl border border-border bg-muted/40 p-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onSelectProject(p)}
+                        className="min-w-0 flex-1 text-left"
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className="h-2.5 w-2.5 shrink-0 rounded-full"
+                            style={{ background: color.dot }}
+                          />
+                          <span className="truncate text-sm font-semibold text-foreground">
+                            {p.name || p.code}
+                          </span>
+                        </div>
+                        <p className="font-num mt-0.5 truncate text-xs text-muted-foreground">
+                          {clientName} · {shortDate(startIso)} →{" "}
+                          {shortDate(dueIso)}
+                        </p>
+                      </button>
+                      <span
+                        className={cn(
+                          "font-num shrink-0 text-xs font-semibold",
+                          late ? "text-destructive" : "text-foreground",
+                        )}
+                      >
+                        {privacyHidden ? "••••" : compactMoney(p.quote)}
+                      </span>
+                    </div>
+                    <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-border/50 pt-2">
+                      <span className="text-xs text-muted-foreground">
+                        {cfg?.title || p.status}
+                      </span>
+                      <div className="flex items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => onSelectProject(p)}
-                          className="min-w-0 flex-1 text-left"
+                          onClick={() =>
+                            onAdjustDates(
+                              p,
+                              startIso,
+                              addDays(dueIso, -3) >= startIso
+                                ? addDays(dueIso, -3)
+                                : startIso,
+                            )
+                          }
+                          className="font-num inline-flex min-h-[44px] items-center rounded-lg border border-border bg-secondary px-3 text-xs font-medium text-foreground"
                         >
-                          <div className="flex items-center gap-1.5">
-                            <span
-                              className="h-2 w-2 shrink-0 rounded-full"
-                              style={{ background: color.dot }}
-                            />
-                            <span className="truncate text-xs font-semibold text-foreground hover:text-primary">
-                              {p.name || p.code}
-                            </span>
-                          </div>
-                          <p className="mt-0.5 truncate text-[0.68rem] text-muted-foreground">
-                            {clientName} · {shortDate(startIso)} →{" "}
-                            {shortDate(dueIso)}
-                          </p>
+                          -3d
                         </button>
-                        <div className="flex shrink-0 items-center gap-0.5">
-                          <button
-                            type="button"
-                            title="Shorten due date by 3 days"
-                            onClick={() =>
-                              onAdjustDates(
-                                p,
-                                startIso,
-                                addDays(dueIso, -3) >= startIso
-                                  ? addDays(dueIso, -3)
-                                  : startIso,
-                              )
-                            }
-                            className="font-num rounded-md border border-border/70 px-1.5 py-0.5 text-[0.62rem] text-muted-foreground hover:border-primary/50 hover:text-foreground"
-                          >
-                            -3d
-                          </button>
-                          <button
-                            type="button"
-                            title="Extend due date by 3 days"
-                            onClick={() =>
-                              onAdjustDates(p, startIso, addDays(dueIso, 3))
-                            }
-                            className="font-num rounded-md border border-border/70 px-1.5 py-0.5 text-[0.62rem] text-muted-foreground hover:border-primary/50 hover:text-foreground"
-                          >
-                            +3d
-                          </button>
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onAdjustDates(p, startIso, addDays(dueIso, 3))
+                          }
+                          className="font-num inline-flex min-h-[44px] items-center rounded-lg border border-border bg-secondary px-3 text-xs font-medium text-foreground"
+                        >
+                          +3d
+                        </button>
                       </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
 
-                      {/* Horizontal Gantt Bar Track */}
-                      <div className="relative h-12 border-l border-border/70">
-                        {tickDates.map((tk) => (
-                          <div
-                            key={tk.iso}
-                            style={{ left: `${tk.pct}%` }}
-                            className="pointer-events-none absolute inset-y-0 border-l border-border/35"
-                          />
-                        ))}
-                        {showTodayLine && (
-                          <div
-                            style={{ left: `${todayPct}%` }}
-                            className="pointer-events-none absolute inset-y-0 z-10 w-px bg-primary/70"
-                          />
-                        )}
+            {/* Desktop Gantt Timeline (>= 768px) */}
+            <div
+              ref={trackScrollRef}
+              className="hidden overflow-x-auto rounded-2xl border border-border/70 bg-muted/20 md:block"
+            >
+              <div className="min-w-[820px]">
+                {/* Header Dates Row */}
+                <div className="grid grid-cols-[235px_minmax(0,1fr)] border-b border-border bg-muted/45">
+                  <div className="px-3.5 py-2.5 text-[0.68rem] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Project & deadline ({filteredScheduled.length})
+                  </div>
+                  <div className="relative h-9 border-l border-border">
+                    {tickDates.map((tk) => (
+                      <span
+                        key={tk.iso}
+                        style={{ left: `${tk.pct}%` }}
+                        className="font-num absolute top-1/2 -translate-y-1/2 border-l border-border/60 pl-1.5 text-[0.66rem] text-muted-foreground"
+                      >
+                        {tk.label}
+                      </span>
+                    ))}
+                    {showTodayLine && (
+                      <span
+                        style={{ left: `${todayPct}%` }}
+                        className="font-num absolute top-1 z-10 -translate-x-1/2 rounded-md bg-primary px-1.5 py-0.5 text-[0.58rem] font-bold text-primary-foreground"
+                      >
+                        Today
+                      </span>
+                    )}
+                  </div>
+                </div>
 
-                        {inWindow ? (
+                {/* Project Rows */}
+                <div className="divide-y divide-border/60">
+                  {filteredScheduled.map((p) => {
+                    const startIso = p.start || p.due;
+                    const dueIso =
+                      p.due && p.due >= startIso ? p.due : startIso;
+                    const sMs = parseUtcDay(startIso);
+                    const eMs = parseUtcDay(dueIso) + DAY_MS;
+
+                    const rawLeft = ((sMs - winStartMs) / totalMs) * 100;
+                    const rawRight = ((eMs - winStartMs) / totalMs) * 100;
+                    const inWindow = rawRight > 0 && rawLeft < 100;
+                    const clampedLeft = Math.max(0, rawLeft);
+                    const clampedRight = Math.min(100, rawRight);
+                    const widthPct = Math.max(2.5, clampedRight - clampedLeft);
+
+                    const cfg = boardConfigs[p.status];
+                    const color = boardColorFor(cfg?.colorId ?? "sky");
+                    const clientName =
+                      clients.find((c) => c.id === p.clientId)?.name ??
+                      "No client";
+                    const billing = getBilling(p);
+                    const late =
+                      p.status === "In production" &&
+                      Boolean(p.due && p.due < todayStr);
+
+                    const progressPct =
+                      p.status === "Closed"
+                        ? 100
+                        : p.status === "Delivered"
+                          ? 92
+                          : p.status === "In production"
+                            ? billing.billed > 0 && billing.paid > 0
+                              ? Math.min(
+                                  88,
+                                  Math.max(
+                                    35,
+                                    Math.round(
+                                      (billing.paid / billing.billed) * 100,
+                                    ),
+                                  ),
+                                )
+                              : 55
+                            : p.status === "Quoted"
+                              ? 28
+                              : 15;
+
+                    return (
+                      <div
+                        key={p.id}
+                        className="grid grid-cols-[235px_minmax(0,1fr)] items-center transition-colors hover:bg-muted/35"
+                      >
+                        {/* Sticky Left Summary */}
+                        <div className="flex items-center justify-between gap-2 px-3 py-2.5">
                           <button
                             type="button"
                             onClick={() => onSelectProject(p)}
-                            style={{
-                              left: `${clampedLeft}%`,
-                              width: `${widthPct}%`,
-                              backgroundColor: color.headerBg,
-                              borderColor: late
-                                ? "var(--destructive)"
-                                : color.headerBorder,
-                            }}
-                            title={`${p.code} ${p.name} · ${p.status} (${shortDate(startIso)} – ${shortDate(dueIso)}) · ${compactMoney(p.quote)}`}
-                            className="group absolute top-1/2 z-20 flex h-7 -translate-y-1/2 items-center overflow-hidden rounded-full border px-2.5 text-left shadow-sm transition-transform hover:scale-[1.015]"
+                            className="min-w-0 flex-1 text-left"
                           >
-                            {/* Progress Fill */}
-                            <span
-                              style={{
-                                width: `${progressPct}%`,
-                                backgroundColor: color.dot,
-                              }}
-                              className="pointer-events-none absolute inset-y-0 left-0 opacity-30 transition-all"
-                            />
-                            <span className="relative z-10 flex w-full items-center justify-between gap-2 text-[0.7rem] font-medium">
+                            <div className="flex items-center gap-1.5">
                               <span
-                                className="truncate font-semibold"
-                                style={{ color: color.pillText }}
-                              >
-                                {p.code} · {p.name}
+                                className="h-2 w-2 shrink-0 rounded-full"
+                                style={{ background: color.dot }}
+                              />
+                              <span className="truncate text-xs font-semibold text-foreground hover:text-primary">
+                                {p.name || p.code}
                               </span>
-                              <span className="font-num flex shrink-0 items-center gap-1 text-[0.64rem] text-foreground/85">
-                                {p.delivered ? (
-                                  <CheckCircle2 className="h-3 w-3 text-positive" />
-                                ) : (
-                                  <Flag
-                                    className={cn(
-                                      "h-3 w-3",
-                                      late
-                                        ? "text-destructive"
-                                        : "text-primary",
-                                    )}
-                                  />
-                                )}
-                                <span>{compactMoney(p.quote)}</span>
+                            </div>
+                            <p className="mt-0.5 truncate text-[0.68rem] text-muted-foreground">
+                              {clientName} · {shortDate(startIso)} →{" "}
+                              {shortDate(dueIso)}
+                            </p>
+                          </button>
+                          <div className="flex shrink-0 items-center gap-0.5">
+                            <button
+                              type="button"
+                              title="Shorten due date by 3 days"
+                              onClick={() =>
+                                onAdjustDates(
+                                  p,
+                                  startIso,
+                                  addDays(dueIso, -3) >= startIso
+                                    ? addDays(dueIso, -3)
+                                    : startIso,
+                                )
+                              }
+                              className="font-num rounded-md border border-border/70 px-1.5 py-0.5 text-[0.62rem] text-muted-foreground hover:border-primary/50 hover:text-foreground"
+                            >
+                              -3d
+                            </button>
+                            <button
+                              type="button"
+                              title="Extend due date by 3 days"
+                              onClick={() =>
+                                onAdjustDates(p, startIso, addDays(dueIso, 3))
+                              }
+                              className="font-num rounded-md border border-border/70 px-1.5 py-0.5 text-[0.62rem] text-muted-foreground hover:border-primary/50 hover:text-foreground"
+                            >
+                              +3d
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Horizontal Gantt Bar Track */}
+                        <div className="relative h-12 border-l border-border/70">
+                          {tickDates.map((tk) => (
+                            <div
+                              key={tk.iso}
+                              style={{ left: `${tk.pct}%` }}
+                              className="pointer-events-none absolute inset-y-0 border-l border-border/35"
+                            />
+                          ))}
+                          {showTodayLine && (
+                            <div
+                              style={{ left: `${todayPct}%` }}
+                              className="pointer-events-none absolute inset-y-0 z-10 w-px bg-primary/70"
+                            />
+                          )}
+
+                          {inWindow ? (
+                            <button
+                              type="button"
+                              onClick={() => onSelectProject(p)}
+                              style={{
+                                left: `${clampedLeft}%`,
+                                width: `${widthPct}%`,
+                                backgroundColor: color.headerBg,
+                                borderColor: late
+                                  ? "var(--destructive)"
+                                  : color.headerBorder,
+                              }}
+                              title={`${p.code} ${p.name} · ${p.status} (${shortDate(startIso)} – ${shortDate(dueIso)})${privacyHidden ? "" : ` · ${compactMoney(p.quote)}`}`}
+                              className="group absolute top-1/2 z-20 flex h-7 -translate-y-1/2 items-center overflow-hidden rounded-lg border px-2.5 text-left shadow-sm transition-transform hover:scale-[1.015]"
+                            >
+                              {/* Progress Fill */}
+                              <span
+                                style={{
+                                  width: `${progressPct}%`,
+                                  backgroundColor: color.dot,
+                                }}
+                                className="pointer-events-none absolute inset-y-0 left-0 opacity-30 transition-all"
+                              />
+                              <span className="relative z-10 flex w-full items-center justify-between gap-2 text-[0.7rem] font-medium">
+                                <span
+                                  className="truncate font-semibold"
+                                  style={{ color: color.pillText }}
+                                >
+                                  {p.code} · {p.name}
+                                </span>
+                                <span className="font-num flex shrink-0 items-center gap-1 text-[0.64rem] text-foreground/85">
+                                  {p.delivered ? (
+                                    <CheckCircle2 className="h-3 w-3 text-positive" />
+                                  ) : (
+                                    <Flag
+                                      className={cn(
+                                        "h-3 w-3",
+                                        late
+                                          ? "text-destructive"
+                                          : "text-primary",
+                                      )}
+                                    />
+                                  )}
+                                  <span>
+                                    {privacyHidden
+                                      ? "••••"
+                                      : compactMoney(p.quote)}
+                                  </span>
+                                </span>
                               </span>
-                            </span>
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setAnchorStart(addDays(startIso, -4))
-                            }
-                            className="font-num absolute right-2 top-1/2 -translate-y-1/2 rounded-full border border-border/70 bg-muted/60 px-2.5 py-0.5 text-[0.65rem] text-muted-foreground hover:border-primary/50 hover:text-foreground"
-                          >
-                            {rawRight <= 0 ? "← " : ""}
-                            {shortDate(startIso)} – {shortDate(dueIso)}
-                            {rawLeft >= 100 ? " →" : ""}
-                          </button>
-                        )}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setAnchorStart(addDays(startIso, -4))
+                              }
+                              className="font-num absolute right-2 top-1/2 -translate-y-1/2 rounded-md border border-border/70 bg-secondary px-2.5 py-0.5 text-[0.65rem] text-muted-foreground hover:border-primary/50 hover:text-foreground"
+                            >
+                              {rawRight <= 0 ? "← " : ""}
+                              {shortDate(startIso)} – {shortDate(dueIso)}
+                              {rawLeft >= 100 ? " →" : ""}
+                            </button>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
               </div>
             </div>
-          </div>
+          </>
         )}
       </Glass>
 

@@ -1,6 +1,7 @@
 import {
   documentKind,
   invoiceTotals,
+  invoiceView,
   longDate,
   money,
   type DB,
@@ -8,12 +9,14 @@ import {
 } from "@/lib/store";
 import { AgreementDoc } from "./AgreementDoc";
 import { DocumentSignatures } from "./DocumentSignatures";
+import { KHQRCard } from "./KHQRCard";
 
 export function InvoiceDoc({ inv, db }: { inv: Invoice; db: DB }) {
   const s = db.settings;
   const c = db.clients.find((x) => x.id === inv.clientId);
   const p = db.projects.find((x) => x.id === inv.projectId);
   const t = invoiceTotals(inv);
+  const v = invoiceView(inv, db);
   const cur = inv.currency;
   const kind = documentKind(inv);
   const delivery = kind === "Delivery note";
@@ -67,7 +70,6 @@ export function InvoiceDoc({ inv, db }: { inv: Invoice; db: DB }) {
             )}
             {!c?.contact && c?.position && <div>{c.position}</div>}
             {c?.address && <div>{c.address}</div>}
-            {c?.taxId && <div>Tax ID: {c.taxId}</div>}
             {c?.email && <div>E: {c.email}</div>}
             {c?.telegram && <div>TG: {c.telegram}</div>}
             {c?.phone && <div>T: {c.phone}</div>}
@@ -235,12 +237,43 @@ export function InvoiceDoc({ inv, db }: { inv: Invoice; db: DB }) {
                 </span>
               </div>
               <div className="border-t border-[#bbb] pt-2">
-                <div className="text-[9pt] font-semibold">Grand Total</div>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-[9pt] font-semibold">Grand Total</div>
+                  {kind === "Invoice" && (
+                    <span className="rounded border border-[#bbb] px-1.5 py-0.5 text-[7pt] font-semibold uppercase tracking-wide text-[#444]">
+                      {v.paymentStatusLabel}
+                    </span>
+                  )}
+                </div>
                 <div className="text-[20pt] font-extrabold leading-tight">
                   {money(t.total, cur)}
                 </div>
               </div>
-              {inv.showSchedule && (
+              {kind === "Invoice" &&
+                (v.totalPaid > 0.005 ||
+                  inv.paymentMode === "pay-upon-completion") && (
+                  <div className="mt-1 space-y-0.5 border-t border-[#ddd] pt-1.5 text-[8pt]">
+                    {v.totalPaid > 0.005 && (
+                      <>
+                        <div className="flex justify-between text-[#1f6b47]">
+                          <span>Paid ({v.paidPct}%)</span>
+                          <b>−{money(v.totalPaid, cur)}</b>
+                        </div>
+                        <div className="flex justify-between font-semibold">
+                          <span>Remaining balance</span>
+                          <span>{money(v.remainingBalance, cur)}</span>
+                        </div>
+                      </>
+                    )}
+                    {inv.paymentMode === "pay-upon-completion" &&
+                      v.remainingBalance > 0.005 && (
+                        <div className="text-[7.5pt] italic grey">
+                          Payment due upon completion &amp; client approval.
+                        </div>
+                      )}
+                  </div>
+                )}
+              {inv.showSchedule && v.totalPaid <= 0.005 && (
                 <div className="text-[8pt] grey">
                   <div className="flex justify-between">
                     <span>50% deposit</span>
@@ -305,18 +338,29 @@ export function InvoiceDoc({ inv, db }: { inv: Invoice; db: DB }) {
                   </div>
                 </div>
                 <div className="shrink-0 text-center">
-                  {s.khqr ? (
-                    <img
-                      src={s.khqr}
-                      alt="KHQR"
-                      className="h-[34mm] w-[34mm] object-contain"
-                    />
-                  ) : (
-                    <div className="grid h-[34mm] w-[34mm] place-items-center rounded border border-dashed border-[#bbb] text-[7pt] grey">
-                      KHQR
+                  <KHQRCard
+                    paper
+                    bakongAccountId={s.bakongAccountId}
+                    merchantName={
+                      s.bakongMerchantName || s.abaName || s.businessName
+                    }
+                    merchantCity={s.bakongCity || "Phnom Penh"}
+                    currency={inv.currency}
+                    amount={
+                      kind === "Invoice"
+                        ? v.balance > 0.005
+                          ? v.balance
+                          : v.total
+                        : undefined
+                    }
+                    billNumber={kind === "Invoice" ? inv.no : undefined}
+                    fallbackImage={s.khqr}
+                  />
+                  {s.bakongAccountId && (
+                    <div className="mt-1 text-[7pt] grey">
+                      {s.bakongAccountId}
                     </div>
                   )}
-                  <div className="mt-1 text-[7pt] grey">RothVan by V.Neou</div>
                 </div>
               </div>
               <div className="flex-1" />

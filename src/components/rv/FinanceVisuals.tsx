@@ -1,64 +1,20 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   ArrowDownLeft,
   ArrowLeft,
   ArrowUpRight,
-  Baby,
-  Briefcase,
-  Building2,
   Calendar,
-  Car,
   CheckCircle2,
-  Coffee,
-  Coins,
-  CreditCard,
   Eye,
   EyeOff,
-  Fuel,
-  Gift,
-  Hammer,
-  HeartPulse,
-  Landmark,
-  Laptop,
-  Megaphone,
-  Monitor,
-  Package,
   Pencil,
-  PiggyBank,
-  Plane,
   Plus,
-  Printer,
-  ShoppingBag,
-  ShoppingCart,
-  Smartphone,
-  Sparkles,
-  Stethoscope,
   Target,
   Trash2,
-  TrendingUp,
-  Type,
-  Users,
-  Utensils,
-  UtensilsCrossed,
-  Wallet,
-  Wifi,
-  Wrench,
   X,
-  Zap,
-  type LucideIcon,
 } from "lucide-react";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import { D3SeriesChart } from "@/components/rv/D3Primitives";
 import {
   buildCategoryTimeline,
   type CategoryTimelineRange,
@@ -71,9 +27,12 @@ import {
   expenseCategoriesFor,
   money,
   previousMonth,
+  recordToUSD,
+  resolveExpenseSubCategory,
+  safeKhrRate,
   setCategoryLimit,
   shortDate,
-  toUSD,
+  summarizeSubCategories,
   today,
   uid,
   type Account,
@@ -84,6 +43,7 @@ import {
   type GoalContribution,
 } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { useUIStore } from "@/lib/ui-store";
 import {
   Btn,
   F,
@@ -92,162 +52,23 @@ import {
   SlidingTabs,
   Portal,
 } from "@/components/rv/ui";
+import {
+  AnimatedNumber,
+  categoryIcon,
+  expenseItemIcon,
+  incomeSourceIcon,
+  monthPacePercent,
+  paymentCardIcon,
+} from "@/components/rv/FinanceIcons";
 
-/* ---------- Category & Item Icon Mapping ---------- */
-
-const CATEGORY_ICON_MAP: Record<string, LucideIcon> = {
-  Food: Utensils,
-  "Food and groceries": Utensils,
-  Transportation: Car,
-  Transport: Car,
-  Kid: Baby,
-  Family: Baby,
-  "Personal Spending": ShoppingBag,
-  Shopping: ShoppingBag,
-  Utilities: Zap,
-  "Medical & Healthcare": HeartPulse,
-  Health: HeartPulse,
-  "Saving & Investing": PiggyBank,
-  "Prius 2012": Wrench,
-  "Software and subscriptions": Laptop,
-  "Fonts and licenses": Type,
-  "Printing and production": Printer,
-  "Fabrication and vendors": Hammer,
-  Freelancers: Users,
-  Marketing: Megaphone,
-  Equipment: Monitor,
-  "Office and utilities": Building2,
-  Other: Package,
+export {
+  AnimatedNumber,
+  categoryIcon,
+  expenseItemIcon,
+  incomeSourceIcon,
+  monthPacePercent,
+  paymentCardIcon,
 };
-
-export function categoryIcon(category: string): LucideIcon {
-  return CATEGORY_ICON_MAP[category] ?? Briefcase;
-}
-
-const INCOME_ICON_MAP: Record<string, LucideIcon> = {
-  Salary: Briefcase,
-  "Studio Draw": Building2,
-  Freelance: Laptop,
-  Bonus: Sparkles,
-  Investment: TrendingUp,
-  "Gift & Refund": Gift,
-  Other: Coins,
-};
-
-export function incomeSourceIcon(source: string): LucideIcon {
-  return INCOME_ICON_MAP[source] ?? Coins;
-}
-
-export function paymentCardIcon(method: string): LucideIcon {
-  const m = method.trim().toLowerCase();
-  if (m.includes("credit")) return CreditCard;
-  if (
-    m.includes("debit") ||
-    m.includes("aba") ||
-    m.includes("acleda") ||
-    m.includes("canadia")
-  )
-    return Landmark;
-  if (m.includes("khqr") || m.includes("wing")) return Smartphone;
-  if (m.includes("cash")) return Wallet;
-  return CreditCard;
-}
-
-export function expenseItemIcon(
-  e: Pick<Expense, "category" | "description" | "vendor">,
-): LucideIcon {
-  const text = `${e.description} ${e.vendor}`.toLowerCase();
-  if (/coffee|cafe|latte|espresso|matcha|tea/.test(text)) return Coffee;
-  if (/gas|fuel|totalenergies|ptt|caltex|petrol/.test(text)) return Fuel;
-  if (/flight|airport|airline|plane|trip/.test(text)) return Plane;
-  if (/tuktuk|tuk tuk|passapp|grab|taxi|bus|ride/.test(text)) return Car;
-  if (/grocer|aeon|supermarket|lucky|market|mart/.test(text))
-    return ShoppingCart;
-  if (/milk|diaper|formula|baby|kid|toddler|stroller|toy/.test(text))
-    return Baby;
-  if (
-    /breakfast|lunch|dinner|pizza|burger|congee|rice|noodle|meal|ramen/.test(
-      text,
-    )
-  )
-    return UtensilsCrossed;
-  if (/internet|wifi|metfone|cellcard|smart|sinet|ezecom/.test(text))
-    return Wifi;
-  if (/edc|electric|water|ppwsa|power|utility|bill/.test(text)) return Zap;
-  if (
-    /hospital|clinic|dentist|doctor|pharmacy|medicine|checkup|vitamin/.test(
-      text,
-    )
-  )
-    return Stethoscope;
-  if (/gold|invest|saving|deposit|bank/.test(text)) return Coins;
-  if (/prius|oil|tire|brake|battery|mechanic|service|car|wash/.test(text))
-    return Wrench;
-  if (/adobe|figma|framer|software|cloud|domain|hosting/.test(text))
-    return Laptop;
-  if (/print|proof|box|packaging|paper/.test(text)) return Printer;
-  return categoryIcon(e.category);
-}
-
-/* ---------- Animated Number Counter ---------- */
-
-export function AnimatedNumber({
-  value,
-  format = (n) => money(n),
-  duration = 180,
-  className,
-}: {
-  value: number;
-  format?: (n: number) => string;
-  duration?: number;
-  className?: string;
-}) {
-  const [display, setDisplay] = useState(value);
-  const prevRef = useRef(value);
-
-  useEffect(() => {
-    const startVal = prevRef.current;
-    prevRef.current = value;
-    if (
-      typeof window === "undefined" ||
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    ) {
-      setDisplay(value);
-      return;
-    }
-    const diff = value - startVal;
-    if (Math.abs(diff) < 0.005) {
-      setDisplay(value);
-      return;
-    }
-    let raf = 0;
-    const t0 = performance.now();
-    const step = (now: number) => {
-      const p = Math.min(1, (now - t0) / duration);
-      const eased = 1 - Math.pow(1 - p, 3);
-      setDisplay(startVal + diff * eased);
-      if (p < 1) raf = requestAnimationFrame(step);
-      else setDisplay(value);
-    };
-    raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
-  }, [value, duration]);
-
-  return <span className={className}>{format(display)}</span>;
-}
-
-/* ---------- Month Pace Helper ---------- */
-
-export function monthPacePercent(month: string): number {
-  const cur = today();
-  if (!month || month === cur.slice(0, 7)) {
-    const [y, m, d] = cur.split("-").map(Number);
-    if (!y || !m || !d) return 50;
-    const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
-    return Math.min(100, Math.max(5, Math.round((d / daysInMonth) * 100)));
-  }
-  return month < cur.slice(0, 7) ? 100 : 15;
-}
 
 /* ---------- Liquid-Fill Category Jar ---------- */
 
@@ -404,6 +225,7 @@ export function BudgetShelf({
   compact?: boolean;
   limitScale?: number | undefined;
 }) {
+  const privacyHidden = useUIStore((s) => s.privacyHidden);
   const pacePct = limitScale > 1 ? 100 : monthPacePercent(month);
 
   const jars = useMemo(() => {
@@ -442,7 +264,11 @@ export function BudgetShelf({
             type="button"
             onClick={() => onSelectCategory(j.category)}
             style={{ animationDelay: `${idx * 45}ms` }}
-            title={`${j.category}: ${money(j.totalUSD)} / ${money(j.limit)}`}
+            title={
+              privacyHidden
+                ? j.category
+                : `${j.category}: ${money(j.totalUSD)} / ${money(j.limit)}`
+            }
             className="group rise flex flex-col items-center rounded-2xl border border-border/60 bg-muted/25 p-2.5 text-center transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/60 hover:bg-muted/50"
           >
             <LiquidJar
@@ -461,7 +287,7 @@ export function BudgetShelf({
               <span className="truncate">{j.category}</span>
             </span>
             <span className="font-num text-[0.68rem] tabular-nums text-muted-foreground">
-              {compactMoney(j.totalUSD)}
+              {privacyHidden ? "••••" : compactMoney(j.totalUSD)}
             </span>
             {(j.isOver || j.isFast) && (
               <span className="mt-0.5 text-[0.62rem] font-medium text-destructive">
@@ -501,7 +327,11 @@ export function BudgetShelf({
               type="button"
               onClick={() => onSelectCategory(j.category)}
               style={{ animationDelay: `${idx * 40}ms` }}
-              title={`${j.category}: ${money(j.totalUSD)} of ${money(j.limit)}`}
+              title={
+                privacyHidden
+                  ? j.category
+                  : `${j.category}: ${money(j.totalUSD)} of ${money(j.limit)}`
+              }
               className={cn(
                 "group rise flex flex-col items-center rounded-2xl border p-3 text-center transition-all duration-200 hover:-translate-y-0.5",
                 selectedCategory === j.category
@@ -526,7 +356,9 @@ export function BudgetShelf({
                 <span className="truncate">{j.category}</span>
               </span>
               <span className="mt-0.5 font-num text-[0.68rem] tabular-nums text-muted-foreground">
-                {compactMoney(j.totalUSD)} of {compactMoney(j.limit)}
+                {privacyHidden
+                  ? "••••"
+                  : `${compactMoney(j.totalUSD)} of ${compactMoney(j.limit)}`}
               </span>
               {j.isOver ? (
                 <span className="mt-1 text-[0.65rem] font-medium text-destructive">
@@ -592,7 +424,9 @@ export function BudgetShelf({
                         {j.category}
                       </p>
                       <p className="font-num text-[0.7rem] text-muted-foreground">
-                        {money(j.totalUSD)} / {money(j.limit)}
+                        {privacyHidden
+                          ? "••••"
+                          : `${money(j.totalUSD)} / ${money(j.limit)}`}
                       </p>
                     </div>
                     <span className="shrink-0 rounded-md border border-destructive/30 bg-destructive/15 px-2 py-0.5 font-num text-xs font-semibold text-destructive">
@@ -645,12 +479,14 @@ export function CategoryInspectorDrawer({
   onAddExpense?: (account: Account, category: string) => void;
   onEditExpense?: (expense: Expense) => void;
 }) {
+  const privacyHidden = useUIStore((s) => s.privacyHidden);
   const limit = category ? categoryLimit(db, account, category) : 0;
   const [limitInput, setLimitInput] = useState(String(limit));
   const [savedFlash, setSavedFlash] = useState(false);
   const [timelineRange, setTimelineRange] =
     useState<CategoryTimelineRange>("1m");
   const [showAllItems, setShowAllItems] = useState(false);
+  const [selectedSubCategory, setSelectedSubCategory] = useState<string>("All");
   const [compareMode, setCompareMode] = useState<CompareMode>("prev");
   const [compareMonth, setCompareMonth] = useState(() => previousMonth(month));
   const [compareCategory, setCompareCategory] = useState(() => {
@@ -662,6 +498,7 @@ export function CategoryInspectorDrawer({
     setLimitInput(String(limit));
     setSavedFlash(false);
     setShowAllItems(false);
+    setSelectedSubCategory("All");
     const others = expenseCategoriesFor(account).filter((c) => c !== category);
     setCompareCategory((cur) =>
       cur && cur !== category && others.includes(cur)
@@ -676,6 +513,7 @@ export function CategoryInspectorDrawer({
 
   useEffect(() => {
     setShowAllItems(false);
+    setSelectedSubCategory("All");
   }, [timelineRange]);
 
   useEffect(() => {
@@ -691,6 +529,19 @@ export function CategoryInspectorDrawer({
     if (!category) return null;
     return buildCategoryTimeline(db, account, category, timelineRange, month);
   }, [db, account, category, timelineRange, month]);
+
+  const rNow = safeKhrRate(db.settings.khrRate);
+  const subBreakdown = useMemo(
+    () => (timeline ? summarizeSubCategories(timeline.items, rNow) : []),
+    [timeline, rNow],
+  );
+  const filteredTimelineItems = useMemo(() => {
+    if (!timeline) return [];
+    if (selectedSubCategory === "All") return timeline.items;
+    return timeline.items.filter(
+      (e) => resolveExpenseSubCategory(e) === selectedSubCategory,
+    );
+  }, [timeline, selectedSubCategory]);
 
   const categoryChoices = useMemo(
     () => expenseCategoriesFor(account).filter((c) => c !== category),
@@ -710,7 +561,7 @@ export function CategoryInspectorDrawer({
       };
     }
     if (compareMode === "month") {
-      const r = db.settings.khrRate;
+      const r = safeKhrRate(db.settings.khrRate);
       const sum = db.expenses
         .filter(
           (e) =>
@@ -718,7 +569,7 @@ export function CategoryInspectorDrawer({
             (e.category || "Other") === category &&
             e.date.startsWith(compareMonth),
         )
-        .reduce((acc, e) => acc + toUSD(e.amount, e.currency, r), 0);
+        .reduce((acc, e) => acc + recordToUSD(e, r), 0);
       const diffUSD = timeline.totalUSD - sum;
       const deltaPct =
         sum > 0 ? Math.round(((timeline.totalUSD - sum) / sum) * 100) : null;
@@ -767,7 +618,7 @@ export function CategoryInspectorDrawer({
 
   if (!category || !timeline) return null;
 
-  const r = db.settings.khrRate;
+  const r = safeKhrRate(db.settings.khrRate);
   const pacePct = monthPacePercent(month);
   const jarLimit =
     timelineRange === "all"
@@ -789,10 +640,10 @@ export function CategoryInspectorDrawer({
     timelineRange === "6m" ||
     timelineRange === "12m" ||
     timelineRange === "all";
-  const hasMoreItems = timeline.items.length > DEFAULT_INSPECTOR_TX;
+  const hasMoreItems = filteredTimelineItems.length > DEFAULT_INSPECTOR_TX;
   const visibleItems = showAllItems
-    ? timeline.items
-    : timeline.items.slice(0, DEFAULT_INSPECTOR_TX);
+    ? filteredTimelineItems
+    : filteredTimelineItems.slice(0, DEFAULT_INSPECTOR_TX);
 
   const saveLimit = () => {
     const val = Number(limitInput);
@@ -885,7 +736,7 @@ export function CategoryInspectorDrawer({
           />
 
           {/* Centered Hero Jar */}
-          <div className="flex flex-col items-center rounded-xl border border-border bg-muted/40 py-4">
+          <div className="flex flex-col items-center border-b border-border/70 pb-4 pt-2">
             <LiquidJar
               category={category}
               spent={timeline.totalUSD}
@@ -896,11 +747,11 @@ export function CategoryInspectorDrawer({
             />
             <p className="mt-3 font-num text-xs text-muted-foreground">
               <strong className="text-foreground">
-                {money(timeline.totalUSD)}
+                {privacyHidden ? "••••" : money(timeline.totalUSD)}
               </strong>
               {timelineRange === "all"
                 ? ` across ${timeline.txCount} transactions`
-                : ` of ${money(timeline.scaledLimit)}`}
+                : ` of ${privacyHidden ? "••••" : money(timeline.scaledLimit)}`}
             </p>
             <span
               className={cn(
@@ -915,103 +766,113 @@ export function CategoryInspectorDrawer({
           </div>
 
           {/* Interactive Category Timeline Trend Chart */}
-          <div className="rounded-xl border border-border bg-muted/40 p-3.5">
+          <div className="border-b border-border/70 pb-4">
             <div className="mb-2 flex items-center justify-between gap-2">
               <span className="label-mono">{timeline.scopeLabel} trend</span>
               <span className="font-num text-[0.7rem] text-muted-foreground">
-                Avg {money(timeline.avgPerTx)} / tx
+                Avg {privacyHidden ? "••••" : money(timeline.avgPerTx)} / tx
               </span>
             </div>
             <div className="h-[150px] w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={timeline.points}
-                  margin={{ top: 8, right: 4, left: -24, bottom: 0 }}
-                >
-                  <CartesianGrid
-                    stroke="var(--border)"
-                    strokeDasharray="3 3"
-                    vertical={false}
-                    opacity={0.55}
-                  />
-                  <XAxis
-                    dataKey="label"
-                    tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
-                    axisLine={false}
-                    tickLine={false}
-                    interval={
-                      timelineRange === "1m"
-                        ? 5
-                        : timelineRange === "all" && timeline.points.length > 10
-                          ? Math.ceil(timeline.points.length / 6) - 1
-                          : 0
-                    }
-                  />
-                  <YAxis
-                    tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
-                    axisLine={false}
-                    tickLine={false}
-                    tickFormatter={(v) =>
-                      v === 0 ? "$0" : compactMoney(Number(v))
-                    }
-                  />
-                  <Tooltip
-                    cursor={{ fill: "var(--muted)", opacity: 0.45 }}
-                    content={({ active, payload }) => {
-                      if (!active || !payload?.length) return null;
-                      const pt = payload[0]?.payload as
-                        | { fullDate: string; amount: number; count: number }
-                        | undefined;
-                      if (!pt) return null;
-                      return (
-                        <div className="rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs">
-                          <p className="font-medium text-foreground">
-                            {pt.fullDate}
-                          </p>
-                          <p className="font-num font-bold text-primary">
-                            {money(pt.amount)}{" "}
-                            <span className="font-normal text-muted-foreground">
-                              · {pt.count} {pt.count === 1 ? "tx" : "txs"}
-                            </span>
-                          </p>
-                        </div>
-                      );
-                    }}
-                  />
-                  {isMultiMonthChart && limit > 0 && (
-                    <ReferenceLine
-                      y={limit}
-                      stroke="var(--muted-foreground)"
-                      strokeDasharray="4 4"
-                      strokeOpacity={0.7}
-                    />
-                  )}
-                  <Bar
-                    dataKey="amount"
-                    radius={[4, 4, 2, 2]}
-                    maxBarSize={timelineRange === "1m" ? 10 : 28}
-                  >
-                    {timeline.points.map((pt) => {
-                      const overLimit =
-                        isMultiMonthChart && limit > 0 && pt.amount > limit;
-                      return (
-                        <Cell
-                          key={pt.key}
-                          fill={
-                            overLimit ? "var(--destructive)" : "var(--primary)"
-                          }
-                          fillOpacity={pt.amount > 0 ? 0.9 : 0.25}
-                        />
-                      );
-                    })}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
+              <D3SeriesChart
+                rows={timeline.points}
+                mapRow={(pt) => {
+                  const overLimit =
+                    isMultiMonthChart && limit > 0 && pt.amount > limit;
+                  return {
+                    label: pt.label,
+                    primary: pt.amount,
+                    primaryColor: overLimit
+                      ? "var(--destructive)"
+                      : "var(--primary)",
+                    primaryOpacity: pt.amount > 0 ? 0.9 : 0.25,
+                  };
+                }}
+                mode="bar"
+                height={150}
+                yAxisWidth={38}
+                referenceY={isMultiMonthChart && limit > 0 ? limit : undefined}
+                maxBarWidth={timelineRange === "1m" ? 10 : 28}
+                formatY={(v) =>
+                  privacyHidden ? "" : v === 0 ? "$0" : compactMoney(v)
+                }
+                renderTooltip={(pt) => (
+                  <div className="rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs shadow-lg">
+                    <p className="font-medium text-foreground">{pt.fullDate}</p>
+                    <p className="font-num font-bold text-primary">
+                      {privacyHidden ? "••••" : money(pt.amount)}{" "}
+                      <span className="font-normal text-muted-foreground">
+                        · {pt.count} {pt.count === 1 ? "tx" : "txs"}
+                      </span>
+                    </p>
+                  </div>
+                )}
+              />
             </div>
           </div>
 
+          {/* Sub-category Breakdown */}
+          {subBreakdown.length > 0 && (
+            <div className="border-b border-border/70 pb-4">
+              <div className="mb-2.5 flex items-center justify-between gap-2">
+                <span className="label-mono">Sub-category breakdown</span>
+                {selectedSubCategory !== "All" && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSubCategory("All")}
+                    className="rounded-lg border border-border bg-secondary px-2 py-0.5 text-[0.68rem] font-semibold text-primary hover:bg-accent"
+                  >
+                    Show all ({timeline.items.length})
+                  </button>
+                )}
+              </div>
+              <div className="space-y-2">
+                {subBreakdown.map((sub) => {
+                  const active = selectedSubCategory === sub.subCategory;
+                  return (
+                    <button
+                      key={sub.subCategory}
+                      type="button"
+                      onClick={() =>
+                        setSelectedSubCategory((cur) =>
+                          cur === sub.subCategory ? "All" : sub.subCategory,
+                        )
+                      }
+                      className={cn(
+                        "w-full rounded-xl border px-3 py-2 text-left transition-colors",
+                        active
+                          ? "border-primary bg-primary/12"
+                          : "border-border/70 bg-muted/30 hover:border-primary/40 hover:bg-muted/50",
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="min-w-0 truncate font-semibold text-foreground">
+                          {sub.subCategory}
+                        </span>
+                        <span className="font-num shrink-0 text-muted-foreground">
+                          <strong className="text-foreground">
+                            {privacyHidden ? "••••" : money(sub.totalUSD)}
+                          </strong>{" "}
+                          · {sub.count}x ({sub.sharePct}%)
+                        </span>
+                      </div>
+                      <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-border/60">
+                        <div
+                          className="h-full rounded-full bg-primary transition-all"
+                          style={{
+                            width: `${Math.max(4, Math.min(100, sub.sharePct))}%`,
+                          }}
+                        />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* Enhanced Period / Category Comparison */}
-          <div className="rounded-xl border border-border bg-muted/40 p-3.5 text-sm">
+          <div className="border-b border-border/70 pb-4 text-sm">
             <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
               <span className="label-mono">Compare spend</span>
               <SlidingTabs
@@ -1034,7 +895,7 @@ export function CategoryInspectorDrawer({
                   aria-label="Comparison month"
                   value={compareMonth}
                   onChange={(e) => setCompareMonth(e.target.value)}
-                  className="field font-num h-8 py-1 text-xs"
+                  className="field font-num h-9 py-1 text-base sm:h-8 sm:text-xs"
                 />
               </div>
             )}
@@ -1094,12 +955,13 @@ export function CategoryInspectorDrawer({
                               : "text-muted-foreground",
                         )}
                       >
-                        {comparison.diffUSD > 0 ? "+" : ""}
-                        {money(comparison.diffUSD)}
+                        {privacyHidden
+                          ? "••••"
+                          : `${comparison.diffUSD > 0 ? "+" : ""}${money(comparison.diffUSD)}`}
                       </span>
                     )}
                     <span className="text-muted-foreground">
-                      {money(comparison.valueUSD)}
+                      {privacyHidden ? "••••" : money(comparison.valueUSD)}
                     </span>
                   </span>
                 </div>
@@ -1143,7 +1005,9 @@ export function CategoryInspectorDrawer({
           <div>
             <div className="mb-2.5 flex items-center justify-between gap-2">
               <span className="label-mono">
-                What I paid for ({timeline.items.length})
+                {selectedSubCategory === "All"
+                  ? `What I paid for (${filteredTimelineItems.length})`
+                  : `${selectedSubCategory} (${filteredTimelineItems.length})`}
               </span>
               <div className="flex items-center gap-1.5">
                 {hasMoreItems && (
@@ -1153,7 +1017,7 @@ export function CategoryInspectorDrawer({
                     aria-label={
                       showAllItems
                         ? "Show 6 recent transactions"
-                        : `Show all ${timeline.items.length} transactions`
+                        : `Show all ${filteredTimelineItems.length} transactions`
                     }
                     className="inline-flex items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground"
                   >
@@ -1165,7 +1029,7 @@ export function CategoryInspectorDrawer({
                     ) : (
                       <>
                         <Eye className="h-3 w-3" />
-                        <span>Show all ({timeline.items.length})</span>
+                        <span>Show all ({filteredTimelineItems.length})</span>
                       </>
                     )}
                   </button>
@@ -1183,16 +1047,19 @@ export function CategoryInspectorDrawer({
               </div>
             </div>
 
-            {timeline.items.length === 0 ? (
+            {filteredTimelineItems.length === 0 ? (
               <p className="rounded-xl border border-border bg-muted/30 p-4 text-center text-xs text-muted-foreground">
-                No {category} transactions in {timeline.scopeLabel}.
+                No{" "}
+                {selectedSubCategory === "All" ? category : selectedSubCategory}{" "}
+                transactions in {timeline.scopeLabel}.
               </p>
             ) : (
               <>
                 <ul className="divide-y divide-border rounded-xl border border-border bg-muted/30">
                   {visibleItems.map((e) => {
                     const ItemIcon = expenseItemIcon(e);
-                    const usd = toUSD(e.amount, e.currency, r);
+                    const usd = recordToUSD(e, r);
+                    const subLabel = resolveExpenseSubCategory(e);
                     return (
                       <li key={e.id}>
                         <button
@@ -1208,12 +1075,12 @@ export function CategoryInspectorDrawer({
                               {e.description || e.vendor || category}
                             </p>
                             <p className="truncate text-[0.72rem] text-muted-foreground">
-                              {shortDate(e.date)}
+                              {shortDate(e.date)} · {subLabel}
                               {e.vendor ? ` · ${e.vendor}` : ""}
                             </p>
                           </div>
                           <span className="shrink-0 font-num text-xs font-semibold text-destructive">
-                            -{money(usd)}
+                            {privacyHidden ? "••••" : `-${money(usd)}`}
                           </span>
                         </button>
                       </li>
@@ -1235,7 +1102,7 @@ export function CategoryInspectorDrawer({
                       <>
                         <Eye className="h-3.5 w-3.5" />
                         <span>
-                          Show all {timeline.items.length} transactions
+                          Show all {filteredTimelineItems.length} transactions
                         </span>
                       </>
                     )}
@@ -1328,6 +1195,7 @@ export function GoalRingCard({
   onQuickAdd?: ((delta: number) => void) | undefined;
   delay?: number;
 }) {
+  const privacyHidden = useUIStore((s) => s.privacyHidden);
   const [mounted, setMounted] = useState(false);
   useEffect(() => {
     const t = requestAnimationFrame(() => setMounted(true));
@@ -1347,7 +1215,7 @@ export function GoalRingCard({
   return (
     <div
       style={{ animationDelay: `${delay}ms` }}
-      className="rise flex flex-col justify-between rounded-2xl border border-border/75 bg-muted/30 p-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/50"
+      className="rise flex flex-col justify-between rounded-xl border border-border bg-secondary/40 p-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/50"
     >
       <div className="flex items-start justify-between gap-2">
         <button
@@ -1358,9 +1226,11 @@ export function GoalRingCard({
           <p className="truncate text-sm font-semibold">
             {goal.name || "Untitled goal"}
           </p>
-          <p className="font-num mt-0.5 truncate text-[0.65rem] text-muted-foreground">
+          <p className="font-num mt-0.5 truncate text-[0.68rem] text-muted-foreground">
             {planAmt > 0
-              ? `${compactMoney(planAmt)}${CADENCE_SHORT[cadence]}`
+              ? privacyHidden
+                ? `••••${CADENCE_SHORT[cadence]}`
+                : `${compactMoney(planAmt)}${CADENCE_SHORT[cadence]}`
               : accountLabel
                 ? accountLabel
                 : goal.targetDate
@@ -1368,13 +1238,13 @@ export function GoalRingCard({
                   : CADENCE_LABEL[cadence]}
           </p>
         </button>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1.5">
           <span
             className={cn(
-              "rounded-full border px-2 py-0.5 font-num text-[0.68rem] font-semibold",
+              "rounded-md border px-2 py-0.5 font-num text-[0.68rem] font-semibold",
               done
                 ? "border-positive/40 bg-positive/15 text-positive"
-                : "border-border bg-background/60 text-muted-foreground",
+                : "border-border bg-card text-muted-foreground",
             )}
           >
             {pct}%
@@ -1383,9 +1253,9 @@ export function GoalRingCard({
             type="button"
             onClick={onEdit}
             aria-label={`Edit ${goal.name || "goal"}`}
-            className="grid h-7 w-7 place-items-center rounded-full border border-border/80 bg-background/60 text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary"
+            className="grid h-8 w-8 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary"
           >
-            <Pencil className="h-3 w-3" />
+            <Pencil className="h-3.5 w-3.5" />
           </button>
         </div>
       </div>
@@ -1422,19 +1292,27 @@ export function GoalRingCard({
           className="absolute inset-0 flex flex-col items-center justify-center px-3 text-center"
           title={
             isMoney
-              ? `${money(current)} of ${money(goal.target)}`
+              ? privacyHidden
+                ? goal.name || "Goal"
+                : `${money(current)} of ${money(goal.target)}`
               : `${current} of ${goal.target}`
           }
         >
           <AnimatedNumber
             value={current}
+            isMonetary={isMoney}
             format={(n) =>
               isMoney ? compactMoney(Math.round(n)) : String(Math.round(n))
             }
             className="font-num text-base font-bold leading-tight"
           />
           <span className="font-num mt-0.5 text-[0.66rem] text-muted-foreground">
-            of {isMoney ? compactMoney(goal.target) : goal.target}
+            of{" "}
+            {isMoney
+              ? privacyHidden
+                ? "••••"
+                : compactMoney(goal.target)
+              : goal.target}
           </span>
         </div>
       </button>
@@ -1446,7 +1324,7 @@ export function GoalRingCard({
               key={amt}
               type="button"
               onClick={() => onQuickAdd(amt)}
-              className="rounded-full border border-border px-2.5 py-1 text-[0.68rem] font-medium transition-colors hover:border-primary hover:bg-accent active:scale-95"
+              className="min-h-[32px] rounded-lg border border-border bg-card px-2.5 py-1 text-[0.72rem] font-medium transition-colors hover:border-primary hover:bg-accent active:scale-95"
             >
               +${amt}
             </button>
@@ -1455,7 +1333,7 @@ export function GoalRingCard({
             type="button"
             onClick={onEdit}
             aria-label="Open planner & custom deposit"
-            className="grid h-7 w-7 place-items-center rounded-full border border-primary/40 bg-primary/12 text-primary transition-colors hover:bg-primary hover:text-primary-foreground active:scale-95"
+            className="grid h-8 w-8 place-items-center rounded-lg border border-primary/40 bg-primary/12 text-primary transition-colors hover:bg-primary hover:text-primary-foreground active:scale-95"
           >
             <Plus className="h-3.5 w-3.5" />
           </button>
@@ -1632,7 +1510,7 @@ export function GoalPlannerDrawer({
                   </span>
                 </p>
               </div>
-              <span className="font-num rounded-full border border-primary/40 bg-background/70 px-3 py-1 text-sm font-bold text-primary">
+              <span className="font-num rounded-md border border-primary/40 bg-card px-2.5 py-1 text-sm font-bold text-primary">
                 {pct}%
               </span>
             </div>
@@ -1790,7 +1668,7 @@ export function GoalPlannerDrawer({
                       key={v}
                       type="button"
                       onClick={() => setEntryAmount(String(v))}
-                      className="rounded-full border border-border bg-background/50 px-2.5 py-1 font-num text-xs font-medium hover:border-primary"
+                      className="min-h-[34px] rounded-lg border border-border bg-card px-2.5 py-1 font-num text-xs font-medium hover:border-primary"
                     >
                       ${v}
                     </button>
@@ -1842,9 +1720,9 @@ export function GoalPlannerDrawer({
                             type="button"
                             onClick={() => handleRemoveContribution(c)}
                             aria-label="Remove entry"
-                            className="rounded-full p-1 text-muted-foreground hover:bg-destructive/15 hover:text-destructive"
+                            className="rounded-lg p-1.5 text-muted-foreground hover:bg-destructive/15 hover:text-destructive"
                           >
-                            <Trash2 className="h-3 w-3" />
+                            <Trash2 className="h-3.5 w-3.5" />
                           </button>
                         </div>
                       </li>

@@ -10,12 +10,12 @@ import {
   FileCode2,
   FileText,
   Image as ImageIcon,
-  Loader2,
   Paperclip,
   Trash2,
   Upload,
   X,
 } from "lucide-react";
+import { Skeleton, SkeletonCard } from "@/components/rv/Skeletons";
 import {
   deleteMediaBlob,
   formatBytes,
@@ -178,7 +178,7 @@ export function DesignMediaUploader({
         <div className="flex items-center gap-2 text-xs font-medium text-foreground">
           {busyCount > 0 ? (
             <>
-              <Loader2 className="h-4 w-4 animate-spin text-primary" />
+              <Skeleton className="h-4 w-4 rounded-md bg-primary/30" />
               <span>Saving {busyCount} file(s)…</span>
             </>
           ) : (
@@ -387,9 +387,8 @@ export function MediaLightboxViewer({
               </p>
             </div>
           ) : loading && !resolvedUrl ? (
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin text-primary" />
-              <span>Loading file…</span>
+            <div className="w-full max-w-md space-y-3">
+              <SkeletonCard lines={3} />
             </div>
           ) : activeMedia.kind === "pdf" ? (
             resolvedUrl ? (

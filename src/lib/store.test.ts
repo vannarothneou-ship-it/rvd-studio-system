@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { agreementPages } from "@/components/rv/AgreementDoc";
-import { packBentoItems } from "@/components/rv/BentoGrid";
+import { moveBentoItem, packBentoItems } from "@/components/rv/BentoGrid";
 import {
   insertCaseStudyBlockAt,
   reorderCaseStudyBlocks,
@@ -8,14 +8,17 @@ import {
 import { buildPdfFromJpegs } from "@/lib/case-study-export";
 import {
   PILLARS,
+  SCHEMA_VERSION,
   autoBuildCaseStudy,
   cardSpendSeries,
   caseStudyKey,
   cashFlowSeries,
   cashReceived,
   categoryLimit,
+  clientBillingStats,
   clientDeleteBlocker,
   categoryTotals,
+  collectLedgerMonths,
   combinedCashFlowSeries,
   compactMoney,
   convertDocument,
@@ -25,13 +28,20 @@ import {
   expenseAccount,
   expenseCategoriesFor,
   expenseTotal,
+  flushDB,
+  formatMonthLong,
+  formatMonthShort,
   getDB,
+  getPersistStatus,
   getProjectHealth,
   goalAccount,
+  groupLedgerRowsByMonth,
+  invoiceDeleteBlocker,
   invoiceStatus,
   invoiceTotals,
   invoiceView,
   isInvoice,
+  migrateAndValidateDB,
   needsFollowUp,
   nextInvoiceNo,
   nextWorkStage,
@@ -40,19 +50,28 @@ import {
   parseTimelineDays,
   periodBreakdownBars,
   projectDeleteBlocker,
+  recordToUSD,
+  restorePayment,
+  safeKhrRate,
   serviceDeleteBlocker,
   personalCategoryTotals,
   personalIncomeSourceTotals,
   personalIncomeTotal,
   personalSeries,
   recordPayment,
+  registerSeedModule,
+  resetDB,
   revenueByPillar,
   saveCaseStudy,
   saveDocument,
   serviceItem,
   setCategoryLimit,
   setDB,
+  stampFxSnapshot,
+  studioFinancialSummary,
+  today,
   workspaceBalances,
+  type Expense,
   type Invoice,
 } from "./store";
 
@@ -133,6 +152,41 @@ describe("relationship-safe deletion", () => {
       "commercial document",
     );
     expect(serviceDeleteBlocker(db, "unlinked-service")).toBeNull();
+  });
+
+  it("blocks invoice deletion while payments are recorded and restores payment snapshots cleanly", () => {
+    const db = getDB();
+    const targetInv = db.invoices.find(
+      (i) => isInvoice(i) && db.payments.some((p) => p.invoiceId === i.id),
+    );
+    expect(targetInv).toBeDefined();
+    if (!targetInv) return;
+
+    const blocker = invoiceDeleteBlocker(db, targetInv.id);
+    expect(blocker).toContain("recorded payment");
+
+    const paymentToDelete = db.payments.find(
+      (p) => p.invoiceId === targetInv.id,
+    )!;
+    const withoutOne = deletePayment(db, paymentToDelete.id);
+    expect(withoutOne.payments.some((p) => p.id === paymentToDelete.id)).toBe(
+      false,
+    );
+
+    const restored = restorePayment(withoutOne, paymentToDelete);
+    expect(restored.payments.some((p) => p.id === paymentToDelete.id)).toBe(
+      true,
+    );
+    expect(invoiceView(targetInv, restored).paid).toBeCloseTo(
+      invoiceView(targetInv, db).paid,
+      2,
+    );
+
+    const noPaysDb = {
+      ...db,
+      payments: db.payments.filter((p) => p.invoiceId !== targetInv.id),
+    };
+    expect(invoiceDeleteBlocker(noPaysDb, targetInv.id)).toBeNull();
   });
 });
 
@@ -901,5 +955,501 @@ describe("project health indicators and 6-stage work pipeline", () => {
     expect(nextWorkStage({ status: "Approved", conceptOnly: true })).toBe(
       "Completed",
     );
+  });
+});
+
+describe("monthly ledger filtering, grouping, and responsive bento mdSpan", () => {
+  it("collects unique YYYY-MM months newest-first and formats month labels", () => {
+    const months = collectLedgerMonths(
+      ["2026-10-03", "2026-11-20", "2026-10-28", "invalid", "2025-12-01"],
+      "2026-11",
+    );
+    expect(months).toEqual(["2026-11", "2026-10", "2025-12"]);
+    expect(formatMonthShort("2026-10")).toBe("Oct 2026");
+    expect(formatMonthLong("2026-10")).toBe("October 2026");
+  });
+
+  it("groups combined and separate income/expense entries by month with net summaries", () => {
+    const rows = [
+      { id: "1", date: "2026-10-25", inUsd: 1200, outUsd: 0 },
+      { id: "2", date: "2026-10-12", inUsd: 0, outUsd: 350 },
+      { id: "3", date: "2026-11-05", inUsd: 500, outUsd: 0 },
+      { id: "4", date: "2026-11-02", inUsd: 0, outUsd: 700 },
+    ];
+    const groups = groupLedgerRowsByMonth(
+      rows,
+      (r) => r.inUsd,
+      (r) => r.outUsd,
+    );
+    expect(groups).toHaveLength(2);
+    expect(groups[0]!.month).toBe("2026-11");
+    expect(groups[0]!.incomeUSD).toBe(500);
+    expect(groups[0]!.expenseUSD).toBe(700);
+    expect(groups[0]!.netUSD).toBe(-200);
+
+    expect(groups[1]!.month).toBe("2026-10");
+    expect(groups[1]!.incomeUSD).toBe(1200);
+    expect(groups[1]!.expenseUSD).toBe(350);
+    expect(groups[1]!.netUSD).toBe(850);
+  });
+
+  it("promotes lone half-width cards to mdSpan 2 to prevent tablet grid orphans", () => {
+    const packed = packBentoItems(
+      [
+        { id: "fullTop", span: 12 },
+        { id: "pairA", span: 6 },
+        { id: "pairB", span: 6 },
+        { id: "solo", span: 6 },
+      ],
+      false,
+    );
+    expect(packed.map((p) => [p.config.id, p.mdSpan])).toEqual([
+      ["fullTop", 2],
+      ["pairA", 1],
+      ["pairB", 1],
+      ["solo", 2],
+    ]);
+  });
+
+  it("moves bento cards step-by-step while skipping hidden slots and honoring bounds", () => {
+    const base = [
+      { id: "a", span: 6 as const },
+      { id: "hiddenMid", span: 6 as const, hidden: true },
+      { id: "b", span: 6 as const },
+      { id: "c", span: 12 as const },
+    ];
+
+    const movedDown = moveBentoItem(base, "a", 1);
+    expect(movedDown.map((x) => x.id)).toEqual(["b", "hiddenMid", "a", "c"]);
+
+    const movedUp = moveBentoItem(movedDown, "a", -1);
+    expect(movedUp.map((x) => x.id)).toEqual(["a", "hiddenMid", "b", "c"]);
+
+    expect(moveBentoItem(base, "a", -1)).toBe(base);
+    expect(moveBentoItem(base, "c", 1)).toBe(base);
+  });
+});
+
+describe("Phase 1 FX immutability, financial separation, migration & persistence safety", () => {
+  it("preserves historical KHR->USD equivalents even after changing settings.khrRate", () => {
+    const exp: Expense = stampFxSnapshot(
+      {
+        id: "fx-exp-1",
+        date: "2026-10-05",
+        projectId: "",
+        category: "Food",
+        vendor: "Debit",
+        description: "Lunch",
+        amount: 41_000,
+        currency: "KHR",
+        receipt: "",
+        account: "Personal" as const,
+      },
+      4100,
+    );
+    expect(exp.exchangeRate).toBe(4100);
+    expect(exp.usdAmount).toBe(10);
+
+    // Later settings.khrRate changes to 5000 — historical expense stays $10.00
+    expect(recordToUSD(exp, 5000)).toBe(10);
+
+    // KHR invoice + KHR payment compute paidUSD accurately instead of inflating 4,100x
+    const db = getDB();
+    const khrInv: Invoice = inv({
+      id: "inv-khr-1",
+      no: "RVIN-KHR-01",
+      issue: "2026-10-01",
+      due: "2026-10-20",
+      currency: "KHR",
+      exchangeRate: 4100,
+      sent: true,
+      items: [
+        {
+          id: "it-1",
+          description: "Logo",
+          scope: "",
+          timeline: "",
+          qty: 1,
+          price: 4_100_000,
+        },
+      ],
+    });
+    const withInv = {
+      ...db,
+      settings: { ...db.settings, khrRate: 4100 },
+      invoices: [...db.invoices, khrInv],
+    };
+    const afterPay = recordPayment(withInv, {
+      id: "pay-khr-1",
+      invoiceId: "inv-khr-1",
+      date: "2026-10-10",
+      amount: 2_050_000,
+      currency: "KHR",
+      method: "KHQR",
+      reference: "QR1",
+    });
+    const afterRateEdit = {
+      ...afterPay,
+      settings: { ...afterPay.settings, khrRate: 5000 },
+    };
+    const view = invoiceView(khrInv, afterRateEdit);
+    expect(view.totalUSD).toBeCloseTo(1000, 2);
+    expect(view.paidUSD).toBeCloseTo(500, 2);
+    expect(view.balanceUSD).toBeCloseTo(500, 2);
+  });
+
+  it("separates cash received, invoiced revenue, open A/R, project vs operating costs, profit, and optional reserve estimate", () => {
+    const base = getDB();
+    const cleanDb = {
+      ...base,
+      settings: {
+        ...base.settings,
+        khrRate: 4100,
+        planningReservePct: 10,
+      },
+      invoices: [
+        inv({
+          id: "i-sep-1",
+          no: "RVIN-SEP-1",
+          issue: "2026-11-01",
+          due: "2026-11-30",
+          sent: true,
+          items: [
+            {
+              id: "1",
+              description: "Branding",
+              scope: "",
+              timeline: "",
+              qty: 1,
+              price: 1000,
+            },
+          ],
+        }),
+        inv({
+          id: "i-sep-draft",
+          no: "RVIN-SEP-DRAFT",
+          issue: "2026-11-02",
+          due: "2026-11-30",
+          sent: false,
+          items: [
+            {
+              id: "2",
+              description: "Draft work",
+              scope: "",
+              timeline: "",
+              qty: 1,
+              price: 900,
+            },
+          ],
+        }),
+      ],
+      payments: [
+        {
+          id: "p-sep-1",
+          invoiceId: "i-sep-1",
+          date: "2026-11-05",
+          amount: 400,
+          currency: "USD" as const,
+          exchangeRate: 4100,
+          usdAmount: 400,
+          method: "Bank transfer",
+          reference: "REF1",
+        },
+      ],
+      studioIncome: [
+        {
+          id: "si-sep-1",
+          date: "2026-11-06",
+          source: "Retainer",
+          accountMethod: "Bank Transfer",
+          method: "Bank Transfer",
+          description: "Monthly retainer",
+          amount: 200,
+          currency: "USD" as const,
+          exchangeRate: 4100,
+          usdAmount: 200,
+        },
+      ],
+      expenses: [
+        {
+          id: "e-direct",
+          date: "2026-11-07",
+          projectId: "proj-1",
+          category: "Printing and production",
+          vendor: "Print shop",
+          description: "Client proofs",
+          amount: 150,
+          currency: "USD" as const,
+          exchangeRate: 4100,
+          usdAmount: 150,
+          receipt: "",
+          account: "Studio" as const,
+        },
+        {
+          id: "e-op",
+          date: "2026-11-08",
+          projectId: "",
+          category: "Software and subscriptions",
+          vendor: "Adobe",
+          description: "Creative Cloud",
+          amount: 50,
+          currency: "USD" as const,
+          exchangeRate: 4100,
+          usdAmount: 50,
+          receipt: "",
+          account: "Studio" as const,
+        },
+      ],
+    };
+
+    const sum = studioFinancialSummary(cleanDb, "2026-11");
+    expect(sum.invoicePaymentsUSD).toBe(400);
+    expect(sum.unmatchedStudioIncomeUSD).toBe(200);
+    expect(sum.cashReceivedUSD).toBe(600);
+    expect(sum.revenueInvoicedUSD).toBe(1000); // excludes Draft invoice
+    expect(sum.outstandingReceivablesUSD).toBe(600);
+    expect(sum.directProjectCostsUSD).toBe(150);
+    expect(sum.operatingExpensesUSD).toBe(50);
+    expect(sum.estimatedProjectProfitUSD).toBe(850); // 1000 invoiced - 150 direct project costs
+    expect(sum.netCashFlowUSD).toBe(400); // 600 cash received - 200 studio expenses
+    expect(sum.planningReservePct).toBe(10);
+    expect(sum.planningReserveUSD).toBe(40); // 10% of 400 positive net cash flow
+  });
+
+  it("migrates legacy DB data, stamps missing FX snapshots, and repairs invalid settings", () => {
+    const legacyPayload = {
+      clients: [{ id: "c1", name: "Legacy Co" }],
+      expenses: [
+        {
+          id: "e1",
+          date: "2026-09-01",
+          projectId: "",
+          category: "Food",
+          vendor: "Debit",
+          description: "Noodles",
+          amount: 8200,
+          currency: "KHR",
+          receipt: "",
+        },
+        {
+          id: "e-invalid-date",
+          date: "2026-02-30",
+          projectId: "",
+          category: "Food",
+          vendor: "Debit",
+          description: "Invalid date import",
+          amount: 1,
+          currency: "USD",
+          receipt: "",
+        },
+        {
+          id: "e-leap-date",
+          date: "2024-02-29",
+          projectId: "",
+          category: "Food",
+          vendor: "Debit",
+          description: "Valid leap day",
+          amount: 1,
+          currency: "USD",
+          receipt: "",
+        },
+      ],
+      settings: {
+        khrRate: -100,
+        planningReservePct: 99,
+      },
+    };
+    const migrated = migrateAndValidateDB(legacyPayload);
+    expect(migrated.schemaVersion).toBe(SCHEMA_VERSION);
+    expect(migrated.clients).toHaveLength(1);
+    expect(safeKhrRate(migrated.settings.khrRate)).toBe(4100);
+    expect(migrated.settings.khrRate).toBe(4100);
+    expect(migrated.settings.planningReservePct).toBe(50);
+    expect(migrated.studioIncome).toEqual([]);
+    expect(migrated.expenses[0]!.exchangeRate).toBe(4100);
+    expect(migrated.expenses[0]!.usdAmount).toBe(2);
+    expect(migrated.expenses[1]!.date).toBe(today());
+    expect(migrated.expenses[2]!.date).toBe("2024-02-29");
+  });
+
+  it("reports persistence failure cleanly via getPersistStatus instead of silently dropping errors", () => {
+    const origSetItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = () => {
+      const err = new Error("Quota exceeded");
+      err.name = "QuotaExceededError";
+      throw err;
+    };
+    try {
+      setDB((d) => ({ ...d, settings: { ...d.settings, ownerName: "Test" } }));
+      const ok = flushDB();
+      expect(ok).toBe(false);
+      const status = getPersistStatus();
+      expect(status.dirty).toBe(true);
+      expect(status.quotaExceeded).toBe(true);
+      expect(status.lastError).toMatch(/quota/i);
+    } finally {
+      Storage.prototype.setItem = origSetItem;
+      resetDB();
+    }
+  });
+
+  it("excludes Draft invoices and non-invoice documents from client billed and owed stats", () => {
+    const base = getDB();
+    const clientId = "client-billing-parity";
+    const testDb = {
+      ...base,
+      invoices: [
+        inv({
+          id: "inv-draft",
+          kind: "Invoice",
+          clientId,
+          sent: false,
+          items: [
+            {
+              id: "i1",
+              description: "Draft work",
+              scope: "",
+              timeline: "",
+              qty: 1,
+              price: 500,
+            },
+          ],
+        }),
+        inv({
+          id: "quote-accepted",
+          kind: "Quotation",
+          clientId,
+          sent: true,
+          response: "Accepted",
+          items: [
+            {
+              id: "i2",
+              description: "Accepted quote",
+              scope: "",
+              timeline: "",
+              qty: 1,
+              price: 800,
+            },
+          ],
+        }),
+        inv({
+          id: "inv-sent",
+          kind: "Invoice",
+          clientId,
+          sent: true,
+          items: [
+            {
+              id: "i3",
+              description: "Issued work",
+              scope: "",
+              timeline: "",
+              qty: 1,
+              price: 300,
+            },
+          ],
+        }),
+      ],
+      payments: [
+        {
+          id: "pay-partial",
+          invoiceId: "inv-sent",
+          date: "2026-03-10",
+          amount: 100,
+          currency: "USD" as const,
+          method: "ABA",
+          reference: "",
+        },
+      ],
+      projects: [],
+    };
+
+    const stats = clientBillingStats(testDb).get(clientId);
+    expect(stats).toEqual({
+      billed: 300,
+      owed: 200,
+      projects: 0,
+    });
+  });
+
+  it("loads complete existing saved data identically without requiring the lazy seed module", async () => {
+    const seedMod = await import("./rothvan-seed");
+    const savedPayload = {
+      schemaVersion: 4,
+      clients: [
+        {
+          id: "saved-c1",
+          code: "RVD-99",
+          name: "Saved Client Co",
+          type: "SME",
+          industry: "Retail",
+          contact: "Sokha",
+          email: "sokha@saved.kh",
+          telegram: "@sokha",
+          phone: "012000111",
+          source: "Referral",
+          status: "Active",
+          notes: "Persisted user note",
+        },
+      ],
+      services: [],
+      projects: [],
+      invoices: [],
+      payments: [],
+      expenses: [
+        {
+          id: "saved-exp-1",
+          date: "2026-10-14",
+          projectId: "",
+          category: "Food",
+          vendor: "Debit",
+          description: "Kuy teav",
+          amount: 12000,
+          currency: "KHR",
+          exchangeRate: 4000,
+          usdAmount: 3,
+          receipt: "",
+          account: "Personal",
+        },
+      ],
+      personalIncome: [
+        {
+          id: "saved-inc-1",
+          date: "2026-10-01",
+          source: "Salary",
+          method: "Debit",
+          description: "Monthly pay",
+          amount: 1800,
+          currency: "USD",
+          exchangeRate: 4000,
+          usdAmount: 1800,
+        },
+      ],
+      studioIncome: [],
+      workTasks: [],
+      reminders: [],
+      learnedReceiptRules: [],
+      goals: [],
+      settings: {
+        businessName: "RothVan Design",
+        ownerName: "Roth",
+        khrRate: 4100,
+      },
+      categoryLimits: { "Personal:Food": 250 },
+      caseStudies: {},
+    };
+
+    registerSeedModule(null);
+    try {
+      const migrated = migrateAndValidateDB(savedPayload);
+      expect(migrated.clients).toHaveLength(1);
+      expect(migrated.clients[0]?.name).toBe("Saved Client Co");
+      expect(migrated.expenses[0]?.exchangeRate).toBe(4000);
+      expect(migrated.expenses[0]?.usdAmount).toBe(3);
+      expect(migrated.personalIncome?.[0]?.amount).toBe(1800);
+      expect(migrated.settings.khrRate).toBe(4100);
+      expect(migrated.categoryLimits?.["Personal:Food"]).toBe(250);
+    } finally {
+      registerSeedModule(seedMod);
+    }
   });
 });

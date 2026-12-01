@@ -1,11 +1,14 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { showUndoToast } from "@/lib/undo";
 import {
   ArrowUpDown,
   Box,
   ChevronDown,
   ChevronUp,
   Compass,
+  Eye,
+  EyeOff,
   FileSpreadsheet,
   Filter,
   Globe,
@@ -41,6 +44,7 @@ import {
   EditableBentoGrid,
   type BentoWidgetDef,
 } from "@/components/rv/BentoGrid";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import {
   PILLARS,
   PRICING_UNITS,
@@ -53,6 +57,7 @@ import {
   useDB,
   type Service,
 } from "@/lib/store";
+import { useUIStore } from "@/lib/ui-store";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/services")({
@@ -112,12 +117,15 @@ function Services() {
   const db = useDB((d) => d);
   const nav = useNavigate();
   const [q, setQ] = useState("");
+  const debouncedQ = useDebouncedValue(q, 180);
   const [pillar, setPillar] = useState("All");
   const [activeTag, setActiveTag] = useState("All");
   const [sortBy, setSortBy] = useState<SortBy>("code");
   const [groupByPillar, setGroupByPillar] = useState(true);
   const [editingLayout, setEditingLayout] = useState(false);
   const [selectedService, setSelectedService] = useState<Service | null>(null);
+  const privacyHidden = useUIStore((s) => s.privacyHidden);
+  const togglePrivacyHidden = useUIStore((s) => s.togglePrivacyHidden);
 
   const allTagCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -132,7 +140,7 @@ function Services() {
   }, [db.services]);
 
   const filtered = useMemo(() => {
-    const query = q.trim().toLowerCase();
+    const query = debouncedQ.trim().toLowerCase();
     const list = db.services.filter((s) => {
       const sTags = effectiveServiceTags(s);
       return (
@@ -149,7 +157,7 @@ function Services() {
       if (sortBy === "name") return a.name.localeCompare(b.name);
       return a.code.localeCompare(b.code);
     });
-  }, [db.services, pillar, activeTag, q, sortBy]);
+  }, [db.services, pillar, activeTag, debouncedQ, sortBy]);
 
   const grouped = useMemo(() => {
     const map = new Map<string, Service[]>();
@@ -167,104 +175,107 @@ function Services() {
       ? db.services.reduce((a, s) => a + s.rate, 0) / db.services.length
       : 0;
 
-  const openEditor = (s: Service) => {
+  const openEditor = useCallback((s: Service) => {
     setSelectedService({
       ...s,
       tags: effectiveServiceTags(s),
     });
-  };
+  }, []);
 
-  const renderCard = (s: Service) => {
-    const Icon = serviceIcon(s);
-    const active = selectedService?.id === s.id;
-    const tags = effectiveServiceTags(s);
-    return (
-      <div
-        key={s.id}
-        role="button"
-        tabIndex={0}
-        onClick={() => openEditor(s)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            openEditor(s);
-          }
-        }}
-        className={cn(
-          "glass rise group flex cursor-pointer flex-col p-5 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/60",
-          active && "border-primary ring-2 ring-primary/35",
-        )}
-      >
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl border border-border bg-muted text-primary transition-colors group-hover:border-primary/50 group-hover:bg-primary/15">
-              <Icon className="h-4 w-4" />
-            </span>
-            <div className="min-w-0">
-              <p className="label-mono truncate">{s.code}</p>
-              <p className="truncate text-xs text-muted-foreground">
-                {s.pillar}
-              </p>
+  const renderCard = useCallback(
+    (s: Service) => {
+      const Icon = serviceIcon(s);
+      const active = selectedService?.id === s.id;
+      const tags = effectiveServiceTags(s);
+      return (
+        <div
+          key={s.id}
+          role="button"
+          tabIndex={0}
+          onClick={() => openEditor(s)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              openEditor(s);
+            }
+          }}
+          className={cn(
+            "glass rise ios-card-tap group flex cursor-pointer flex-col p-5 text-left transition-colors duration-200 hover:border-primary/60",
+            active && "border-primary ring-2 ring-primary/35",
+          )}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl border border-border bg-muted text-primary transition-colors group-hover:border-primary/50 group-hover:bg-primary/15">
+                <Icon className="h-4 w-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="label-mono truncate">{s.code}</p>
+                <p className="truncate text-xs text-muted-foreground">
+                  {s.pillar}
+                </p>
+              </div>
             </div>
+            <span className="shrink-0 text-xs font-medium text-muted-foreground transition-colors group-hover:text-primary">
+              Edit →
+            </span>
           </div>
-          <span className="shrink-0 text-xs font-medium text-muted-foreground transition-colors group-hover:text-primary">
-            Edit →
-          </span>
-        </div>
 
-        <h2 className="mt-3 font-display text-lg font-bold leading-snug">
-          {s.name || "Untitled service"}
-        </h2>
+          <h2 className="mt-3 font-display text-lg font-bold leading-snug">
+            {s.name || "Untitled service"}
+          </h2>
 
-        <p className="font-num mt-2 text-xl font-semibold text-primary">
-          {money(s.rate)}{" "}
-          <span className="text-xs font-normal text-muted-foreground">
-            {s.unit}
-          </span>
-        </p>
-
-        <p className="mt-1 text-xs text-muted-foreground">
-          {s.timeline || "Timeline not set"}
-          {s.overage > 0 ? ` · +${money(s.overage)} / rev` : ""}
-        </p>
-
-        {tags.length > 0 && (
-          <p className="mt-2 truncate text-[0.72rem] text-muted-foreground/85">
-            {tags.join(" · ")}
+          <p className="font-num mt-2 text-xl font-semibold text-primary">
+            {privacyHidden ? "••••" : money(s.rate)}{" "}
+            <span className="text-xs font-normal text-muted-foreground">
+              {s.unit}
+            </span>
           </p>
-        )}
 
-        <ul className="my-3.5 flex-1 space-y-1 text-xs text-muted-foreground">
-          {s.scope
-            .split("\n")
-            .filter(Boolean)
-            .slice(0, 4)
-            .map((l, i) => (
-              <li key={i} className="truncate">
-                · {l}
-              </li>
-            ))}
-        </ul>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {s.timeline || "Timeline not set"}
+            {s.overage > 0
+              ? ` · +${privacyHidden ? "••" : money(s.overage)} / rev`
+              : ""}
+          </p>
 
-        <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-3">
-          <span className="text-[0.7rem] text-muted-foreground">
-            Click card to edit
-          </span>
-          <Link
-            to="/invoices/$id"
-            params={{ id: "new" }}
-            search={{ service: s.id, kind: "Quotation" }}
-            onClick={(e) => e.stopPropagation()}
-            className="shrink-0"
-          >
-            <Btn variant="gold" className="px-3 py-1 text-xs">
-              Quote
-            </Btn>
-          </Link>
+          {tags.length > 0 && (
+            <p className="mt-2 truncate text-[0.72rem] text-muted-foreground/85">
+              {tags.join(" · ")}
+            </p>
+          )}
+
+          <ul className="my-3.5 flex-1 space-y-1 text-xs text-muted-foreground">
+            {s.scope
+              .split("\n")
+              .filter(Boolean)
+              .slice(0, 4)
+              .map((l, i) => (
+                <li key={i} className="truncate">
+                  · {l}
+                </li>
+              ))}
+          </ul>
+
+          <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-3">
+            <span className="text-[0.7rem] text-muted-foreground">
+              Click card to edit
+            </span>
+            <Link
+              to="/invoices/$id"
+              params={{ id: "new" }}
+              search={{ service: s.id, kind: "Quotation" }}
+              onClick={(e) => e.stopPropagation()}
+              className="ios-tap inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg bg-primary px-3.5 py-1 text-xs font-medium text-primary-foreground shadow-xs hover:bg-[var(--primary-hover,var(--primary))] sm:min-h-[34px] sm:px-3"
+            >
+              + Quote
+            </Link>
+          </div>
         </div>
-      </div>
-    );
-  };
+      );
+    },
+    [selectedService?.id, openEditor, privacyHidden],
+  );
 
   const bentoWidgets = useMemo<BentoWidgetDef[]>(
     () => [
@@ -296,8 +307,8 @@ function Services() {
           <Glass delay={120} className="h-full">
             <Stat
               label="Avg package"
-              value={compactMoney(avgRate)}
-              fullValue={money(avgRate)}
+              value={privacyHidden ? "••••" : compactMoney(avgRate)}
+              fullValue={privacyHidden ? undefined : money(avgRate)}
             />
           </Glass>
         ),
@@ -340,7 +351,7 @@ function Services() {
                     type="button"
                     onClick={() => setGroupByPillar((g) => !g)}
                     className={cn(
-                      "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+                      "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors",
                       groupByPillar
                         ? "border-primary bg-primary/15 text-primary"
                         : "border-border text-muted-foreground hover:text-foreground",
@@ -357,7 +368,7 @@ function Services() {
                   type="button"
                   onClick={() => setPillar("All")}
                   className={cn(
-                    "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+                    "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors",
                     pillar === "All"
                       ? "border-primary bg-primary text-primary-foreground shadow-sm"
                       : "border-border bg-muted/40 text-muted-foreground hover:border-primary/40 hover:text-foreground",
@@ -377,7 +388,7 @@ function Services() {
                       type="button"
                       onClick={() => setPillar(selected ? "All" : p)}
                       className={cn(
-                        "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+                        "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors",
                         selected
                           ? "border-primary bg-primary text-primary-foreground shadow-sm"
                           : "border-border bg-muted/40 text-muted-foreground hover:border-primary/40 hover:text-foreground",
@@ -395,7 +406,7 @@ function Services() {
                   <button
                     type="button"
                     onClick={() => setActiveTag("All")}
-                    className="ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-primary/50 bg-primary/15 px-3 py-1.5 text-xs font-medium text-primary hover:bg-primary/25"
+                    className="ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-primary/50 bg-primary/15 px-3 py-1.5 text-xs font-medium text-primary hover:bg-primary/25"
                   >
                     <Tag className="h-3 w-3" />
                     Tag: {activeTag}
@@ -454,7 +465,8 @@ function Services() {
       activeTag,
       filtered,
       grouped,
-      selectedService,
+      renderCard,
+      privacyHidden,
     ],
   );
 
@@ -465,6 +477,21 @@ function Services() {
         owner={db.settings.ownerName}
         action={
           <div className="flex flex-wrap items-center gap-2">
+            <Btn
+              type="button"
+              onClick={togglePrivacyHidden}
+              aria-label={
+                privacyHidden ? "Show service rates" : "Hide service rates"
+              }
+              title={privacyHidden ? "Show rates" : "Hide rates"}
+            >
+              {privacyHidden ? (
+                <Eye className="h-4 w-4 text-primary" />
+              ) : (
+                <EyeOff className="h-4 w-4" />
+              )}
+              <span>{privacyHidden ? "Show rates" : "Hide rates"}</span>
+            </Btn>
             <EditLayoutButton
               editing={editingLayout}
               onToggle={() => setEditingLayout((e) => !e)}
@@ -500,6 +527,7 @@ function Services() {
         pageKey="services"
         widgets={bentoWidgets}
         editing={editingLayout}
+        onToggleEditing={() => setEditingLayout((e) => !e)}
         onDoneEditing={() => setEditingLayout(false)}
       />
 
@@ -527,11 +555,20 @@ function Services() {
         onDelete={(v) => {
           const blocker = serviceDeleteBlocker(db, v.id);
           if (blocker) return blocker;
+          const removed = db.services.find((s) => s.id === v.id) ?? v;
           setDB((d) => ({
             ...d,
-            services: d.services.filter((s) => s.id !== v.id),
+            services: d.services.filter((s) => s.id !== removed.id),
           }));
           setSelectedService(null);
+          showUndoToast(
+            `Deleted service "${removed.name || removed.code || "service"}"`,
+            () =>
+              setDB((d) => ({
+                ...d,
+                services: upsert(d.services, removed),
+              })),
+          );
           return null;
         }}
       />
@@ -565,21 +602,21 @@ function ServiceSideDrawer({
   const [draft, setDraft] = useState<Service | null>(service);
   const [browserOpen, setBrowserOpen] = useState(false);
   const [panelQuery, setPanelQuery] = useState("");
+  const debouncedPanelQuery = useDebouncedValue(panelQuery, 180);
   const [panelTag, setPanelTag] = useState("All");
   const [groupMode, setGroupMode] = useState<DrawerGroupMode>("pillar");
   const [newTagText, setNewTagText] = useState("");
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const privacyHidden = useUIStore((s) => s.privacyHidden);
 
   useEffect(() => {
     setDraft(service);
-    setConfirmDelete(false);
     setDeleteError(null);
     setNewTagText("");
   }, [service]);
 
   const drawerServices = useMemo(() => {
-    const query = panelQuery.trim().toLowerCase();
+    const query = debouncedPanelQuery.trim().toLowerCase();
     return services.filter((s) => {
       const sTags = effectiveServiceTags(s);
       if (panelTag !== "All" && !sTags.includes(panelTag)) return false;
@@ -588,7 +625,7 @@ function ServiceSideDrawer({
         .toLowerCase()
         .includes(query);
     });
-  }, [services, panelTag, panelQuery]);
+  }, [services, panelTag, debouncedPanelQuery]);
 
   const groupedDrawer = useMemo(() => {
     if (groupMode === "flat") {
@@ -695,7 +732,7 @@ function ServiceSideDrawer({
                 <div className="relative flex-1">
                   <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
                   <input
-                    className="field h-8 pl-8 text-xs"
+                    className="field h-11 pl-8 text-base sm:h-8 sm:text-xs"
                     placeholder="Quick search or jump to service..."
                     value={panelQuery}
                     onChange={(e) => setPanelQuery(e.target.value)}
@@ -705,7 +742,7 @@ function ServiceSideDrawer({
                   <button
                     type="button"
                     onClick={() => onApplyGridTag(panelTag)}
-                    className="shrink-0 whitespace-nowrap rounded-full border border-primary/40 bg-primary/10 px-2.5 py-1 text-[0.68rem] font-medium text-primary hover:bg-primary/20"
+                    className="shrink-0 whitespace-nowrap rounded-lg border border-primary/40 bg-primary/10 px-2.5 py-1 text-[0.68rem] font-medium text-primary hover:bg-primary/20"
                   >
                     Sync grid filter
                   </button>
@@ -718,7 +755,7 @@ function ServiceSideDrawer({
                   type="button"
                   onClick={() => setPanelTag("All")}
                   className={cn(
-                    "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1 text-[0.68rem] font-medium transition-colors",
+                    "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-1 text-[0.68rem] font-medium transition-colors",
                     panelTag === "All"
                       ? "border-primary bg-primary text-primary-foreground"
                       : "border-border bg-background/60 text-muted-foreground hover:text-foreground",
@@ -734,7 +771,7 @@ function ServiceSideDrawer({
                       type="button"
                       onClick={() => setPanelTag(selected ? "All" : tag)}
                       className={cn(
-                        "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1 text-[0.68rem] font-medium transition-colors",
+                        "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-1 text-[0.68rem] font-medium transition-colors",
                         selected
                           ? "border-primary bg-primary text-primary-foreground"
                           : "border-border bg-background/60 text-muted-foreground hover:border-primary/40 hover:text-foreground",
@@ -789,7 +826,7 @@ function ServiceSideDrawer({
                                 </span>
                               </span>
                               <span className="font-num shrink-0 text-xs font-semibold text-primary">
-                                {money(item.rate)}
+                                {privacyHidden ? "••••" : money(item.rate)}
                               </span>
                             </button>
                           );
@@ -819,7 +856,7 @@ function ServiceSideDrawer({
             </div>
           </div>
           <p className="font-num shrink-0 text-lg font-bold text-primary">
-            {money(draft.rate)}
+            {privacyHidden ? "••••" : money(draft.rate)}
           </p>
         </div>
 
@@ -926,7 +963,7 @@ function ServiceSideDrawer({
                   type="button"
                   onClick={() => removeTagFromDraft(tag)}
                   title={`Remove tag ${tag}`}
-                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-primary/40 bg-primary/15 px-2.5 py-0.5 text-xs font-medium text-primary hover:bg-destructive/15 hover:text-destructive"
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-primary/40 bg-primary/15 px-2.5 py-0.5 text-xs font-medium text-primary hover:bg-destructive/15 hover:text-destructive"
                 >
                   <Tag className="h-2.5 w-2.5" />
                   <span>{tag}</span>
@@ -941,7 +978,7 @@ function ServiceSideDrawer({
             </div>
             <div className="flex gap-2">
               <input
-                className="field h-8 flex-1 text-xs"
+                className="field h-11 flex-1 text-base sm:h-8 sm:text-xs"
                 placeholder="Add custom tag (e.g. Retainer, Print-ready)..."
                 value={newTagText}
                 onChange={(e) => setNewTagText(e.target.value)}
@@ -954,7 +991,7 @@ function ServiceSideDrawer({
               />
               <Btn
                 type="button"
-                className="h-8 shrink-0 px-3 py-1 text-xs"
+                className="h-11 shrink-0 px-3 py-1 text-xs sm:h-8"
                 onClick={() => addTagToDraft(newTagText)}
               >
                 <Plus className="h-3.5 w-3.5" />
@@ -994,40 +1031,17 @@ function ServiceSideDrawer({
 
           <div className="col-span-2 mt-1 flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3">
             {isExisting ? (
-              confirmDelete ? (
-                <div className="flex items-center gap-2">
-                  <Btn
-                    type="button"
-                    variant="danger"
-                    className="px-3 py-1.5 text-xs"
-                    onClick={() => {
-                      const err = onDelete(draft);
-                      if (err) {
-                        setDeleteError(err);
-                        setConfirmDelete(false);
-                      }
-                    }}
-                  >
-                    Confirm delete
-                  </Btn>
-                  <Btn
-                    type="button"
-                    className="px-3 py-1.5 text-xs"
-                    onClick={() => setConfirmDelete(false)}
-                  >
-                    Keep
-                  </Btn>
-                </div>
-              ) : (
-                <Btn
-                  type="button"
-                  variant="danger"
-                  onClick={() => setConfirmDelete(true)}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Delete
-                </Btn>
-              )
+              <Btn
+                type="button"
+                variant="danger"
+                onClick={() => {
+                  const err = onDelete(draft);
+                  if (err) setDeleteError(err);
+                }}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete
+              </Btn>
             ) : (
               <span />
             )}

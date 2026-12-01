@@ -1,4 +1,34 @@
 import { useSyncExternalStore } from "react";
+import {
+  buildMinorFxSnapshot,
+  formatCompactMinorMoney,
+  formatMinorMoney,
+  toMinorUnits,
+} from "./money";
+import type {
+  ActivityLogRecord,
+  CalendarEventRecord,
+  HolidayOverrideEntry,
+  HolidayOverrides,
+  NoteRecord,
+  RecurrencePattern,
+} from "./schemas";
+export type {
+  ActivityLogRecord,
+  CalendarEventRecord,
+  HolidayOverrideEntry,
+  HolidayOverrides,
+  NoteRecord,
+  RecurrencePattern,
+};
+export {
+  SUB_CATEGORIES,
+  inferSubCategory,
+  resolveExpenseSubCategory,
+  subCategoriesFor,
+  summarizeSubCategories,
+  type SubCategorySummaryItem,
+} from "./subcategories";
 
 export const PROJECT_STATUSES = [
   "Inquiry",
@@ -24,15 +54,7 @@ export const CLIENT_SOURCES = [
   "Returning client",
   "Other",
 ];
-import {
-  buildSampleExpenses,
-  rothvanClients,
-  rothvanGoals,
-  rothvanInvoices,
-  rothvanPayments,
-  rothvanProjects,
-  rothvanServices,
-} from "./rothvan-seed";
+type RothvanSeedModule = typeof import("./rothvan-seed");
 
 export const PILLARS = [
   "Branding Design",
@@ -61,6 +83,14 @@ export const PERSONAL_INCOME_SOURCES = [
   "Bonus",
   "Investment",
   "Gift & Refund",
+  "Other",
+] as const;
+export const STUDIO_INCOME_SOURCES = [
+  "Client Payment",
+  "Retainer",
+  "Deposit",
+  "Design Fee",
+  "Refund",
   "Other",
 ] as const;
 export const PERSONAL_INCOME_METHODS = ["Debit", "Credit"] as const;
@@ -132,7 +162,6 @@ export interface Client {
   position?: string;
   address?: string;
   website?: string;
-  taxId?: string;
   preferredContact?: string;
 }
 export interface Service {
@@ -305,6 +334,33 @@ export function getProjectHealth(
   };
 }
 
+export type ProjectWorkflowStepKey =
+  | "inquiry"
+  | "quotation"
+  | "agreement"
+  | "deposit"
+  | "design-iterations"
+  | "client-approve"
+  | "invoice"
+  | "delivery-note"
+  | "final-payment"
+  | "deliver-file"
+  | "done";
+
+export type ProjectWorkflowStepStatus =
+  "pending" | "active" | "completed" | "skipped";
+
+export interface ProjectWorkflowState {
+  stepStates?:
+    | Partial<Record<ProjectWorkflowStepKey, ProjectWorkflowStepStatus>>
+    | undefined;
+  revisionCount?: number | undefined;
+  maxIncludedRevisions?: number | undefined;
+  payAfterCompletion?: boolean | undefined;
+  deliveredFileLink?: string | undefined;
+  deliveredFileDate?: string | undefined;
+}
+
 export interface Project {
   id: string;
   code: string;
@@ -317,8 +373,10 @@ export interface Project {
   delivered: string;
   quote: number;
   artworkCount?: number;
+  notes?: string;
   media?: DesignMedia[];
   featured?: boolean;
+  workflow?: ProjectWorkflowState | undefined;
 }
 export interface Item {
   id: string;
@@ -341,6 +399,28 @@ export const DOCUMENT_TYPES = [
   "Delivery note",
 ] as const;
 export type DocumentType = (typeof DOCUMENT_TYPES)[number];
+export const PAYMENT_MODES = [
+  "standard",
+  "deposit",
+  "pay-upon-completion",
+] as const;
+export type PaymentMode = (typeof PAYMENT_MODES)[number];
+export const PAYMENT_STATUS_OVERRIDES = [
+  "Auto",
+  "Unpaid",
+  "Pay Upon Completion",
+  "Partially Paid",
+  "Paid",
+] as const;
+export type PaymentStatusOverride = (typeof PAYMENT_STATUS_OVERRIDES)[number];
+export const PAYMENT_STATUSES = [
+  "Completed",
+  "Deposit",
+  "Partial",
+  "Final Balance",
+  "Pending",
+] as const;
+export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 export interface Invoice {
   id: string;
   no: string;
@@ -349,6 +429,7 @@ export interface Invoice {
   issue: string;
   due: string;
   currency: Currency;
+  exchangeRate?: number;
   discount: number;
   sent: boolean;
   showSchedule: boolean;
@@ -368,6 +449,9 @@ export interface Invoice {
   clientSignature?: string;
   deliveryMethod?: string;
   deliveryLink?: string;
+  paymentMode?: PaymentMode | undefined;
+  paymentStatusOverride?: PaymentStatusOverride | undefined;
+  sectionOrder?: string[] | undefined;
 }
 export interface Payment {
   id: string;
@@ -375,20 +459,41 @@ export interface Payment {
   date: string;
   amount: number;
   currency: Currency;
+  exchangeRate?: number;
+  usdAmount?: number;
   method: string;
   reference: string;
+  status?: PaymentStatus | undefined;
+  note?: string | undefined;
 }
 export interface Expense {
   id: string;
   date: string;
   projectId: string;
   category: string;
+  subCategory?: string;
   vendor: string;
   description: string;
   amount: number;
   currency: Currency;
+  exchangeRate?: number;
+  usdAmount?: number;
   receipt: string;
   account?: Account;
+  recurrence?: RecurrencePattern;
+}
+export interface AccountTransfer {
+  id: string;
+  date: string;
+  fromScope: Account;
+  toScope: Account;
+  fromAccount: string;
+  toAccount: string;
+  amount: number;
+  currency: Currency;
+  exchangeRate?: number;
+  usdAmount?: number;
+  note: string;
 }
 export interface PersonalIncome {
   id: string;
@@ -398,6 +503,42 @@ export interface PersonalIncome {
   description: string;
   amount: number;
   currency: Currency;
+  exchangeRate?: number;
+  usdAmount?: number;
+}
+export interface StudioIncome {
+  id: string;
+  date: string;
+  source: string;
+  accountMethod: string;
+  method?: string;
+  description: string;
+  amount: number;
+  currency: Currency;
+  reference?: string;
+  receipt?: string;
+  projectId?: string;
+  invoiceId?: string;
+  linkedPaymentId?: string;
+  exchangeRate?: number;
+  usdAmount?: number;
+}
+export type RecurringCadence = "daily" | "weekly" | "monthly" | "yearly";
+export interface RecurringEntry {
+  id: string;
+  scope: Account;
+  kind: "expense" | "income";
+  title: string;
+  amount: number;
+  currency: Currency;
+  categoryOrSource: string;
+  subCategory?: string | undefined;
+  method: string;
+  cadence: RecurringCadence;
+  nextDate: string;
+  lastPostedDate?: string;
+  active: boolean;
+  notes: string;
 }
 export type GoalCadence = "daily" | "monthly" | "yearly";
 export interface GoalContribution {
@@ -429,11 +570,15 @@ export interface Settings {
   abaName: string;
   abaNumber: string;
   khqr: string;
+  bakongAccountId?: string;
+  bakongMerchantName?: string;
+  bakongCity?: string;
   signature: string;
   signatoryName: string;
   signatoryTitle: string;
   dueDays: number;
   khrRate: number;
+  planningReservePct?: number;
   designTerms: { label: string; text: string }[];
   paymentTerms: string[];
   extraRates: { label: string; detail: string; price: string }[];
@@ -442,6 +587,18 @@ export interface Settings {
   workProjects?: string[];
   portfolioHeadline?: string;
   portfolioBio?: string;
+  holidayOverrides?: HolidayOverrides | undefined;
+  notifications?: {
+    inAppPopups?: boolean;
+    webPushEnabled?: boolean;
+    telegramEnabled?: boolean;
+    telegramChatId?: string;
+    dailyBriefWebPush?: boolean;
+    dailyBriefTelegram?: boolean;
+    dailyBriefTime?: string;
+    lastDailyBriefSentDate?: string;
+    webPushSubscribedEndpoint?: string;
+  };
 }
 export type CaseStudyTheme = "obsidian" | "paper" | "slate";
 export type CaseStudyAspect =
@@ -490,8 +647,11 @@ export interface CalendarReminder {
   date: string;
   category: ReminderCategory;
   odoKm?: number;
+  currentOdoKm?: number;
+  intervalKm?: number;
   notifyDaysBefore: number;
   repeatYearly?: boolean;
+  recurrence?: RecurrencePattern;
   notes: string;
   media?: DesignMedia[];
   dismissedForDate?: string;
@@ -508,7 +668,10 @@ export interface LearnedReceiptRule {
   updatedAt: string;
 }
 
+export const SCHEMA_VERSION = 8;
+
 export interface DB {
+  schemaVersion?: number;
   clients: Client[];
   services: Service[];
   projects: Project[];
@@ -516,18 +679,31 @@ export interface DB {
   payments: Payment[];
   expenses: Expense[];
   personalIncome: PersonalIncome[];
+  studioIncome?: StudioIncome[];
+  transfers?: AccountTransfer[];
   workTasks: WorkTask[];
   reminders?: CalendarReminder[];
   learnedReceiptRules?: LearnedReceiptRule[];
   goals: Goal[];
+  recurringEntries?: RecurringEntry[];
   settings: Settings;
   categoryLimits?: Record<string, number>;
   caseStudies?: Record<string, CaseStudyDoc>;
+  notes?: NoteRecord[];
+  events?: CalendarEventRecord[];
+  activityLog?: ActivityLogRecord[];
+  lastBackupAt?: string;
 }
 
 export const uid = () =>
   Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
-export const today = () => new Date().toISOString().slice(0, 10);
+export const today = () => {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
 export const addDays = (d: string, n: number) => {
   const x = new Date(d + "T00:00:00Z");
   x.setUTCDate(x.getUTCDate() + n);
@@ -544,11 +720,15 @@ const defaultSettings: Settings = {
   abaName: "Vannaroth Neou",
   abaNumber: "",
   khqr: "",
+  bakongAccountId: "",
+  bakongMerchantName: "RothVan Design",
+  bakongCity: "Phnom Penh",
   signature: "",
   signatoryName: "Neou Vannaroth",
   signatoryTitle: "Design Manager, RothVan Design",
   dueDays: 28,
   khrRate: 4100,
+  planningReservePct: 0,
   ownerName: "Roth",
   designTerms: [
     {
@@ -603,7 +783,33 @@ const defaultSettings: Settings = {
     "Selected commercial branding, packaging, campaign visuals, and spatial design delivered across full-time teams and independent studio engagements.",
 };
 
-function seed(): DB {
+export function emptyDB(): DB {
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    clients: [],
+    services: [],
+    projects: [],
+    invoices: [],
+    payments: [],
+    expenses: [],
+    personalIncome: [],
+    studioIncome: [],
+    transfers: [],
+    workTasks: [],
+    reminders: [],
+    learnedReceiptRules: [],
+    goals: [],
+    settings: { ...defaultSettings },
+    categoryLimits: {},
+    caseStudies: {},
+    notes: [],
+    events: [],
+    activityLog: [],
+    lastBackupAt: "",
+  };
+}
+
+function buildSeedDB(mod: RothvanSeedModule): DB {
   const m = (n: number, day = 10) => {
     const now = new Date();
     const d = new Date(
@@ -612,124 +818,637 @@ function seed(): DB {
     return d.toISOString().slice(0, 10);
   };
   return {
-    clients: rothvanClients.map((c) => ({ ...c })),
-    services: rothvanServices.map((s) => ({ ...s })),
-    projects: rothvanProjects.map((p) => ({ ...p })),
-    invoices: rothvanInvoices.map((i) => ({
+    schemaVersion: SCHEMA_VERSION,
+    clients: mod.rothvanClients.map((c) => ({ ...c })),
+    services: mod.rothvanServices.map((s) => ({ ...s })),
+    projects: mod.rothvanProjects.map((p) => ({ ...p })),
+    invoices: mod.rothvanInvoices.map((i) => ({
       ...i,
       items: i.items.map((it) => ({ ...it })),
       images: i.images.map((im) => ({ ...im })),
     })),
-    payments: rothvanPayments.map((p) => ({ ...p })),
-    expenses: buildSampleExpenses(m),
+    payments: mod.rothvanPayments.map((p) => ({ ...p })),
+    expenses: mod.buildSampleExpenses(m),
     personalIncome: [],
+    studioIncome: [],
+    transfers: [],
     workTasks: [],
     reminders: [],
     learnedReceiptRules: [],
-    goals: rothvanGoals.map((g) => ({ ...g })),
+    goals: mod.rothvanGoals.map((g) => ({ ...g })),
     settings: { ...defaultSettings },
     categoryLimits: {},
     caseStudies: {},
+    notes: [],
+    events: [],
+    activityLog: [],
+    lastBackupAt: "",
   };
 }
 
-const KEY = "rothvan-studio-v3";
+let cachedSeedModule: RothvanSeedModule | null = null;
+let seedModulePromise: Promise<RothvanSeedModule> | null = null;
+
+export function registerSeedModule(mod: RothvanSeedModule | null) {
+  cachedSeedModule = mod;
+}
+
+export async function loadSeedModule(): Promise<RothvanSeedModule> {
+  if (cachedSeedModule) return cachedSeedModule;
+  if (!seedModulePromise) {
+    seedModulePromise = import("./rothvan-seed")
+      .then((mod) => {
+        cachedSeedModule = mod;
+        return mod;
+      })
+      .finally(() => {
+        seedModulePromise = null;
+      });
+  }
+  return seedModulePromise;
+}
+
+function seed(): DB {
+  return cachedSeedModule ? buildSeedDB(cachedSeedModule) : emptyDB();
+}
+
+export const KEY = "rothvan-studio-v3";
 const PREV_KEY = "rothvan-studio-v2";
 const LEGACY_KEY = "rothvan-studio-v1";
-let state: DB = seed();
+export const PRE_RESTORE_KEY = "rothvan-studio-pre-restore";
+
+export interface PersistStatus {
+  dirty: boolean;
+  lastError: string | null;
+  lastSavedAt: string | null;
+  quotaExceeded: boolean;
+}
+
+let state: DB = emptyDB();
 let loaded = false;
+let mutatedBeforeSeed = false;
 const listeners = new Set<() => void>();
+const persistListeners = new Set<() => void>();
+let persistStatus: PersistStatus = {
+  dirty: false,
+  lastError: null,
+  lastSavedAt: null,
+  quotaExceeded: false,
+};
+
+function updatePersistStatus(next: PersistStatus) {
+  persistStatus = next;
+  persistListeners.forEach((l) => l());
+}
+
+export function getPersistStatus(): PersistStatus {
+  return persistStatus;
+}
+
+export function subscribePersistStatus(fn: () => void): () => void {
+  persistListeners.add(fn);
+  return () => persistListeners.delete(fn);
+}
+
+export function usePersistStatus(): PersistStatus {
+  return useSyncExternalStore(
+    subscribePersistStatus,
+    getPersistStatus,
+    getPersistStatus,
+  );
+}
+
+function sanitizeMoneyAmount(n: unknown): number {
+  const num = Number(n);
+  return Number.isFinite(num) && num >= 0 ? num : 0;
+}
+
+function sanitizeCurrency(c: unknown): Currency {
+  return c === "KHR" ? "KHR" : "USD";
+}
+
+function sanitizeIsoDate(d: unknown, fallback = today()): string {
+  if (typeof d !== "string") return fallback;
+
+  const match = d.trim().match(/^(\d{4})-(\d{2})-(\d{2})(?:$|T)/);
+  if (!match) return fallback;
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const isLeapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const daysInMonth = [
+    31,
+    isLeapYear ? 29 : 28,
+    31,
+    30,
+    31,
+    30,
+    31,
+    31,
+    30,
+    31,
+    30,
+    31,
+  ][month - 1];
+
+  if (
+    year < 1 ||
+    month < 1 ||
+    month > 12 ||
+    !daysInMonth ||
+    day < 1 ||
+    day > daysInMonth
+  ) {
+    return fallback;
+  }
+
+  return `${match[1]}-${match[2]}-${match[3]}`;
+}
+
+const CORE_SEED_ARRAYS = [
+  "clients",
+  "services",
+  "projects",
+  "invoices",
+  "payments",
+  "expenses",
+  "goals",
+] as const;
+
+function needsSeedFallback(p: Record<string, unknown>): boolean {
+  return CORE_SEED_ARRAYS.some((key) => !Array.isArray(p[key]));
+}
+
+export function migrateAndValidateDB(raw: unknown, fallbackSeed?: DB): DB {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error("Invalid RothVan database payload.");
+  }
+  const p = raw as Record<string, unknown>;
+  const seeded = needsSeedFallback(p) ? (fallbackSeed ?? seed()) : emptyDB();
+
+  const rawSettings =
+    p["settings"] &&
+    typeof p["settings"] === "object" &&
+    !Array.isArray(p["settings"])
+      ? (p["settings"] as Partial<Settings>)
+      : {};
+
+  const khrRate = safeKhrRate(rawSettings.khrRate);
+  const reserveRaw = Number(rawSettings.planningReservePct);
+  const planningReservePct =
+    Number.isFinite(reserveRaw) && reserveRaw >= 0
+      ? Math.min(50, Math.round(reserveRaw * 10) / 10)
+      : 0;
+
+  const rawOverrides = rawSettings.holidayOverrides;
+  const holidayOverrides: HolidayOverrides | undefined =
+    rawOverrides && typeof rawOverrides === "object"
+      ? {
+          hiddenIds: Array.isArray(rawOverrides.hiddenIds)
+            ? rawOverrides.hiddenIds.filter(
+                (id): id is string => typeof id === "string" && id.length > 0,
+              )
+            : [],
+          custom: Array.isArray(rawOverrides.custom)
+            ? rawOverrides.custom.filter(
+                (entry): entry is HolidayOverrideEntry =>
+                  Boolean(entry) &&
+                  typeof entry === "object" &&
+                  typeof entry.id === "string" &&
+                  typeof entry.date === "string" &&
+                  /^\d{4}-\d{2}-\d{2}$/.test(entry.date) &&
+                  typeof entry.title === "string" &&
+                  entry.title.trim().length > 0,
+              )
+            : [],
+        }
+      : undefined;
+
+  const settings: Settings = {
+    ...defaultSettings,
+    ...rawSettings,
+    dueDays: Math.max(
+      0,
+      Number.isFinite(Number(rawSettings.dueDays))
+        ? Number(rawSettings.dueDays)
+        : defaultSettings.dueDays,
+    ),
+    khrRate,
+    planningReservePct,
+    ...(holidayOverrides ? { holidayOverrides } : {}),
+    workProjects:
+      Array.isArray(rawSettings.workProjects) &&
+      rawSettings.workProjects.length > 0
+        ? rawSettings.workProjects
+        : [...DEFAULT_WORK_PROJECTS],
+  };
+
+  const rawServices = Array.isArray(p["services"])
+    ? (p["services"] as Service[])
+    : seeded.services;
+
+  const stampMissingFx = <
+    T extends {
+      amount: number;
+      currency: Currency;
+      exchangeRate?: number;
+      usdAmount?: number;
+    },
+  >(
+    item: T,
+  ): T => {
+    const cleanAmt = sanitizeMoneyAmount(item.amount);
+    const cur = sanitizeCurrency(item.currency);
+    const rate =
+      typeof item.exchangeRate === "number" &&
+      Number.isFinite(item.exchangeRate) &&
+      item.exchangeRate > 0
+        ? item.exchangeRate
+        : khrRate;
+    const usd =
+      typeof item.usdAmount === "number" &&
+      Number.isFinite(item.usdAmount) &&
+      item.usdAmount >= 0
+        ? item.usdAmount
+        : cur === "KHR"
+          ? Math.round((cleanAmt / rate) * 100) / 100
+          : Math.round(cleanAmt * 100) / 100;
+    return {
+      ...item,
+      amount: cleanAmt,
+      currency: cur,
+      exchangeRate: rate,
+      usdAmount: usd,
+    };
+  };
+
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    clients: Array.isArray(p["clients"])
+      ? (p["clients"] as Client[])
+      : seeded.clients,
+    services: rawServices.map((s) => ({
+      ...s,
+      pillar: normalizeServicePillar(s.pillar),
+    })),
+    projects: (Array.isArray(p["projects"])
+      ? (p["projects"] as Project[])
+      : seeded.projects
+    ).map((proj) => ({
+      ...proj,
+      ...(typeof proj.notes === "string" ? { notes: proj.notes } : {}),
+      ...(proj.workflow && typeof proj.workflow === "object"
+        ? {
+            workflow: {
+              ...proj.workflow,
+              revisionCount: Math.max(
+                0,
+                Number(proj.workflow.revisionCount) || 0,
+              ),
+              maxIncludedRevisions: Math.max(
+                1,
+                Number(proj.workflow.maxIncludedRevisions) || 3,
+              ),
+              payAfterCompletion: Boolean(proj.workflow.payAfterCompletion),
+            },
+          }
+        : {}),
+    })),
+    invoices: Array.isArray(p["invoices"])
+      ? (p["invoices"] as Invoice[]).map((inv) => ({
+          ...inv,
+          currency: sanitizeCurrency(inv.currency),
+          exchangeRate:
+            typeof inv.exchangeRate === "number" &&
+            Number.isFinite(inv.exchangeRate) &&
+            inv.exchangeRate > 0
+              ? inv.exchangeRate
+              : khrRate,
+          items: Array.isArray(inv.items) ? inv.items : [],
+          images: Array.isArray(inv.images) ? inv.images : [],
+          ...(inv.paymentMode ? { paymentMode: inv.paymentMode } : {}),
+          ...(inv.paymentStatusOverride
+            ? { paymentStatusOverride: inv.paymentStatusOverride }
+            : {}),
+          ...(Array.isArray(inv.sectionOrder)
+            ? { sectionOrder: inv.sectionOrder }
+            : {}),
+        }))
+      : seeded.invoices,
+    payments: Array.isArray(p["payments"])
+      ? (p["payments"] as Payment[]).map((pay) =>
+          stampMissingFx({
+            ...pay,
+            date: sanitizeIsoDate(pay.date),
+            ...(pay.status ? { status: pay.status } : {}),
+            ...(typeof pay.note === "string" ? { note: pay.note } : {}),
+          }),
+        )
+      : seeded.payments,
+    expenses: Array.isArray(p["expenses"])
+      ? (p["expenses"] as Expense[]).map((e) => {
+          const rec: RecurrencePattern =
+            e.recurrence === "daily" ||
+            e.recurrence === "weekly" ||
+            e.recurrence === "monthly" ||
+            e.recurrence === "yearly" ||
+            e.recurrence === "none"
+              ? e.recurrence
+              : "none";
+          return stampMissingFx({
+            ...e,
+            date: sanitizeIsoDate(e.date),
+            account: e.account === "Personal" ? "Personal" : "Studio",
+            recurrence: rec,
+          });
+        })
+      : seeded.expenses,
+    personalIncome: Array.isArray(p["personalIncome"])
+      ? (p["personalIncome"] as PersonalIncome[]).map((inc) =>
+          stampMissingFx({
+            ...inc,
+            date: sanitizeIsoDate(inc.date),
+          }),
+        )
+      : [],
+    studioIncome: Array.isArray(p["studioIncome"])
+      ? (p["studioIncome"] as StudioIncome[]).map((si) =>
+          stampMissingFx({
+            ...si,
+            date: sanitizeIsoDate(si.date),
+          }),
+        )
+      : [],
+    transfers: Array.isArray(p["transfers"])
+      ? (p["transfers"] as AccountTransfer[]).map((tr) =>
+          stampMissingFx({
+            ...tr,
+            date: sanitizeIsoDate(tr.date),
+            fromScope: tr.fromScope === "Personal" ? "Personal" : "Studio",
+            toScope: tr.toScope === "Studio" ? "Studio" : "Personal",
+            fromAccount: tr.fromAccount?.trim() || "Debit",
+            toAccount: tr.toAccount?.trim() || "Debit",
+            note: tr.note ?? "",
+          }),
+        )
+      : [],
+    workTasks: Array.isArray(p["workTasks"])
+      ? (p["workTasks"] as WorkTask[]).map((t) => ({
+          ...t,
+          projectName: t.projectName ?? t.company ?? "",
+          startDate: t.startDate ?? "",
+          conceptOnly: Boolean(t.conceptOnly),
+          featured: Boolean(t.featured),
+          media: Array.isArray(t.media) ? t.media : [],
+          artworkCount: Math.max(1, Number(t.artworkCount) || 1),
+        }))
+      : [],
+    reminders: Array.isArray(p["reminders"])
+      ? (p["reminders"] as CalendarReminder[]).map((rm) => {
+          const rec: RecurrencePattern =
+            rm.recurrence === "daily" ||
+            rm.recurrence === "weekly" ||
+            rm.recurrence === "monthly" ||
+            rm.recurrence === "yearly" ||
+            rm.recurrence === "none"
+              ? rm.recurrence
+              : rm.repeatYearly
+                ? "yearly"
+                : "none";
+          return {
+            ...rm,
+            notifyDaysBefore: Math.max(0, Number(rm.notifyDaysBefore) || 0),
+            recurrence: rec,
+            repeatYearly: rec === "yearly" || Boolean(rm.repeatYearly),
+            media: Array.isArray(rm.media) ? rm.media : [],
+          };
+        })
+      : [],
+    learnedReceiptRules: Array.isArray(p["learnedReceiptRules"])
+      ? (p["learnedReceiptRules"] as LearnedReceiptRule[])
+      : [],
+    goals: Array.isArray(p["goals"]) ? (p["goals"] as Goal[]) : seeded.goals,
+    recurringEntries: Array.isArray(p["recurringEntries"])
+      ? (p["recurringEntries"] as RecurringEntry[]).map((re) => {
+          const cadence: RecurringCadence =
+            re.cadence === "daily" ||
+            re.cadence === "weekly" ||
+            re.cadence === "yearly"
+              ? re.cadence
+              : "monthly";
+          return {
+            ...re,
+            id: re.id?.trim() || uid(),
+            scope: re.scope === "Personal" ? "Personal" : "Studio",
+            kind: re.kind === "income" ? "income" : "expense",
+            title: re.title?.trim() || re.categoryOrSource || "Recurring item",
+            amount: sanitizeMoneyAmount(re.amount),
+            currency: sanitizeCurrency(re.currency),
+            categoryOrSource: re.categoryOrSource?.trim() || "Other",
+            method: re.method?.trim() || "Debit",
+            cadence,
+            nextDate: sanitizeIsoDate(re.nextDate),
+            ...(re.lastPostedDate
+              ? { lastPostedDate: sanitizeIsoDate(re.lastPostedDate) }
+              : {}),
+            active: re.active !== false,
+            notes: re.notes ?? "",
+          };
+        })
+      : [],
+    settings,
+    categoryLimits:
+      p["categoryLimits"] &&
+      typeof p["categoryLimits"] === "object" &&
+      !Array.isArray(p["categoryLimits"])
+        ? { ...(p["categoryLimits"] as Record<string, number>) }
+        : {},
+    caseStudies:
+      p["caseStudies"] &&
+      typeof p["caseStudies"] === "object" &&
+      !Array.isArray(p["caseStudies"])
+        ? (p["caseStudies"] as Record<string, CaseStudyDoc>)
+        : {},
+    notes: Array.isArray(p["notes"]) ? (p["notes"] as NoteRecord[]) : [],
+    events: Array.isArray(p["events"])
+      ? (p["events"] as CalendarEventRecord[]).map((ev) => ({
+          ...ev,
+          allDay: ev.allDay ?? true,
+          scope:
+            ev.scope === "Studio" ||
+            ev.scope === "Personal" ||
+            ev.scope === "Work"
+              ? ev.scope
+              : "Work",
+          kind:
+            ev.kind === "milestone" ||
+            ev.kind === "deadline" ||
+            ev.kind === "holiday"
+              ? ev.kind
+              : "event",
+          recurrence: ev.recurrence ?? "none",
+          notifyDaysBefore: Math.max(0, Number(ev.notifyDaysBefore) || 0),
+          notes: ev.notes ?? "",
+        }))
+      : [],
+    activityLog: Array.isArray(p["activityLog"])
+      ? (p["activityLog"] as ActivityLogRecord[])
+      : [],
+    lastBackupAt:
+      typeof p["lastBackupAt"] === "string"
+        ? p["lastBackupAt"]
+        : typeof rawSettings === "object" &&
+            "lastBackupAt" in rawSettings &&
+            typeof (rawSettings as { lastBackupAt?: unknown }).lastBackupAt ===
+              "string"
+          ? (rawSettings as { lastBackupAt: string }).lastBackupAt
+          : "",
+  };
+}
 
 function load() {
   if (loaded || typeof window === "undefined") return;
   loaded = true;
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw =
+      localStorage.getItem(KEY) ??
+      localStorage.getItem(PREV_KEY) ??
+      localStorage.getItem(LEGACY_KEY);
     if (raw) {
-      const p = JSON.parse(raw);
-      const seeded = seed();
-      const rawServices = Array.isArray(p.services)
-        ? (p.services as Service[])
-        : seeded.services;
-      state = {
-        ...seeded,
-        ...p,
-        personalIncome: Array.isArray(p.personalIncome)
-          ? (p.personalIncome as PersonalIncome[])
-          : [],
-        workTasks: Array.isArray(p.workTasks)
-          ? (p.workTasks as WorkTask[]).map((t) => ({
-              ...t,
-              projectName: t.projectName ?? t.company ?? "",
-              startDate: t.startDate ?? "",
-              conceptOnly: Boolean(t.conceptOnly),
-              featured: Boolean(t.featured),
-              media: Array.isArray(t.media) ? t.media : [],
-              artworkCount: Math.max(1, Number(t.artworkCount) || 1),
-            }))
-          : [],
-        reminders: Array.isArray(p.reminders)
-          ? (p.reminders as CalendarReminder[]).map((rm) => ({
-              ...rm,
-              notifyDaysBefore: Math.max(0, Number(rm.notifyDaysBefore) || 0),
-              media: Array.isArray(rm.media) ? rm.media : [],
-            }))
-          : [],
-        learnedReceiptRules: Array.isArray(p.learnedReceiptRules)
-          ? (p.learnedReceiptRules as LearnedReceiptRule[])
-          : [],
-        services: rawServices.map((s) => ({
-          ...s,
-          pillar: normalizeServicePillar(s.pillar),
-        })),
-        settings: {
-          ...defaultSettings,
-          ...p.settings,
-          workProjects:
-            Array.isArray(p.settings?.workProjects) &&
-            p.settings.workProjects.length > 0
-              ? (p.settings.workProjects as string[])
-              : [...DEFAULT_WORK_PROJECTS],
-        },
-        categoryLimits: { ...(p.categoryLimits ?? {}) },
-        caseStudies:
-          p.caseStudies && typeof p.caseStudies === "object"
-            ? (p.caseStudies as Record<string, CaseStudyDoc>)
-            : {},
-      };
+      const parsed: unknown = JSON.parse(raw);
+      state = migrateAndValidateDB(parsed);
+      if (
+        parsed &&
+        typeof parsed === "object" &&
+        !Array.isArray(parsed) &&
+        needsSeedFallback(parsed as Record<string, unknown>) &&
+        !cachedSeedModule
+      ) {
+        void loadSeedModule()
+          .then((mod) => {
+            if (mutatedBeforeSeed) return;
+            state = migrateAndValidateDB(parsed, buildSeedDB(mod));
+            listeners.forEach((l) => l());
+          })
+          .catch((err) => {
+            console.warn("RothVan seed fallback warning:", err);
+          });
+      }
       return;
     }
-    const prevRaw =
-      localStorage.getItem(PREV_KEY) ?? localStorage.getItem(LEGACY_KEY);
-    if (prevRaw) {
-      const lp = JSON.parse(prevRaw);
-      if (lp?.settings) {
-        state = {
-          ...seed(),
-          settings: { ...defaultSettings, ...lp.settings },
-        };
-      }
+
+    if (cachedSeedModule) {
+      state = buildSeedDB(cachedSeedModule);
+    } else {
+      void loadSeedModule()
+        .then((mod) => {
+          if (mutatedBeforeSeed) return;
+          state = buildSeedDB(mod);
+          listeners.forEach((l) => l());
+        })
+        .catch((err) => {
+          console.warn("RothVan initial seed warning:", err);
+        });
     }
-  } catch {
-    /* ignore */
+  } catch (err) {
+    updatePersistStatus({
+      ...persistStatus,
+      lastError:
+        err instanceof Error
+          ? `Could not read saved browser data: ${err.message}`
+          : "Could not read saved browser data.",
+    });
   }
 }
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
 let persistDirty = false;
 let persistHooksAttached = false;
 
-export function flushDB() {
-  if (!persistDirty || typeof window === "undefined") return;
+export function flushDB(): boolean {
+  if (!persistDirty || typeof window === "undefined") return true;
   if (persistTimer !== null) {
     clearTimeout(persistTimer);
     persistTimer = null;
   }
-  persistDirty = false;
   try {
     localStorage.setItem(KEY, JSON.stringify(state));
-  } catch {
-    console.warn("Local storage capacity reached.");
+    persistDirty = false;
+    updatePersistStatus({
+      dirty: false,
+      lastError: null,
+      lastSavedAt: new Date().toISOString(),
+      quotaExceeded: false,
+    });
+    return true;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const quotaExceeded =
+      (err instanceof Error && err.name === "QuotaExceededError") ||
+      /quota|storage|exceeded/i.test(msg);
+    updatePersistStatus({
+      dirty: true,
+      lastError: quotaExceeded
+        ? "Browser localStorage quota reached. Changes remain in memory until you free space or download a backup."
+        : `Failed to save changes locally: ${msg}`,
+      lastSavedAt: persistStatus.lastSavedAt,
+      quotaExceeded,
+    });
+    console.warn("RothVan persistence warning:", err);
+    return false;
   }
+}
+
+export function retryPersistDB(): boolean {
+  if (typeof window === "undefined") return true;
+  persistDirty = true;
+  return flushDB();
+}
+
+export function savePreRestoreSnapshot(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    localStorage.setItem(PRE_RESTORE_KEY, JSON.stringify(getDB()));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function hasPreRestoreSnapshot(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return Boolean(localStorage.getItem(PRE_RESTORE_KEY));
+  } catch {
+    return false;
+  }
+}
+
+export function restorePreRestoreSnapshot(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const raw = localStorage.getItem(PRE_RESTORE_KEY);
+    if (!raw) return false;
+    const restored = migrateAndValidateDB(JSON.parse(raw));
+    setDB(() => restored);
+    return flushDB();
+  } catch {
+    return false;
+  }
+}
+
+export function collectReferencedMediaIds(db: DB): Set<string> {
+  const ids = new Set<string>();
+  for (const p of db.projects) {
+    for (const m of p.media ?? []) if (m.id) ids.add(m.id);
+  }
+  for (const t of db.workTasks ?? []) {
+    for (const m of t.media ?? []) if (m.id) ids.add(m.id);
+  }
+  for (const r of db.reminders ?? []) {
+    for (const m of r.media ?? []) if (m.id) ids.add(m.id);
+  }
+  return ids;
 }
 
 function schedulePersist() {
@@ -737,8 +1456,12 @@ function schedulePersist() {
   persistDirty = true;
   if (!persistHooksAttached) {
     persistHooksAttached = true;
-    window.addEventListener("pagehide", flushDB);
-    window.addEventListener("beforeunload", flushDB);
+    window.addEventListener("pagehide", () => {
+      flushDB();
+    });
+    window.addEventListener("beforeunload", () => {
+      flushDB();
+    });
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") flushDB();
     });
@@ -746,7 +1469,25 @@ function schedulePersist() {
   if (persistTimer !== null) {
     clearTimeout(persistTimer);
   }
-  persistTimer = setTimeout(flushDB, 140);
+  persistTimer = setTimeout(() => {
+    flushDB();
+  }, 140);
+}
+
+type RepositoryPersistSink = (next: DB, prev: DB) => void;
+let repositoryPersistSink: RepositoryPersistSink | null = null;
+
+export function registerRepositoryPersistSink(
+  sink: RepositoryPersistSink | null,
+) {
+  repositoryPersistSink = sink;
+}
+
+export function hydrateStoreSnapshot(snapshot: DB, markLoaded = true) {
+  if (markLoaded) loaded = true;
+  mutatedBeforeSeed = true;
+  state = snapshot;
+  listeners.forEach((l) => l());
 }
 
 export function getDB() {
@@ -755,13 +1496,32 @@ export function getDB() {
 }
 export function setDB(fn: (d: DB) => DB) {
   load();
+  const prev = state;
+  mutatedBeforeSeed = true;
   state = fn(state);
   listeners.forEach((l) => l());
+  if (repositoryPersistSink) {
+    try {
+      repositoryPersistSink(state, prev);
+    } catch (err) {
+      console.warn("RothVan repository sink warning:", err);
+    }
+  }
   schedulePersist();
 }
-export function resetDB() {
-  setDB(() => seed());
+export async function resetDBAsync(): Promise<void> {
+  const mod = cachedSeedModule ?? (await loadSeedModule());
+  setDB(() => buildSeedDB(mod));
   flushDB();
+}
+export function resetDB() {
+  const mod = cachedSeedModule;
+  if (mod) {
+    setDB(() => buildSeedDB(mod));
+    flushDB();
+    return;
+  }
+  void resetDBAsync();
 }
 export function useDB<T>(sel: (d: DB) => T): T {
   return useSyncExternalStore(
@@ -806,14 +1566,75 @@ export function invoiceTotals(inv: Pick<Invoice, "items" | "discount">) {
   const discountAmt = subtotal * (pct / 100);
   return { subtotal, discountAmt, total: subtotal - discountAmt };
 }
-export const toUSD = (amount: number, cur: Currency, rate: number) =>
-  cur === "KHR" ? amount / (rate || 4100) : amount;
+export function safeKhrRate(rate?: number | null): number {
+  return typeof rate === "number" && Number.isFinite(rate) && rate > 0
+    ? rate
+    : 4100;
+}
+
+export const toUSD = (amount: number, cur: Currency, rate: number) => {
+  const clean = Number.isFinite(amount) ? amount : 0;
+  return cur === "KHR" ? clean / safeKhrRate(rate) : clean;
+};
+
+export function recordToUSD(
+  rec: {
+    amount: number;
+    currency: Currency;
+    exchangeRate?: number;
+    usdAmount?: number;
+  },
+  fallbackRate: number,
+): number {
+  const amt = Number.isFinite(rec.amount) ? rec.amount : 0;
+  if (rec.currency === "USD") return amt;
+  if (
+    typeof rec.usdAmount === "number" &&
+    Number.isFinite(rec.usdAmount) &&
+    rec.usdAmount >= 0 &&
+    (amt > 0 || rec.usdAmount === 0)
+  ) {
+    return rec.usdAmount;
+  }
+  return toUSD(
+    amt,
+    rec.currency,
+    safeKhrRate(rec.exchangeRate ?? fallbackRate),
+  );
+}
+
+export function stampFxSnapshot<
+  T extends {
+    amount: number;
+    currency: Currency;
+    exchangeRate?: number;
+    usdAmount?: number;
+  },
+>(rec: T, currentRate: number, preserveRate = true): T {
+  const snap = buildMinorFxSnapshot({
+    amount: rec.amount,
+    currency: rec.currency,
+    exchangeRate: rec.exchangeRate,
+    fallbackRate: currentRate,
+    preserveExistingRate: preserveRate,
+  });
+  return {
+    ...rec,
+    amount: snap.amount,
+    exchangeRate: snap.exchangeRate,
+    usdAmount: snap.usdAmount,
+  };
+}
+
 interface LedgerIndex {
   invIds: Set<string>;
   paymentsByInvoice: Map<string, Payment[]>;
   invoicePaymentsAll: Payment[];
   invoicePaymentsByMonth: Map<string, Payment[]>;
   invoicePaymentsByDay: Map<string, Payment[]>;
+  studioIncomeAll: StudioIncome[];
+  studioIncomeByMonth: Map<string, StudioIncome[]>;
+  studioIncomeByDay: Map<string, StudioIncome[]>;
   studioExpensesAll: Expense[];
   personalExpensesAll: Expense[];
   studioExpensesByMonth: Map<string, Expense[]>;
@@ -857,9 +1678,13 @@ function getLedgerIndex(db: DB): LedgerIndex {
   const invoicePaymentsAll: Payment[] = [];
   const invoicePaymentsByMonth = new Map<string, Payment[]>();
   const invoicePaymentsByDay = new Map<string, Payment[]>();
+  const studioIncomeAll: StudioIncome[] = [];
+  const studioIncomeByMonth = new Map<string, StudioIncome[]>();
+  const studioIncomeByDay = new Map<string, StudioIncome[]>();
   const latestDateByMonth = new Map<string, string>();
   let earliestYM = today().slice(0, 7);
 
+  const paymentIds = new Set(db.payments.map((p) => p.id));
   for (const p of db.payments) {
     pushMap(paymentsByInvoice, p.invoiceId, p);
     if (p.date.length >= 7) {
@@ -873,6 +1698,19 @@ function getLedgerIndex(db: DB): LedgerIndex {
         pushMap(invoicePaymentsByMonth, ym, p);
         pushMap(invoicePaymentsByDay, p.date, p);
       }
+    }
+  }
+
+  for (const si of db.studioIncome ?? []) {
+    // Auto-created StudioIncome entries mirror invoice payments; skip here so cash aggregators never double-count.
+    if (isLinkedPaymentStudioIncome(si, paymentIds)) continue;
+    studioIncomeAll.push(si);
+    if (/^\d{4}-\d{2}/.test(si.date)) {
+      const ym = si.date.slice(0, 7);
+      if (ym < earliestYM) earliestYM = ym;
+      noteLatest(latestDateByMonth, si.date);
+      pushMap(studioIncomeByMonth, ym, si);
+      pushMap(studioIncomeByDay, si.date, si);
     }
   }
 
@@ -920,6 +1758,9 @@ function getLedgerIndex(db: DB): LedgerIndex {
     invoicePaymentsAll,
     invoicePaymentsByMonth,
     invoicePaymentsByDay,
+    studioIncomeAll,
+    studioIncomeByMonth,
+    studioIncomeByDay,
     studioExpensesAll,
     personalExpensesAll,
     studioExpensesByMonth,
@@ -936,15 +1777,17 @@ function getLedgerIndex(db: DB): LedgerIndex {
 }
 
 export function invoicePaid(inv: Invoice, payments: Payment[], rate: number) {
+  const baseRate = safeKhrRate(inv.exchangeRate ?? rate);
   let sum = 0;
   for (const p of payments) {
     if (p.invoiceId !== inv.id) continue;
+    const payRate = safeKhrRate(p.exchangeRate ?? baseRate);
     sum +=
       p.currency === inv.currency
         ? p.amount
         : inv.currency === "USD"
-          ? toUSD(p.amount, p.currency, rate)
-          : p.amount * rate;
+          ? recordToUSD(p, payRate)
+          : p.amount * payRate;
   }
   return sum;
 }
@@ -1025,20 +1868,47 @@ export function invoiceView(inv: Invoice, db: DB) {
   const t = invoiceTotals(inv);
   const idx = getLedgerIndex(db);
   const invPayments = idx.paymentsByInvoice.get(inv.id) ?? [];
-  const paid = isInvoice(inv)
-    ? invoicePaid(inv, invPayments, db.settings.khrRate)
+  const r = safeKhrRate(inv.exchangeRate ?? db.settings.khrRate);
+  const paid = isInvoice(inv) ? invoicePaid(inv, invPayments, r) : 0;
+  const paidUSD = isInvoice(inv)
+    ? invPayments.reduce((s, p) => s + recordToUSD(p, r), 0)
     : 0;
+  const balance = isInvoice(inv) ? Math.max(0, t.total - paid) : 0;
   const status = invoiceStatus(inv, paid);
-  const r = db.settings.khrRate;
+  const paidPct =
+    isInvoice(inv) && t.total > 0.005
+      ? Math.min(100, Math.round((paid / t.total) * 100))
+      : 0;
+  let paymentStatusLabel: string = status;
+  if (isInvoice(inv)) {
+    const override = inv.paymentStatusOverride;
+    if (override && override !== "Auto") {
+      paymentStatusLabel =
+        override === "Partially Paid" && paidPct > 0
+          ? `Partially Paid (${paidPct}%)`
+          : override;
+    } else if (t.total > 0 && balance <= 0.005) {
+      paymentStatusLabel = "Paid";
+    } else if (paid > 0.005) {
+      paymentStatusLabel = `Partially Paid (${paidPct}%)`;
+    } else if (inv.paymentMode === "pay-upon-completion") {
+      paymentStatusLabel = "Pay Upon Completion";
+    } else {
+      paymentStatusLabel = "Unpaid";
+    }
+  }
   return {
     ...t,
     paid,
-    balance: isInvoice(inv) ? Math.max(0, t.total - paid) : 0,
+    totalPaid: paid,
+    paidUSD,
+    paidPct,
+    balance,
+    remainingBalance: balance,
     status,
+    paymentStatusLabel,
     totalUSD: isInvoice(inv) ? toUSD(t.total, inv.currency, r) : 0,
-    balanceUSD: isInvoice(inv)
-      ? toUSD(Math.max(0, t.total - paid), inv.currency, r)
-      : 0,
+    balanceUSD: isInvoice(inv) ? toUSD(balance, inv.currency, r) : 0,
   };
 }
 
@@ -1049,21 +1919,29 @@ export const expenseCategoriesFor = (account: Account) =>
   account === "Personal" ? PERSONAL_CATEGORIES : EXPENSE_CATEGORIES;
 export function cashReceived(db: DB, period: string) {
   const idx = getLedgerIndex(db);
-  const r = db.settings.khrRate;
-  const source =
+  const r = safeKhrRate(db.settings.khrRate);
+  const paySource =
     period.length === 7
       ? (idx.invoicePaymentsByMonth.get(period) ?? [])
       : idx.invoicePaymentsAll;
   let sum = 0;
-  for (const p of source) {
+  for (const p of paySource) {
     if (period && period.length !== 7 && !p.date.startsWith(period)) continue;
-    sum += toUSD(p.amount, p.currency, r);
+    sum += recordToUSD(p, r);
+  }
+  const studioIncSource =
+    period.length === 7
+      ? (idx.studioIncomeByMonth.get(period) ?? [])
+      : idx.studioIncomeAll;
+  for (const si of studioIncSource) {
+    if (period && period.length !== 7 && !si.date.startsWith(period)) continue;
+    sum += recordToUSD(si, r);
   }
   return sum;
 }
 export function expenseTotal(db: DB, account: Account, period: string) {
   const idx = getLedgerIndex(db);
-  const r = db.settings.khrRate;
+  const r = safeKhrRate(db.settings.khrRate);
   const source =
     period.length === 7
       ? ((account === "Studio"
@@ -1075,13 +1953,13 @@ export function expenseTotal(db: DB, account: Account, period: string) {
   let sum = 0;
   for (const e of source) {
     if (period && period.length !== 7 && !e.date.startsWith(period)) continue;
-    sum += toUSD(e.amount, e.currency, r);
+    sum += recordToUSD(e, r);
   }
   return sum;
 }
 export function categoryTotals(db: DB, account: Account, period: string) {
   const idx = getLedgerIndex(db);
-  const r = db.settings.khrRate;
+  const r = safeKhrRate(db.settings.khrRate);
   const source =
     period.length === 7
       ? ((account === "Studio"
@@ -1101,11 +1979,105 @@ export function categoryTotals(db: DB, account: Account, period: string) {
       totalUSD: 0,
       count: 0,
     };
-    prev.totalUSD += toUSD(e.amount, e.currency, r);
+    prev.totalUSD += recordToUSD(e, r);
     prev.count += 1;
     map.set(e.category, prev);
   }
   return Array.from(map.values()).sort((a, b) => b.totalUSD - a.totalUSD);
+}
+
+export interface StudioFinancialSummary {
+  period: string;
+  invoicePaymentsUSD: number;
+  unmatchedStudioIncomeUSD: number;
+  cashReceivedUSD: number;
+  revenueInvoicedUSD: number;
+  outstandingReceivablesUSD: number;
+  overdueReceivablesUSD: number;
+  directProjectCostsUSD: number;
+  operatingExpensesUSD: number;
+  totalExpensesUSD: number;
+  estimatedProjectProfitUSD: number;
+  netCashFlowUSD: number;
+  planningReservePct: number;
+  planningReserveUSD: number;
+}
+
+export function studioFinancialSummary(
+  db: DB,
+  period = "",
+): StudioFinancialSummary {
+  const idx = getLedgerIndex(db);
+  const r = safeKhrRate(db.settings.khrRate);
+  const matchesPeriod = (dt: string) => !period || dt.startsWith(period);
+
+  let invoicePaymentsUSD = 0;
+  for (const p of idx.invoicePaymentsAll) {
+    if (matchesPeriod(p.date)) invoicePaymentsUSD += recordToUSD(p, r);
+  }
+
+  let unmatchedStudioIncomeUSD = 0;
+  for (const si of idx.studioIncomeAll) {
+    if (matchesPeriod(si.date)) unmatchedStudioIncomeUSD += recordToUSD(si, r);
+  }
+
+  const cashReceivedUSD = invoicePaymentsUSD + unmatchedStudioIncomeUSD;
+
+  let revenueInvoicedUSD = 0;
+  let outstandingReceivablesUSD = 0;
+  let overdueReceivablesUSD = 0;
+  for (const inv of db.invoices) {
+    if (!isInvoice(inv)) continue;
+    const v = invoiceView(inv, db);
+    if (v.status === "Draft") continue;
+    if (matchesPeriod(inv.issue)) {
+      revenueInvoicedUSD += v.totalUSD;
+    }
+    if (v.balanceUSD > 0) {
+      outstandingReceivablesUSD += v.balanceUSD;
+      if (v.status === "Overdue") overdueReceivablesUSD += v.balanceUSD;
+    }
+  }
+
+  let directProjectCostsUSD = 0;
+  let operatingExpensesUSD = 0;
+  for (const e of idx.studioExpensesAll) {
+    if (!matchesPeriod(e.date)) continue;
+    const usd = recordToUSD(e, r);
+    if (e.projectId && e.projectId.trim()) {
+      directProjectCostsUSD += usd;
+    } else {
+      operatingExpensesUSD += usd;
+    }
+  }
+
+  const totalExpensesUSD = directProjectCostsUSD + operatingExpensesUSD;
+  const estimatedProjectProfitUSD = revenueInvoicedUSD - directProjectCostsUSD;
+  const netCashFlowUSD = cashReceivedUSD - totalExpensesUSD;
+  const rawPct = Number(db.settings.planningReservePct);
+  const planningReservePct =
+    Number.isFinite(rawPct) && rawPct > 0 ? Math.min(50, rawPct) : 0;
+  const planningReserveUSD =
+    planningReservePct > 0 && netCashFlowUSD > 0
+      ? Math.round(netCashFlowUSD * (planningReservePct / 100) * 100) / 100
+      : 0;
+
+  return {
+    period,
+    invoicePaymentsUSD,
+    unmatchedStudioIncomeUSD,
+    cashReceivedUSD,
+    revenueInvoicedUSD,
+    outstandingReceivablesUSD,
+    overdueReceivablesUSD,
+    directProjectCostsUSD,
+    operatingExpensesUSD,
+    totalExpensesUSD,
+    estimatedProjectProfitUSD,
+    netCashFlowUSD,
+    planningReservePct,
+    planningReserveUSD,
+  };
 }
 export function categoryLimit(db: DB, account: Account, category: string) {
   const key = `${account}:${category}`;
@@ -1201,9 +2173,10 @@ export interface PersonalSeriesPoint {
 }
 
 export function personalIncomeTotal(db: DB, period: string) {
+  const r = safeKhrRate(db.settings.khrRate);
   return (db.personalIncome ?? [])
     .filter((i) => !period || i.date.startsWith(period))
-    .reduce((s, i) => s + toUSD(i.amount, i.currency, db.settings.khrRate), 0);
+    .reduce((s, i) => s + recordToUSD(i, r), 0);
 }
 
 function personalDateMatch(
@@ -1237,6 +2210,7 @@ export function personalIncomeSourceTotals(
     string,
     { source: string; totalUSD: number; count: number }
   >();
+  const r = safeKhrRate(db.settings.khrRate);
   for (const inc of db.personalIncome ?? []) {
     if (
       !personalDateMatch(
@@ -1251,7 +2225,7 @@ export function personalIncomeSourceTotals(
       continue;
     const key = inc.source || "Other";
     const prev = map.get(key) ?? { source: key, totalUSD: 0, count: 0 };
-    prev.totalUSD += toUSD(inc.amount, inc.currency, db.settings.khrRate);
+    prev.totalUSD += recordToUSD(inc, r);
     prev.count += 1;
     map.set(key, prev);
   }
@@ -1264,7 +2238,7 @@ export function personalSeries(
   anchorMonth = today().slice(0, 7),
 ): PersonalSeriesPoint[] {
   const idx = getLedgerIndex(db);
-  const r = db.settings.khrRate;
+  const r = safeKhrRate(db.settings.khrRate);
   const ym = /^\d{4}-\d{2}$/.test(anchorMonth)
     ? anchorMonth
     : today().slice(0, 7);
@@ -1288,12 +2262,12 @@ export function personalSeries(
     ];
     dayExpenses.forEach((e, i) => {
       const slot = slots[i % slots.length]!;
-      slot.out += toUSD(e.amount, e.currency, r);
+      slot.out += recordToUSD(e, r);
       slot.c += 1;
     });
     dayIncomes.forEach((inc, i) => {
       const slot = slots[i % slots.length]!;
-      slot.inn += toUSD(inc.amount, inc.currency, r);
+      slot.inn += recordToUSD(inc, r);
       slot.ic += 1;
     });
     const fullDay = new Date(anchorDay + "T00:00:00Z").toLocaleDateString(
@@ -1326,10 +2300,9 @@ export function personalSeries(
       const dayExps = idx.personalExpensesByDay.get(iso) ?? [];
       const dayIncs = idx.incomeByDay.get(iso) ?? [];
       let personalOut = 0;
-      for (const e of dayExps) personalOut += toUSD(e.amount, e.currency, r);
+      for (const e of dayExps) personalOut += recordToUSD(e, r);
       let personalIn = 0;
-      for (const inc of dayIncs)
-        personalIn += toUSD(inc.amount, inc.currency, r);
+      for (const inc of dayIncs) personalIn += recordToUSD(inc, r);
       return {
         key: iso,
         label: dt.toLocaleDateString("en-US", {
@@ -1362,13 +2335,13 @@ export function personalSeries(
 
     for (const e of idx.personalExpensesByMonth.get(ym) ?? []) {
       const prev = outByDay.get(e.date) ?? { usd: 0, count: 0 };
-      prev.usd += toUSD(e.amount, e.currency, r);
+      prev.usd += recordToUSD(e, r);
       prev.count += 1;
       outByDay.set(e.date, prev);
     }
     for (const inc of idx.incomeByMonth.get(ym) ?? []) {
       const prev = inByDay.get(inc.date) ?? { usd: 0, count: 0 };
-      prev.usd += toUSD(inc.amount, inc.currency, r);
+      prev.usd += recordToUSD(inc, r);
       prev.count += 1;
       inByDay.set(inc.date, prev);
     }
@@ -1414,13 +2387,13 @@ export function personalSeries(
     const exps = idx.personalExpensesByMonth.get(m);
     if (exps && exps.length > 0) {
       let usd = 0;
-      for (const e of exps) usd += toUSD(e.amount, e.currency, r);
+      for (const e of exps) usd += recordToUSD(e, r);
       outByMonth.set(m, { usd, count: exps.length });
     }
     const incs = idx.incomeByMonth.get(m);
     if (incs && incs.length > 0) {
       let usd = 0;
-      for (const inc of incs) usd += toUSD(inc.amount, inc.currency, r);
+      for (const inc of incs) usd += recordToUSD(inc, r);
       inByMonth.set(m, { usd, count: incs.length });
     }
   }
@@ -1482,14 +2455,14 @@ export function personalCategoryTotals(
     string,
     { category: string; totalUSD: number; count: number }
   >();
-  const r = db.settings.khrRate;
+  const r = safeKhrRate(db.settings.khrRate);
   const addExp = (e: Expense) => {
     const prev = map.get(e.category) ?? {
       category: e.category || "Other",
       totalUSD: 0,
       count: 0,
     };
-    prev.totalUSD += toUSD(e.amount, e.currency, r);
+    prev.totalUSD += recordToUSD(e, r);
     prev.count += 1;
     map.set(e.category, prev);
   };
@@ -1555,7 +2528,7 @@ export function cardSpendSeries(
   anchorMonth = today().slice(0, 7),
 ) {
   const idx = getLedgerIndex(db);
-  const r = db.settings.khrRate;
+  const r = safeKhrRate(db.settings.khrRate);
   let points: CardSpendPoint[];
   const ym = /^\d{4}-\d{2}$/.test(anchorMonth)
     ? anchorMonth
@@ -1589,7 +2562,7 @@ export function cardSpendSeries(
     const dayExps = idx.personalExpensesByDay.get(anchorDay) ?? [];
     dayExps.forEach((e, i) => {
       const b = slotDefs[i % slotDefs.length]!;
-      const usd = toUSD(e.amount, e.currency, r);
+      const usd = recordToUSD(e, r);
       const kind = cardKind(e.vendor);
       if (kind === "Debit") {
         b.debit += usd;
@@ -1632,7 +2605,7 @@ export function cardSpendSeries(
       if (!exps || exps.length === 0) continue;
       const b = emptyBucket();
       for (const e of exps) {
-        const usd = toUSD(e.amount, e.currency, r);
+        const usd = recordToUSD(e, r);
         const kind = cardKind(e.vendor);
         if (kind === "Debit") {
           b.debit += usd;
@@ -1683,7 +2656,7 @@ export function cardSpendSeries(
 
     for (const e of idx.personalExpensesByMonth.get(ym) ?? []) {
       const b = byDay.get(e.date) ?? emptyBucket();
-      const usd = toUSD(e.amount, e.currency, r);
+      const usd = recordToUSD(e, r);
       const kind = cardKind(e.vendor);
       if (kind === "Debit") {
         b.debit += usd;
@@ -1738,7 +2711,7 @@ export function cardSpendSeries(
       if (!exps || exps.length === 0) continue;
       const b = emptyBucket();
       for (const e of exps) {
-        const usd = toUSD(e.amount, e.currency, r);
+        const usd = recordToUSD(e, r);
         const kind = cardKind(e.vendor);
         if (kind === "Debit") {
           b.debit += usd;
@@ -1831,7 +2804,7 @@ export function periodBreakdownBars(
   groupBy: "category" | "method" = "category",
   direction: "spending" | "income" = "spending",
 ): PeriodBreakdownPoint[] {
-  const r = db.settings.khrRate;
+  const r = safeKhrRate(db.settings.khrRate);
   const ym = /^\d{4}-\d{2}$/.test(anchorMonth)
     ? anchorMonth
     : today().slice(0, 7);
@@ -1868,7 +2841,7 @@ export function periodBreakdownBars(
       const acc = expenseAccount(e);
       if (scope !== "Combined" && acc !== scope) continue;
       if (!matchesDate(e.date)) continue;
-      const usd = toUSD(e.amount, e.currency, r);
+      const usd = recordToUSD(e, r);
       const key =
         groupBy === "method" ? e.vendor || "Other" : e.category || "Other";
       add(key, "out", usd);
@@ -1879,7 +2852,7 @@ export function periodBreakdownBars(
     if (scope !== "Studio") {
       for (const inc of db.personalIncome ?? []) {
         if (!matchesDate(inc.date)) continue;
-        const usd = toUSD(inc.amount, inc.currency, r);
+        const usd = recordToUSD(inc, r);
         const key =
           groupBy === "method"
             ? inc.accountMethod || "Bank"
@@ -1891,9 +2864,20 @@ export function periodBreakdownBars(
       const invIds = new Set(db.invoices.filter(isInvoice).map((i) => i.id));
       for (const p of db.payments) {
         if (!invIds.has(p.invoiceId) || !matchesDate(p.date)) continue;
-        const usd = toUSD(p.amount, p.currency, r);
+        const usd = recordToUSD(p, r);
         const key =
           groupBy === "method" ? p.method || "Bank" : "Client invoices";
+        add(key, "in", usd);
+      }
+      const paymentIds = new Set(db.payments.map((p) => p.id));
+      for (const si of db.studioIncome ?? []) {
+        if (isLinkedPaymentStudioIncome(si, paymentIds)) continue;
+        if (!matchesDate(si.date)) continue;
+        const usd = recordToUSD(si, r);
+        const key =
+          groupBy === "method"
+            ? si.accountMethod || "Bank"
+            : si.source || "Studio income";
         add(key, "in", usd);
       }
     }
@@ -1950,11 +2934,12 @@ export function cashFlowSeries(
   anchorMonth = today().slice(0, 7),
 ): CashFlowPoint[] {
   const idx = getLedgerIndex(db);
-  const r = db.settings.khrRate;
+  const r = safeKhrRate(db.settings.khrRate);
 
   if (range === "today") {
     const anchorDay = resolveAnchorDay(db, anchorMonth);
     const pays = idx.invoicePaymentsByDay.get(anchorDay) ?? [];
+    const studioIncs = idx.studioIncomeByDay.get(anchorDay) ?? [];
     const studioExps = idx.studioExpensesByDay.get(anchorDay) ?? [];
     const personalExps = idx.personalExpensesByDay.get(anchorDay) ?? [];
     const slots = [
@@ -1997,17 +2982,22 @@ export function cashFlowSeries(
     ];
     pays.forEach((p, i) => {
       const s = slots[i % slots.length]!;
-      s.inn += toUSD(p.amount, p.currency, r);
+      s.inn += recordToUSD(p, r);
+      s.inCount += 1;
+    });
+    studioIncs.forEach((si, i) => {
+      const s = slots[i % slots.length]!;
+      s.inn += recordToUSD(si, r);
       s.inCount += 1;
     });
     studioExps.forEach((e, i) => {
       const s = slots[i % slots.length]!;
-      s.out += toUSD(e.amount, e.currency, r);
+      s.out += recordToUSD(e, r);
       s.outCount += 1;
     });
     personalExps.forEach((e, i) => {
       const s = slots[i % slots.length]!;
-      s.personalOut += toUSD(e.amount, e.currency, r);
+      s.personalOut += recordToUSD(e, r);
     });
     const fullDay = new Date(anchorDay + "T00:00:00Z").toLocaleDateString(
       "en-US",
@@ -2038,15 +3028,16 @@ export function cashFlowSeries(
     const days = trailingDays(anchorDay, 7);
     return days.map((iso) => {
       const pays = idx.invoicePaymentsByDay.get(iso) ?? [];
+      const studioIncs = idx.studioIncomeByDay.get(iso) ?? [];
       const studioExps = idx.studioExpensesByDay.get(iso) ?? [];
       const personalExps = idx.personalExpensesByDay.get(iso) ?? [];
       let inn = 0;
-      for (const p of pays) inn += toUSD(p.amount, p.currency, r);
+      for (const p of pays) inn += recordToUSD(p, r);
+      for (const si of studioIncs) inn += recordToUSD(si, r);
       let out = 0;
-      for (const e of studioExps) out += toUSD(e.amount, e.currency, r);
+      for (const e of studioExps) out += recordToUSD(e, r);
       let personalOut = 0;
-      for (const e of personalExps)
-        personalOut += toUSD(e.amount, e.currency, r);
+      for (const e of personalExps) personalOut += recordToUSD(e, r);
       const dt = new Date(iso + "T00:00:00Z");
       return {
         m: iso,
@@ -2067,7 +3058,7 @@ export function cashFlowSeries(
         personalOut,
         net: inn - out,
         combinedNet: inn - out - personalOut,
-        inCount: pays.length,
+        inCount: pays.length + studioIncs.length,
         outCount: studioExps.length,
       };
     });
@@ -2103,14 +3094,16 @@ export function cashFlowSeries(
   const showYear = range === "all";
   return months.map((m) => {
     const pays = idx.invoicePaymentsByMonth.get(m) ?? [];
+    const studioIncs = idx.studioIncomeByMonth.get(m) ?? [];
     const studioExps = idx.studioExpensesByMonth.get(m) ?? [];
     const personalExps = idx.personalExpensesByMonth.get(m) ?? [];
     let inn = 0;
-    for (const p of pays) inn += toUSD(p.amount, p.currency, r);
+    for (const p of pays) inn += recordToUSD(p, r);
+    for (const si of studioIncs) inn += recordToUSD(si, r);
     let out = 0;
-    for (const e of studioExps) out += toUSD(e.amount, e.currency, r);
+    for (const e of studioExps) out += recordToUSD(e, r);
     let personalOut = 0;
-    for (const e of personalExps) personalOut += toUSD(e.amount, e.currency, r);
+    for (const e of personalExps) personalOut += recordToUSD(e, r);
     const dt = new Date(m + "-01T00:00:00Z");
     const label = dt.toLocaleDateString("en-US", {
       month: "short",
@@ -2131,7 +3124,7 @@ export function cashFlowSeries(
       personalOut,
       net: inn - out,
       combinedNet: inn - out - personalOut,
-      inCount: pays.length,
+      inCount: pays.length + studioIncs.length,
       outCount: studioExps.length,
     };
   });
@@ -2159,11 +3152,12 @@ export function combinedCashFlowSeries(
   anchorMonth = today().slice(0, 7),
 ): CombinedCashPoint[] {
   const idx = getLedgerIndex(db);
-  const r = db.settings.khrRate;
+  const r = safeKhrRate(db.settings.khrRate);
 
   if (range === "today") {
     const anchorDay = resolveAnchorDay(db, anchorMonth);
     const sPays = idx.invoicePaymentsByDay.get(anchorDay) ?? [];
+    const sIncs = idx.studioIncomeByDay.get(anchorDay) ?? [];
     const pIncs = idx.incomeByDay.get(anchorDay) ?? [];
     const sExps = idx.studioExpensesByDay.get(anchorDay) ?? [];
     const pExps = idx.personalExpensesByDay.get(anchorDay) ?? [];
@@ -2207,22 +3201,27 @@ export function combinedCashFlowSeries(
     ];
     sPays.forEach((p, i) => {
       const s = slots[i % slots.length]!;
-      s.studioIn += toUSD(p.amount, p.currency, r);
+      s.studioIn += recordToUSD(p, r);
+      s.count += 1;
+    });
+    sIncs.forEach((si, i) => {
+      const s = slots[i % slots.length]!;
+      s.studioIn += recordToUSD(si, r);
       s.count += 1;
     });
     pIncs.forEach((inc, i) => {
       const s = slots[i % slots.length]!;
-      s.personalIn += toUSD(inc.amount, inc.currency, r);
+      s.personalIn += recordToUSD(inc, r);
       s.count += 1;
     });
     sExps.forEach((e, i) => {
       const s = slots[i % slots.length]!;
-      s.studioOut += toUSD(e.amount, e.currency, r);
+      s.studioOut += recordToUSD(e, r);
       s.count += 1;
     });
     pExps.forEach((e, i) => {
       const s = slots[i % slots.length]!;
-      s.personalOut += toUSD(e.amount, e.currency, r);
+      s.personalOut += recordToUSD(e, r);
       s.count += 1;
     });
     const fullDay = new Date(anchorDay + "T00:00:00Z").toLocaleDateString(
@@ -2261,17 +3260,19 @@ export function combinedCashFlowSeries(
     const days = trailingDays(anchorDay, 7);
     return days.map((iso) => {
       const sPays = idx.invoicePaymentsByDay.get(iso) ?? [];
+      const sIncs = idx.studioIncomeByDay.get(iso) ?? [];
       const pIncs = idx.incomeByDay.get(iso) ?? [];
       const sExps = idx.studioExpensesByDay.get(iso) ?? [];
       const pExps = idx.personalExpensesByDay.get(iso) ?? [];
       let studioIn = 0;
-      for (const p of sPays) studioIn += toUSD(p.amount, p.currency, r);
+      for (const p of sPays) studioIn += recordToUSD(p, r);
+      for (const si of sIncs) studioIn += recordToUSD(si, r);
       let personalIn = 0;
-      for (const inc of pIncs) personalIn += toUSD(inc.amount, inc.currency, r);
+      for (const inc of pIncs) personalIn += recordToUSD(inc, r);
       let studioOut = 0;
-      for (const e of sExps) studioOut += toUSD(e.amount, e.currency, r);
+      for (const e of sExps) studioOut += recordToUSD(e, r);
       let personalOut = 0;
-      for (const e of pExps) personalOut += toUSD(e.amount, e.currency, r);
+      for (const e of pExps) personalOut += recordToUSD(e, r);
       const totalIn = studioIn + personalIn;
       const totalOut = studioOut + personalOut;
       const dt = new Date(iso + "T00:00:00Z");
@@ -2298,7 +3299,12 @@ export function combinedCashFlowSeries(
         studioNet: studioIn - studioOut,
         personalNet: personalIn - personalOut,
         combinedNet: totalIn - totalOut,
-        count: sPays.length + pIncs.length + sExps.length + pExps.length,
+        count:
+          sPays.length +
+          sIncs.length +
+          pIncs.length +
+          sExps.length +
+          pExps.length,
       };
     });
   }
@@ -2334,17 +3340,19 @@ export function combinedCashFlowSeries(
   const showYear = range === "all";
   return months.map((m) => {
     const sPays = idx.invoicePaymentsByMonth.get(m) ?? [];
+    const sIncs = idx.studioIncomeByMonth.get(m) ?? [];
     const pIncs = idx.incomeByMonth.get(m) ?? [];
     const sExps = idx.studioExpensesByMonth.get(m) ?? [];
     const pExps = idx.personalExpensesByMonth.get(m) ?? [];
     let studioIn = 0;
-    for (const p of sPays) studioIn += toUSD(p.amount, p.currency, r);
+    for (const p of sPays) studioIn += recordToUSD(p, r);
+    for (const si of sIncs) studioIn += recordToUSD(si, r);
     let personalIn = 0;
-    for (const inc of pIncs) personalIn += toUSD(inc.amount, inc.currency, r);
+    for (const inc of pIncs) personalIn += recordToUSD(inc, r);
     let studioOut = 0;
-    for (const e of sExps) studioOut += toUSD(e.amount, e.currency, r);
+    for (const e of sExps) studioOut += recordToUSD(e, r);
     let personalOut = 0;
-    for (const e of pExps) personalOut += toUSD(e.amount, e.currency, r);
+    for (const e of pExps) personalOut += recordToUSD(e, r);
     const totalIn = studioIn + personalIn;
     const totalOut = studioOut + personalOut;
     const dt = new Date(m + "-01T00:00:00Z");
@@ -2369,26 +3377,36 @@ export function combinedCashFlowSeries(
       studioNet: studioIn - studioOut,
       personalNet: personalIn - personalOut,
       combinedNet: totalIn - totalOut,
-      count: sPays.length + pIncs.length + sExps.length + pExps.length,
+      count:
+        sPays.length +
+        sIncs.length +
+        pIncs.length +
+        sExps.length +
+        pExps.length,
     };
   });
 }
 
 export function workspaceBalances(db: DB, period = today().slice(0, 7)) {
   const idx = getLedgerIndex(db);
-  const r = db.settings.khrRate;
+  const r = safeKhrRate(db.settings.khrRate);
   let studioInAll = 0;
   let studioInMonth = 0;
   for (const p of idx.invoicePaymentsAll) {
-    const usd = toUSD(p.amount, p.currency, r);
+    const usd = recordToUSD(p, r);
     studioInAll += usd;
     if (period && p.date.startsWith(period)) studioInMonth += usd;
+  }
+  for (const si of idx.studioIncomeAll) {
+    const usd = recordToUSD(si, r);
+    studioInAll += usd;
+    if (period && si.date.startsWith(period)) studioInMonth += usd;
   }
 
   let personalInAll = 0;
   let personalInMonth = 0;
   for (const inc of db.personalIncome ?? []) {
-    const usd = toUSD(inc.amount, inc.currency, r);
+    const usd = recordToUSD(inc, r);
     personalInAll += usd;
     if (period && inc.date.startsWith(period)) personalInMonth += usd;
   }
@@ -2396,7 +3414,7 @@ export function workspaceBalances(db: DB, period = today().slice(0, 7)) {
   let studioOutAll = 0;
   let studioOutMonth = 0;
   for (const e of idx.studioExpensesAll) {
-    const usd = toUSD(e.amount, e.currency, r);
+    const usd = recordToUSD(e, r);
     studioOutAll += usd;
     if (period && e.date.startsWith(period)) studioOutMonth += usd;
   }
@@ -2404,7 +3422,7 @@ export function workspaceBalances(db: DB, period = today().slice(0, 7)) {
   let personalOutAll = 0;
   let personalOutMonth = 0;
   for (const e of idx.personalExpensesAll) {
-    const usd = toUSD(e.amount, e.currency, r);
+    const usd = recordToUSD(e, r);
     personalOutAll += usd;
     if (period && e.date.startsWith(period)) personalOutMonth += usd;
   }
@@ -2421,8 +3439,23 @@ export function workspaceBalances(db: DB, period = today().slice(0, 7)) {
     if (goalAccount(g) === "Personal") personalGoalsSaved += g.current;
   }
 
-  const studioBalance = studioInAll - studioOutAll;
-  const personalBalance = personalInAll - personalOutAll;
+  let studioTransferDelta = 0;
+  let personalTransferDelta = 0;
+  for (const tr of db.transfers ?? []) {
+    if (tr.fromScope === tr.toScope) continue;
+    const usd = recordToUSD(tr, r);
+    if (tr.fromScope === "Studio" && tr.toScope === "Personal") {
+      studioTransferDelta -= usd;
+      personalTransferDelta += usd;
+    } else if (tr.fromScope === "Personal" && tr.toScope === "Studio") {
+      personalTransferDelta -= usd;
+      studioTransferDelta += usd;
+    }
+  }
+
+  const studioBalance = studioInAll - studioOutAll + studioTransferDelta;
+  const personalBalance =
+    personalInAll - personalOutAll + personalTransferDelta;
 
   return {
     studioBalance,
@@ -2431,6 +3464,7 @@ export function workspaceBalances(db: DB, period = today().slice(0, 7)) {
     studioInMonth,
     studioOutMonth,
     studioMonthNet: studioInMonth - studioOutMonth,
+    studioTransferDelta,
     openAR,
     personalBalance,
     personalInAll,
@@ -2438,6 +3472,7 @@ export function workspaceBalances(db: DB, period = today().slice(0, 7)) {
     personalInMonth,
     personalOutMonth,
     personalMonthNet: personalInMonth - personalOutMonth,
+    personalTransferDelta,
     personalGoalsSaved,
     combinedInAll: studioInAll + personalInAll,
     combinedOutAll: studioOutAll + personalOutAll,
@@ -2445,6 +3480,37 @@ export function workspaceBalances(db: DB, period = today().slice(0, 7)) {
     combinedMonthNet:
       studioInMonth + personalInMonth - (studioOutMonth + personalOutMonth),
   };
+}
+
+export function clientBillingStats(
+  db: DB,
+): Map<string, { billed: number; owed: number; projects: number }> {
+  const map = new Map<
+    string,
+    { billed: number; owed: number; projects: number }
+  >();
+  const ensure = (id: string) => {
+    let cur = map.get(id);
+    if (!cur) {
+      cur = { billed: 0, owed: 0, projects: 0 };
+      map.set(id, cur);
+    }
+    return cur;
+  };
+  for (const i of db.invoices) {
+    if (!i.clientId) continue;
+    const v = invoiceView(i, db);
+    const cur = ensure(i.clientId);
+    if (v.status !== "Draft") {
+      cur.billed += v.totalUSD;
+      cur.owed += v.balanceUSD;
+    }
+  }
+  for (const p of db.projects) {
+    if (!p.clientId) continue;
+    ensure(p.clientId).projects += 1;
+  }
+  return map;
 }
 
 export function inferStudioDesignType(
@@ -2837,7 +3903,7 @@ export function serviceItem(
     scope: service.scope,
     timeline: service.timeline,
     qty: 1,
-    price: currency === "KHR" ? service.rate * rate : service.rate,
+    price: currency === "KHR" ? Math.round(service.rate * rate) : service.rate,
   };
 }
 export function effectiveServiceTags(service: Service): string[] {
@@ -2882,7 +3948,8 @@ function estimateDue(inv: Invoice, start: string): string {
 }
 /** Save a document and its milestone together; drafts do not start production. */
 export function saveDocument(db: DB, document: Invoice): DB {
-  const inv = { ...document };
+  const rate = safeKhrRate(db.settings.khrRate);
+  const inv = { ...document, exchangeRate: document.exchangeRate ?? rate };
   let projects = [...db.projects];
   const existingProject = projects.find((p) => p.id === inv.projectId);
   if (existingProject && existingProject.clientId !== inv.clientId)
@@ -2892,7 +3959,7 @@ export function saveDocument(db: DB, document: Invoice): DB {
   const totalUSD = toUSD(
     invoiceTotals(inv).total,
     inv.currency,
-    db.settings.khrRate,
+    inv.exchangeRate ?? rate,
   );
   const itemServiceId = inv.items.find((i) => i.serviceId)?.serviceId ?? "";
   if (!inv.projectId && (inv.sent || inv.response === "Accepted")) {
@@ -3008,22 +4075,91 @@ export function reconcileProjects(db: DB): DB {
     }),
   };
 }
+export function isLinkedPaymentStudioIncome(
+  si: Pick<StudioIncome, "id" | "linkedPaymentId">,
+  paymentIds: ReadonlySet<string>,
+): boolean {
+  if (si.linkedPaymentId && paymentIds.has(si.linkedPaymentId)) return true;
+  if (si.id.startsWith("sinc-pay-")) {
+    const stripped = si.id.slice("sinc-pay-".length);
+    if (paymentIds.has(stripped)) return true;
+  }
+  return false;
+}
+
+function buildLinkedStudioIncomeForPayment(
+  db: DB,
+  inv: Invoice,
+  payment: Payment,
+): StudioIncome {
+  const rate = safeKhrRate(
+    payment.exchangeRate ?? inv.exchangeRate ?? db.settings.khrRate,
+  );
+  const client = db.clients.find((c) => c.id === inv.clientId);
+  const method = payment.method?.trim() || "Bank transfer";
+  const suffix =
+    payment.reference ||
+    payment.note ||
+    (payment.status !== "Completed" ? payment.status : "");
+  return stampFxSnapshot(
+    {
+      id: `sinc-pay-${payment.id}`,
+      linkedPaymentId: payment.id,
+      invoiceId: inv.id,
+      date: sanitizeIsoDate(payment.date),
+      source: payment.status === "Deposit" ? "Deposit" : "Client work",
+      accountMethod: method,
+      method,
+      description: `${client?.name ? `${client.name} · ` : ""}${inv.no}${suffix ? ` (${suffix})` : ""}`,
+      amount: payment.amount,
+      currency: payment.currency,
+      reference: payment.reference ?? "",
+      projectId: inv.projectId,
+    },
+    rate,
+    true,
+  );
+}
+
 export function recordPayment(db: DB, payment: Payment): DB {
   const inv = db.invoices.find((i) => i.id === payment.invoiceId);
   if (!inv || !isInvoice(inv))
     throw new Error("Payments must belong to an invoice.");
+  const rate = safeKhrRate(
+    payment.exchangeRate ?? inv.exchangeRate ?? db.settings.khrRate,
+  );
   const amount =
     payment.currency === inv.currency
       ? payment.amount
       : inv.currency === "USD"
-        ? toUSD(payment.amount, payment.currency, db.settings.khrRate)
-        : payment.amount * db.settings.khrRate;
+        ? toUSD(payment.amount, payment.currency, rate)
+        : Math.round(payment.amount * rate);
   if (
     !(amount > 0) ||
     !Number.isFinite(amount) ||
     amount > invoiceView(inv, db).balance + 0.005
   )
     throw new Error("Enter a payment within the outstanding balance.");
+  const stampedPayment = stampFxSnapshot(
+    {
+      ...payment,
+      date: sanitizeIsoDate(payment.date),
+    },
+    rate,
+    true,
+  );
+  const linkedEntry = buildLinkedStudioIncomeForPayment(
+    db,
+    inv,
+    stampedPayment,
+  );
+  const studioIncome = [
+    ...(db.studioIncome ?? []).filter(
+      (si) =>
+        si.id !== linkedEntry.id && si.linkedPaymentId !== stampedPayment.id,
+    ),
+    linkedEntry,
+  ];
   const invoices = db.invoices.map((i) =>
     i.id === inv.id && !i.sent ? { ...i, sent: true } : i,
   );
@@ -3036,14 +4172,300 @@ export function recordPayment(db: DB, payment: Payment): DB {
     ...db,
     invoices,
     clients,
-    payments: [...db.payments, payment],
+    payments: [...db.payments, stampedPayment],
+    studioIncome,
   });
 }
+
+export function updatePayment(db: DB, updatedPayment: Payment): DB {
+  const existing = db.payments.find((p) => p.id === updatedPayment.id);
+  if (!existing) {
+    return recordPayment(db, updatedPayment);
+  }
+  const inv = db.invoices.find((i) => i.id === updatedPayment.invoiceId);
+  if (!inv || !isInvoice(inv)) {
+    throw new Error("Payments must belong to an invoice.");
+  }
+  const rate = safeKhrRate(
+    updatedPayment.exchangeRate ??
+      existing.exchangeRate ??
+      inv.exchangeRate ??
+      db.settings.khrRate,
+  );
+  const withoutExisting: DB = {
+    ...db,
+    payments: db.payments.filter((p) => p.id !== updatedPayment.id),
+  };
+  const availableBalance = invoiceView(inv, withoutExisting).balance;
+  const convertedAmt =
+    updatedPayment.currency === inv.currency
+      ? updatedPayment.amount
+      : inv.currency === "USD"
+        ? toUSD(updatedPayment.amount, updatedPayment.currency, rate)
+        : Math.round(updatedPayment.amount * rate);
+  if (
+    !(convertedAmt > 0) ||
+    !Number.isFinite(convertedAmt) ||
+    convertedAmt > availableBalance + 0.005
+  ) {
+    throw new Error("Enter a payment within the invoice total.");
+  }
+  const preserveRate =
+    existing.currency === updatedPayment.currency &&
+    existing.amount === updatedPayment.amount &&
+    updatedPayment.exchangeRate === undefined;
+  const stampedPayment = stampFxSnapshot(
+    {
+      ...existing,
+      ...updatedPayment,
+      date: sanitizeIsoDate(updatedPayment.date, existing.date),
+      method: updatedPayment.method.trim() || existing.method || "KHQR",
+      reference: updatedPayment.reference ?? "",
+    },
+    rate,
+    preserveRate,
+  );
+  const linkedEntry = buildLinkedStudioIncomeForPayment(
+    db,
+    inv,
+    stampedPayment,
+  );
+  const payments = db.payments.map((p) =>
+    p.id === stampedPayment.id ? stampedPayment : p,
+  );
+  const hasLinked = (db.studioIncome ?? []).some(
+    (si) =>
+      si.id === linkedEntry.id || si.linkedPaymentId === stampedPayment.id,
+  );
+  const studioIncome = hasLinked
+    ? (db.studioIncome ?? []).map((si) =>
+        si.id === linkedEntry.id || si.linkedPaymentId === stampedPayment.id
+          ? linkedEntry
+          : si,
+      )
+    : [...(db.studioIncome ?? []), linkedEntry];
+  return reconcileProjects({
+    ...db,
+    payments,
+    studioIncome,
+  });
+}
+
+export function updateStudioIncome(db: DB, studioIncomeItem: StudioIncome): DB {
+  const existing = (db.studioIncome ?? []).find(
+    (si) => si.id === studioIncomeItem.id,
+  );
+  const rate = safeKhrRate(
+    studioIncomeItem.exchangeRate ??
+      existing?.exchangeRate ??
+      db.settings.khrRate,
+  );
+  const preserveRate =
+    existing !== undefined &&
+    existing.currency === studioIncomeItem.currency &&
+    existing.amount === studioIncomeItem.amount;
+  const clean = stampFxSnapshot(
+    {
+      ...studioIncomeItem,
+      date: sanitizeIsoDate(studioIncomeItem.date, existing?.date ?? today()),
+      accountMethod:
+        studioIncomeItem.accountMethod ||
+        studioIncomeItem.method ||
+        "Bank transfer",
+      method:
+        studioIncomeItem.method ||
+        studioIncomeItem.accountMethod ||
+        "Bank transfer",
+    },
+    rate,
+    preserveRate,
+  );
+
+  const linkedId =
+    clean.linkedPaymentId ??
+    (clean.id.startsWith("sinc-pay-")
+      ? clean.id.slice("sinc-pay-".length)
+      : undefined);
+  if (linkedId) {
+    const linkedPay = db.payments.find((p) => p.id === linkedId);
+    if (linkedPay) {
+      return updatePayment(db, {
+        ...linkedPay,
+        date: clean.date,
+        amount: clean.amount,
+        currency: clean.currency,
+        method: clean.method || clean.accountMethod || linkedPay.method,
+        reference: clean.reference ?? linkedPay.reference,
+      });
+    }
+  }
+
+  const nextStudioIncome = (db.studioIncome ?? []).some(
+    (si) => si.id === clean.id,
+  )
+    ? (db.studioIncome ?? []).map((si) => (si.id === clean.id ? clean : si))
+    : [...(db.studioIncome ?? []), clean];
+
+  return {
+    ...db,
+    studioIncome: nextStudioIncome,
+  };
+}
+
 export function deletePayment(db: DB, paymentId: string): DB {
   return reconcileProjects({
     ...db,
     payments: db.payments.filter((x) => x.id !== paymentId),
+    studioIncome: (db.studioIncome ?? []).filter(
+      (si) =>
+        si.linkedPaymentId !== paymentId && si.id !== `sinc-pay-${paymentId}`,
+    ),
   });
+}
+export function restorePayment(db: DB, payment: Payment): DB {
+  if (db.payments.some((x) => x.id === payment.id)) return db;
+  const inv = db.invoices.find((i) => i.id === payment.invoiceId);
+  const studioIncome =
+    inv && isInvoice(inv)
+      ? [
+          ...(db.studioIncome ?? []).filter(
+            (si) =>
+              si.id !== `sinc-pay-${payment.id}` &&
+              si.linkedPaymentId !== payment.id,
+          ),
+          buildLinkedStudioIncomeForPayment(db, inv, payment),
+        ]
+      : (db.studioIncome ?? []);
+  return reconcileProjects({
+    ...db,
+    payments: [...db.payments, payment],
+    studioIncome,
+  });
+}
+
+export function advanceRecurrenceDate(
+  isoDate: string,
+  cadence: RecurringCadence,
+): string {
+  const clean = sanitizeIsoDate(isoDate);
+  if (cadence === "daily") return addDays(clean, 1);
+  if (cadence === "weekly") return addDays(clean, 7);
+  const [y, m, d] = clean.split("-").map(Number);
+  const dt = new Date(Date.UTC(y || 2026, (m || 1) - 1, d || 1));
+  if (cadence === "monthly") dt.setUTCMonth(dt.getUTCMonth() + 1);
+  else dt.setUTCFullYear(dt.getUTCFullYear() + 1);
+  return dt.toISOString().slice(0, 10);
+}
+
+export function dueRecurringEntries(
+  db: DB,
+  refDate = today(),
+): RecurringEntry[] {
+  return (db.recurringEntries ?? [])
+    .filter((r) => r.active && r.nextDate <= refDate)
+    .sort((a, b) => a.nextDate.localeCompare(b.nextDate));
+}
+
+export function postRecurringEntry(
+  db: DB,
+  entryId: string,
+  postDate = today(),
+): DB {
+  const entry = (db.recurringEntries ?? []).find((r) => r.id === entryId);
+  if (!entry) return db;
+  const date = sanitizeIsoDate(postDate);
+  const rate = safeKhrRate(db.settings.khrRate);
+  let nextNextDate = advanceRecurrenceDate(
+    entry.nextDate || date,
+    entry.cadence,
+  );
+  let guard = 0;
+  while (nextNextDate <= date && guard < 36) {
+    nextNextDate = advanceRecurrenceDate(nextNextDate, entry.cadence);
+    guard += 1;
+  }
+
+  const nextEntries = (db.recurringEntries ?? []).map((r) =>
+    r.id === entry.id
+      ? { ...r, lastPostedDate: date, nextDate: nextNextDate }
+      : r,
+  );
+
+  if (entry.kind === "expense") {
+    const exp = stampFxSnapshot(
+      {
+        id: uid(),
+        date,
+        projectId: "",
+        category: entry.categoryOrSource,
+        ...(entry.subCategory ? { subCategory: entry.subCategory } : {}),
+        vendor: entry.method || "Debit",
+        description: entry.title,
+        amount: entry.amount,
+        currency: entry.currency,
+        receipt: "",
+        account: entry.scope,
+        recurrence: entry.cadence,
+      },
+      rate,
+      true,
+    );
+    return {
+      ...db,
+      expenses: [exp, ...db.expenses],
+      recurringEntries: nextEntries,
+    };
+  }
+
+  if (entry.scope === "Personal") {
+    const inc = stampFxSnapshot(
+      {
+        id: uid(),
+        date,
+        source: entry.categoryOrSource,
+        accountMethod: entry.method || "Debit",
+        description: entry.title,
+        amount: entry.amount,
+        currency: entry.currency,
+      },
+      rate,
+      true,
+    );
+    return {
+      ...db,
+      personalIncome: [inc, ...(db.personalIncome ?? [])],
+      recurringEntries: nextEntries,
+    };
+  }
+
+  const sinc = stampFxSnapshot(
+    {
+      id: uid(),
+      date,
+      source: entry.categoryOrSource,
+      accountMethod: entry.method || "Bank transfer",
+      method: entry.method || "Bank transfer",
+      description: entry.title,
+      amount: entry.amount,
+      currency: entry.currency,
+    },
+    rate,
+    true,
+  );
+  return {
+    ...db,
+    studioIncome: [sinc, ...(db.studioIncome ?? [])],
+    recurringEntries: nextEntries,
+  };
+}
+export function invoiceDeleteBlocker(db: DB, invoiceId: string): string | null {
+  const count = db.payments.filter((p) => p.invoiceId === invoiceId).length;
+  if (count > 0) {
+    const doc = db.invoices.find((i) => i.id === invoiceId);
+    const kind = doc ? documentKind(doc).toLowerCase() : "invoice";
+    return `This ${kind} has ${count} recorded payment${count === 1 ? "" : "s"}. Remove the payment${count === 1 ? "" : "s"} first before deleting it.`;
+  }
+  return null;
 }
 export function clientDeleteBlocker(db: DB, clientId: string): string | null {
   if (db.projects.some((project) => project.clientId === clientId)) {
@@ -3104,27 +4526,10 @@ export function updateProject(db: DB, project: Project): DB {
 
 /* ---------- Format ---------- */
 export function money(n: number, cur: Currency = "USD", signed = false) {
-  const sign = signed ? (n > 0 ? "+" : n < 0 ? "−" : "") : n < 0 ? "−" : "";
-  const a = Math.abs(n);
-  if (cur === "KHR") return `${sign}៛${Math.round(a).toLocaleString("en-US")}`;
-  return `${sign}$${a.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return formatMinorMoney(toMinorUnits(n, cur), cur, { signed });
 }
 export function compactMoney(n: number, cur: Currency = "USD", signed = false) {
-  const sign = signed ? (n > 0 ? "+" : n < 0 ? "−" : "") : n < 0 ? "−" : "";
-  const a = Math.abs(n);
-  const sym = cur === "KHR" ? "៛" : "$";
-  const fmtUnit = (val: number, suffix: string) => {
-    const rounded = Math.round(val * 10) / 10;
-    const str = Number.isInteger(rounded)
-      ? String(rounded)
-      : rounded.toFixed(1).replace(/\.0$/, "");
-    return `${sign}${sym}${str}${suffix}`;
-  };
-  if (a >= 1_000_000) return fmtUnit(a / 1_000_000, "M");
-  if (a >= 1_000) return fmtUnit(a / 1_000, "k");
-  if (cur === "KHR") return `${sign}៛${Math.round(a)}`;
-  const small = Math.round(a * 100) / 100;
-  return `${sign}$${Number.isInteger(small) ? String(small) : small.toFixed(2)}`;
+  return formatCompactMinorMoney(toMinorUnits(n, cur), cur, { signed });
 }
 export const longDate = (d: string) =>
   d
@@ -3164,5 +4569,83 @@ export async function fileToDataUrl(file: File, max = 1200): Promise<string> {
   return c.toDataURL(
     file.type === "image/png" ? "image/png" : "image/jpeg",
     0.82,
+  );
+}
+
+/* ---------- Monthly Ledger Grouping & Filtering ---------- */
+
+export interface MonthlyLedgerGroup<T> {
+  month: string;
+  label: string;
+  shortLabel: string;
+  rows: T[];
+  incomeUSD: number;
+  expenseUSD: number;
+  netUSD: number;
+}
+
+export function formatMonthShort(ym: string): string {
+  if (!/^\d{4}-\d{2}$/.test(ym)) return ym;
+  return new Date(ym + "-01T00:00:00Z").toLocaleDateString("en-US", {
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+export function formatMonthLong(ym: string): string {
+  if (!/^\d{4}-\d{2}$/.test(ym)) return ym;
+  return new Date(ym + "-01T00:00:00Z").toLocaleDateString("en-US", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+export function collectLedgerMonths(
+  dates: readonly string[],
+  anchorMonth?: string,
+): string[] {
+  const set = new Set<string>();
+  if (anchorMonth && /^\d{4}-\d{2}$/.test(anchorMonth)) {
+    set.add(anchorMonth);
+  }
+  for (const dt of dates) {
+    const ym = dt.slice(0, 7);
+    if (/^\d{4}-\d{2}$/.test(ym)) set.add(ym);
+  }
+  return Array.from(set).sort((a, b) => b.localeCompare(a));
+}
+
+export function groupLedgerRowsByMonth<T extends { date: string }>(
+  rows: readonly T[],
+  getInUSD: (row: T) => number,
+  getOutUSD: (row: T) => number,
+): MonthlyLedgerGroup<T>[] {
+  const map = new Map<string, MonthlyLedgerGroup<T>>();
+  for (const row of rows) {
+    const ym = /^\d{4}-\d{2}/.test(row.date) ? row.date.slice(0, 7) : "unknown";
+    let grp = map.get(ym);
+    if (!grp) {
+      grp = {
+        month: ym,
+        label: ym === "unknown" ? "Undated" : formatMonthLong(ym),
+        shortLabel: ym === "unknown" ? "Undated" : formatMonthShort(ym),
+        rows: [],
+        incomeUSD: 0,
+        expenseUSD: 0,
+        netUSD: 0,
+      };
+      map.set(ym, grp);
+    }
+    grp.rows.push(row);
+    const inn = Math.max(0, getInUSD(row));
+    const out = Math.max(0, getOutUSD(row));
+    grp.incomeUSD += inn;
+    grp.expenseUSD += out;
+    grp.netUSD = grp.incomeUSD - grp.expenseUSD;
+  }
+  return Array.from(map.values()).sort((a, b) =>
+    b.month.localeCompare(a.month),
   );
 }

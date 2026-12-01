@@ -8,14 +8,24 @@ import {
   Scripts,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
-import { useEffect, useState, type ReactNode } from "react";
+import { Suspense, lazy, useEffect, useState, type ReactNode } from "react";
 import { useRouterState } from "@tanstack/react-router";
-import { MotionConfig } from "motion/react";
-import { Toaster } from "@/components/ui/sonner";
+import { LazyMotion, MotionConfig } from "motion/react";
 import { Shell } from "@/components/rv/Shell";
 
+import { SkeletonPage } from "@/components/rv/Skeletons";
+import { syncSnapshotToQueryClient } from "@/lib/ledger-queries";
+import { installScrollBlurRelief } from "@/lib/scroll";
+import { useUIStore } from "@/lib/ui-store";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
+
+const LazyToaster = lazy(() =>
+  import("@/components/ui/sonner").then((mod) => ({ default: mod.Toaster })),
+);
+
+const loadMotionFeatures = () =>
+  import("@/lib/motion-features").then((mod) => mod.default);
 
 function NotFoundComponent() {
   return (
@@ -90,8 +100,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         { charSet: "utf-8" },
         {
           name: "viewport",
-          content:
-            "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover",
+          content: "width=device-width, initial-scale=1, viewport-fit=cover",
         },
         { title: "RothVan Ledger" },
         {
@@ -99,7 +108,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
           content:
             "Unified command dashboard across RothVan Studio, full-time design work, and personal money with AI receipt scanning.",
         },
-        { name: "theme-color", content: "#23211d" },
+        { name: "theme-color", content: "#101218" },
         { name: "mobile-web-app-capable", content: "yes" },
         { name: "apple-mobile-web-app-capable", content: "yes" },
         {
@@ -116,7 +125,6 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         },
         { property: "og:type", content: "website" },
         { name: "twitter:card", content: "summary_large_image" },
-        { name: "twitter:site", content: "@Lovable" },
       ],
       links: [
         {
@@ -134,7 +142,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         },
         {
           rel: "stylesheet",
-          href: "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Khmer:wght@400;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap",
+          href: "https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+Khmer:wght@400;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap",
         },
         { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
       ],
@@ -164,19 +172,40 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
 
   useEffect(() => {
-    if (typeof window !== "undefined" && "serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js").catch(() => {
-        /* ignore registration failures in constrained iframes */
-      });
-    }
-  }, []);
+    useUIStore.getState().hydrateFromStorage();
+    const stopScrollRelief = installScrollBlurRelief();
+
+    let cancelled = false;
+    let unsubscribe: (() => void) | undefined;
+
+    void import("@/lib/repository").then(async ({ ledgerRepository }) => {
+      if (cancelled) return;
+      const snapshot = await ledgerRepository.initialize();
+      if (!cancelled) {
+        syncSnapshotToQueryClient(queryClient, snapshot);
+      }
+      if (!cancelled) {
+        unsubscribe = ledgerRepository.subscribe((nextSnap) => {
+          syncSnapshotToQueryClient(queryClient, nextSnap);
+        });
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      stopScrollRelief();
+      unsubscribe?.();
+    };
+  }, [queryClient]);
 
   return (
     <QueryClientProvider client={queryClient}>
-      <MotionConfig reducedMotion="user">
-        {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-        <AppFrame />
-      </MotionConfig>
+      <LazyMotion features={loadMotionFeatures}>
+        <MotionConfig reducedMotion="user">
+          {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
+          <AppFrame />
+        </MotionConfig>
+      </LazyMotion>
     </QueryClientProvider>
   );
 }
@@ -187,8 +216,8 @@ function AppFrame() {
   useEffect(() => setReady(true), []);
   if (!ready)
     return (
-      <div className="grid min-h-screen place-items-center">
-        <span className="h-10 w-10 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+      <div className="mx-auto min-h-[100dvh] max-w-6xl px-4 py-6">
+        <SkeletonPage />
       </div>
     );
   return (
@@ -200,7 +229,9 @@ function AppFrame() {
           <Outlet />
         </Shell>
       )}
-      <Toaster position="top-center" />
+      <Suspense fallback={null}>
+        <LazyToaster position="top-center" />
+      </Suspense>
     </>
   );
 }

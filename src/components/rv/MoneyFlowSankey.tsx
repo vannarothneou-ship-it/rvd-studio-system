@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -15,8 +15,13 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { Btn, Glass, SlidingTabs } from "@/components/rv/ui";
-import { D3MoneyFlowChart } from "@/components/rv/D3MoneyFlowChart";
-import { categoryIcon } from "@/components/rv/FinanceVisuals";
+import { categoryIcon } from "@/components/rv/FinanceIcons";
+
+const LazyD3MoneyFlowChart = lazy(() =>
+  import("@/components/rv/D3MoneyFlowChart").then((m) => ({
+    default: m.D3MoneyFlowChart,
+  })),
+);
 import {
   buildMoneyFlowData,
   shortFlowLabel,
@@ -27,6 +32,7 @@ import {
   type MoneyFlowTarget,
 } from "@/lib/money-flow";
 import { compactMoney, money, type Account, type DB } from "@/lib/store";
+import { useUIStore } from "@/lib/ui-store";
 import { cn } from "@/lib/utils";
 
 type FlowChartType = "river" | "pie" | "bar" | "line";
@@ -379,7 +385,9 @@ export function MoneyFlowSankeyCard({
   const [chartType, setChartType] = useState<FlowChartType>("river");
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [showBalances, setShowBalances] = useState(!hideBalances);
-  const balancesHidden = hideBalances || !showBalances;
+  const privacyHidden = useUIStore((s) => s.privacyHidden);
+  const togglePrivacyHidden = useUIStore((s) => s.togglePrivacyHidden);
+  const balancesHidden = hideBalances || privacyHidden || !showBalances;
 
   const flow = useMemo(
     () => buildMoneyFlowData(db, range, accountScope, anchorMonth),
@@ -485,7 +493,14 @@ export function MoneyFlowSankeyCard({
             </span>
             <button
               type="button"
-              onClick={() => setShowBalances((value) => !value)}
+              onClick={() => {
+                if (privacyHidden) {
+                  togglePrivacyHidden();
+                  setShowBalances(true);
+                } else {
+                  setShowBalances((value) => !value);
+                }
+              }}
               aria-label={
                 balancesHidden
                   ? "Show financial amounts"
@@ -493,7 +508,7 @@ export function MoneyFlowSankeyCard({
               }
               aria-pressed={balancesHidden}
               title={balancesHidden ? "Show amounts" : "Hide amounts"}
-              className="grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
               {balancesHidden ? (
                 <EyeOff className="h-3.5 w-3.5" />
@@ -579,7 +594,7 @@ export function MoneyFlowSankeyCard({
                           setHoveredId((cur) => (cur === s.id ? null : s.id))
                         }
                         className={cn(
-                          "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors",
+                          "inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs transition-colors",
                           hoveredId === s.id
                             ? "border-primary bg-primary/15 text-foreground"
                             : "border-border bg-muted/40 text-foreground",
@@ -924,19 +939,28 @@ export function MoneyFlowSankeyCard({
             )}
 
             {chartType !== "river" && (
-              <D3MoneyFlowChart
-                chartType={chartType}
-                range={range}
-                pieData={pieData}
-                buckets={flow.buckets}
-                timelinePoints={flow.timelinePoints}
-                hasIncome={flow.hasIncome}
-                totalSpend={flow.totalSpend}
-                formatMoney={(n) => fmt(n, false)}
-                formatCompact={(n) => fmt(n, true)}
-                onSelectCategory={onSelectCategory}
-                onHoverId={setHoveredId}
-              />
+              <Suspense
+                fallback={
+                  <div className="grid min-h-[240px] place-items-center rounded-xl border border-border/60 bg-muted/20 text-xs text-muted-foreground">
+                    Loading chart…
+                  </div>
+                }
+              >
+                <LazyD3MoneyFlowChart
+                  chartType={chartType}
+                  range={range}
+                  pieData={pieData}
+                  buckets={flow.buckets}
+                  timelinePoints={flow.timelinePoints}
+                  hasIncome={flow.hasIncome}
+                  totalSpend={flow.totalSpend}
+                  formatMoney={(n) => fmt(n, false)}
+                  formatCompact={(n) => fmt(n, true)}
+                  masked={balancesHidden}
+                  onSelectCategory={onSelectCategory}
+                  onHoverId={setHoveredId}
+                />
+              </Suspense>
             )}
           </div>
 

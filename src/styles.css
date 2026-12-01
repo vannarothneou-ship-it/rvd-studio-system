@@ -9,7 +9,7 @@
 @source "../src";
 @import "tw-animate-css";
 
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark (&:where(:root:not(.light), :root:not(.light) *, .dark, .dark *));
 
 /*
  * Design system definition.
@@ -61,11 +61,11 @@
   --color-warning: var(--warning);
   --color-warning-foreground: var(--warning-foreground);
   --font-display:
-    "SF Pro Display", -apple-system, BlinkMacSystemFont, "Inter", "Noto Sans Khmer", system-ui, sans-serif;
+    "Plus Jakarta Sans", "DM Sans", "Noto Sans Khmer", system-ui, sans-serif;
   --font-sans:
-    "SF Pro Text", -apple-system, BlinkMacSystemFont, "Inter", "Noto Sans Khmer", system-ui, sans-serif;
+    "DM Sans", "Plus Jakarta Sans", "Noto Sans Khmer", system-ui, sans-serif;
   --font-mono:
-    "Inter", "Plus Jakarta Sans", "Noto Sans Khmer", system-ui, sans-serif;
+    "JetBrains Mono", "DM Sans", "Noto Sans Khmer", ui-monospace, monospace;
   --font-khmer: "Noto Sans Khmer", "Plus Jakarta Sans", sans-serif;
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
@@ -83,84 +83,91 @@
 }
 
 :root {
-  --radius: 1.125rem;
-  --background: oklch(0.000 0.000 0);
-  --foreground: oklch(0.971 0.003 286);
-  --card: oklch(0.227 0.004 286);
-  --card-foreground: oklch(0.971 0.003 286);
-  --popover: oklch(0.294 0.004 286 / 94%);
-  --popover-foreground: oklch(0.971 0.003 286);
-  --primary: oklch(0.669 0.181 252);
-  --primary-hover: oklch(0.715 0.155 249);
+  --radius: 1rem;
+  --background: oklch(0.145 0.009 264);
+  --foreground: oklch(0.968 0.004 260);
+  --card: oklch(0.198 0.01 264);
+  --card-foreground: oklch(0.968 0.004 260);
+  --popover: oklch(0.225 0.011 264);
+  --popover-foreground: oklch(0.968 0.004 260);
+  --primary: oklch(0.655 0.185 256);
+  --primary-hover: oklch(0.705 0.165 254);
   --primary-foreground: oklch(1 0 0);
-  --secondary: oklch(0.294 0.004 286);
-  --secondary-foreground: oklch(0.971 0.003 286);
-  --muted: oklch(0.294 0.004 286);
-  --muted-foreground: oklch(0.711 0.007 286);
-  --accent: oklch(0.281 0.069 252);
-  --accent-foreground: oklch(0.669 0.181 252);
-  --destructive: oklch(0.663 0.224 28);
+  --secondary: oklch(0.245 0.011 264);
+  --secondary-foreground: oklch(0.968 0.004 260);
+  --muted: oklch(0.235 0.01 264);
+  --muted-foreground: oklch(0.715 0.012 264);
+  --accent: oklch(0.275 0.048 256);
+  --accent-foreground: oklch(0.74 0.145 256);
+  --destructive: oklch(0.655 0.215 26);
   --destructive-foreground: oklch(1 0 0);
-  --positive: oklch(0.756 0.208 147);
-  --warning: oklch(0.782 0.171 67);
-  --warning-foreground: oklch(0 0 0);
-  --border: oklch(1 0 0 / 12%);
-  --input: oklch(1 0 0 / 16%);
-  --ring: oklch(0.669 0.181 252 / 60%);
-  --chart-1: oklch(0.669 0.181 252);
-  --chart-2: oklch(0.756 0.208 147);
-  --chart-3: oklch(0.782 0.171 67);
-  --chart-4: oklch(0.663 0.224 28);
-  --chart-5: oklch(0.656 0.227 312);
-  --glass: oklch(0.227 0.004 286 / 78%);
-  --glass-strong: oklch(0.000 0.000 0 / 82%);
-  --glass-border: oklch(1 0 0 / 12%);
+  --positive: oklch(0.74 0.178 148);
+  --warning: oklch(0.775 0.16 68);
+  --warning-foreground: oklch(0.14 0.01 68);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 14%);
+  --ring: oklch(0.655 0.185 256 / 60%);
+  --chart-1: oklch(0.655 0.185 256);
+  --chart-2: oklch(0.74 0.178 148);
+  --chart-3: oklch(0.775 0.16 68);
+  --chart-4: oklch(0.655 0.215 26);
+  --chart-5: oklch(0.665 0.175 305);
+  --glass: oklch(0.198 0.01 264);
+  --glass-strong: oklch(0.175 0.01 264 / 90%);
+  --glass-border: oklch(1 0 0 / 10%);
   --bg-gradient: none;
-  --shadow-glass: 0 0 0 0.5px oklch(1 0 0 / 8%);
-  --sidebar: oklch(0.227 0.004 286 / 88%);
-  --sidebar-foreground: oklch(0.971 0.003 286);
-  --sidebar-primary: oklch(0.669 0.181 252);
+  --shadow-glass: 0 1px 2px oklch(0 0 0 / 18%);
+  --sidebar: oklch(0.198 0.01 264);
+  --sidebar-foreground: oklch(0.968 0.004 260);
+  --sidebar-primary: oklch(0.655 0.185 256);
   --sidebar-primary-foreground: oklch(1 0 0);
-  --sidebar-accent: oklch(0.294 0.004 286);
-  --sidebar-accent-foreground: oklch(0.971 0.003 286);
-  --sidebar-border: oklch(1 0 0 / 12%);
-  --sidebar-ring: oklch(0.669 0.181 252);
+  --sidebar-accent: oklch(0.245 0.011 264);
+  --sidebar-accent-foreground: oklch(0.968 0.004 260);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.655 0.185 256);
+  --blur-subtle: 8px;
+  --blur-medium: 16px;
+  --blur-strong: 24px;
+  --motion-fast: 150ms;
+  --motion-normal: 220ms;
+  --motion-slow: 280ms;
+  --touch-target-min: 44px;
 }
 
 .light {
-  --background: oklch(0.971 0.003 286);
-  --foreground: oklch(0.232 0.004 286);
-  --card: oklch(1.000 0.000 90);
-  --card-foreground: oklch(0.232 0.004 286);
-  --popover: oklch(1.000 0.000 90 / 96%);
-  --popover-foreground: oklch(0.232 0.004 286);
-  --primary: oklch(0.522 0.177 256);
-  --primary-hover: oklch(0.563 0.193 256);
+  --background: oklch(0.975 0.003 260);
+  --foreground: oklch(0.205 0.012 264);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.205 0.012 264);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.205 0.012 264);
+  --primary: oklch(0.515 0.192 258);
+  --primary-hover: oklch(0.468 0.198 258);
   --primary-foreground: oklch(1 0 0);
-  --secondary: oklch(0.932 0.007 286);
-  --secondary-foreground: oklch(0.232 0.004 286);
-  --muted: oklch(0.944 0.005 286);
-  --muted-foreground: oklch(0.540 0.008 286);
-  --accent: oklch(0.946 0.019 256);
-  --accent-foreground: oklch(0.522 0.177 256);
-  --destructive: oklch(0.553 0.225 27);
+  --secondary: oklch(0.946 0.005 260);
+  --secondary-foreground: oklch(0.205 0.012 264);
+  --muted: oklch(0.952 0.004 260);
+  --muted-foreground: oklch(0.485 0.012 264);
+  --accent: oklch(0.938 0.024 256);
+  --accent-foreground: oklch(0.46 0.18 258);
+  --destructive: oklch(0.545 0.215 26);
   --destructive-foreground: oklch(1 0 0);
-  --positive: oklch(0.511 0.133 148);
-  --warning: oklch(0.570 0.138 57);
+  --positive: oklch(0.495 0.145 148);
+  --warning: oklch(0.575 0.145 58);
   --warning-foreground: oklch(1 0 0);
   --border: oklch(0 0 0 / 9%);
-  --input: oklch(0 0 0 / 14%);
-  --ring: oklch(0.563 0.193 256 / 55%);
-  --chart-1: oklch(0.522 0.177 256);
-  --chart-2: oklch(0.558 0.146 148);
-  --chart-3: oklch(0.666 0.157 58);
-  --chart-4: oklch(0.553 0.225 27);
-  --chart-5: oklch(0.519 0.166 313);
-  --glass: oklch(1.000 0.000 90 / 80%);
-  --glass-strong: oklch(0.971 0.003 286 / 86%);
-  --glass-border: oklch(0 0 0 / 8%);
+  --input: oklch(0 0 0 / 13%);
+  --ring: oklch(0.515 0.192 258 / 55%);
+  --chart-1: oklch(0.515 0.192 258);
+  --chart-2: oklch(0.525 0.145 148);
+  --chart-3: oklch(0.64 0.155 58);
+  --chart-4: oklch(0.545 0.215 26);
+  --chart-5: oklch(0.535 0.165 305);
+  --glass: oklch(1 0 0);
+  --glass-strong: oklch(0.985 0.002 260 / 92%);
+  --glass-border: oklch(0 0 0 / 9%);
   --bg-gradient: none;
-  --shadow-glass: 0 0 0 0.5px oklch(0 0 0 / 6%);
+  --shadow-glass: 0 1px 3px oklch(0 0 0 / 5%);
 }
 
 @layer base {
@@ -245,58 +252,62 @@
 }
 
 @utility glass {
-  background: var(--glass);
-  border: 1px solid var(--glass-border);
+  background: var(--card);
+  border: 1px solid var(--border);
   box-shadow: var(--shadow-glass);
-  backdrop-filter: blur(18px) saturate(145%);
-  -webkit-backdrop-filter: blur(18px) saturate(145%);
   border-radius: var(--radius);
 }
 @utility glass-strong {
   background: var(--glass-strong);
   border: 1px solid var(--glass-border);
   box-shadow: var(--shadow-glass);
-  backdrop-filter: blur(24px) saturate(165%);
-  -webkit-backdrop-filter: blur(24px) saturate(165%);
+  backdrop-filter: blur(20px) saturate(150%);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
 }
 @utility font-num {
   font-family:
-    "Inter", "Plus Jakarta Sans", "Noto Sans Khmer", system-ui, sans-serif;
+    "DM Sans", "Plus Jakarta Sans", "Noto Sans Khmer", system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum" 1;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.012em;
 }
 @utility field {
   width: 100%;
-  border-radius: 0.5rem;
+  border-radius: 0.625rem;
   border: 1px solid var(--border);
   background: var(--muted);
-  padding: 0.5rem 0.75rem;
+  padding: 0.55rem 0.75rem;
   font-size: 0.875rem;
   outline: none;
   transition:
     border-color 0.15s,
     background 0.15s;
   &:focus {
-    border-color: var(--primary);
-    background: var(--secondary);
+    border-color: color-mix(in oklch, var(--primary) 45%, var(--border));
+    background: var(--card);
+    outline: none;
+    box-shadow: none;
   }
 }
 @media (max-width: 639px) {
-  .field {
+  .field,
+  .field.text-xs,
+  .field.text-sm,
+  input.field,
+  select.field,
+  textarea.field {
     font-size: 1rem;
   }
 }
 @utility label-mono {
   font-family: var(--font-sans);
-  font-size: 0.68rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 0.72rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
   color: var(--muted-foreground);
 }
 @utility rise {
-  animation: rise 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: rise 0.22s var(--ease-ios, cubic-bezier(0.16, 1, 0.3, 1)) both;
 }
 @keyframes rise {
   from {
@@ -318,7 +329,7 @@
 }
 @utility grow-bar {
   transform-origin: left;
-  animation: grow 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: grow 0.38s var(--ease-ios, cubic-bezier(0.16, 1, 0.3, 1)) both;
 }
 @keyframes drawerIn {
   from {
@@ -363,13 +374,15 @@
   }
 }
 @utility drawer-in {
-  animation: drawerUp 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: drawerUp var(--motion-normal, 220ms)
+    var(--ease-ios, cubic-bezier(0.16, 1, 0.3, 1)) both;
   @media (min-width: 640px) {
-    animation: drawerIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: drawerIn var(--motion-normal, 220ms)
+      var(--ease-ios, cubic-bezier(0.16, 1, 0.3, 1)) both;
   }
 }
 @utility backdrop-in {
-  animation: backdropIn 0.16s ease-out both;
+  animation: backdropIn var(--motion-fast, 150ms) ease-out both;
 }
 @utility scan-sweep {
   animation: scanSweep 2.1s ease-in-out infinite;
@@ -572,7 +585,11 @@
   color: #fef3c7 !important;
 }
 .project-calendar .fc-event-sel {
-  background-color: color-mix(in oklch, var(--primary) 26%, transparent) !important;
+  background-color: color-mix(
+    in oklch,
+    var(--primary) 26%,
+    transparent
+  ) !important;
   border-color: color-mix(in oklch, var(--primary) 58%, transparent) !important;
 }
 .light .project-calendar .fc-event-sel,
@@ -632,7 +649,7 @@
 }
 .project-calendar .fc-daygrid-day-number {
   font-family:
-    "Inter", "Plus Jakarta Sans", "Noto Sans Khmer", system-ui, sans-serif;
+    "DM Sans", "Plus Jakarta Sans", "Noto Sans Khmer", system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
   padding: 6px;
   font-size: 0.8rem;
@@ -688,21 +705,13 @@
     min-height: 68px;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
-  }
-}
 .paper {
   background: #fff;
   color: #222;
   width: 210mm;
   min-height: 297mm;
   padding: 14mm 14mm 12mm;
-  font-family: "Inter", "Noto Sans Khmer", sans-serif;
+  font-family: "DM Sans", "Plus Jakarta Sans", "Noto Sans Khmer", sans-serif;
   font-size: 9.5pt;
   line-height: 1.45;
   box-sizing: border-box;
@@ -740,12 +749,31 @@
   }
 }
 
-
 /* Focused motion language for page changes and finance visualizations. */
 @keyframes pageEnter {
   from {
     opacity: 0;
     transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+@keyframes pageEnterNext {
+  from {
+    opacity: 0;
+    transform: translate3d(18px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+@keyframes pageEnterPrev {
+  from {
+    opacity: 0;
+    transform: translate3d(-18px, 0, 0);
   }
   to {
     opacity: 1;
@@ -763,8 +791,12 @@
   }
 }
 @keyframes flowRibbonEnter {
-  from { opacity: 0; }
-  to { opacity: 1; }
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 @keyframes flowNodeEnter {
   from {
@@ -777,43 +809,105 @@
   }
 }
 .page-enter {
-  animation: pageEnter 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: pageEnter 200ms var(--ease-ios, cubic-bezier(0.16, 1, 0.3, 1)) both;
+}
+.page-enter-next {
+  animation: pageEnterNext 200ms var(--ease-ios, cubic-bezier(0.16, 1, 0.3, 1))
+    both;
+}
+.page-enter-prev {
+  animation: pageEnterPrev 200ms var(--ease-ios, cubic-bezier(0.16, 1, 0.3, 1))
+    both;
 }
 .flow-chart-in {
   transform-origin: center top;
-  animation: flowChartEnter 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: flowChartEnter 360ms var(--ease-ios, cubic-bezier(0.16, 1, 0.3, 1))
+    both;
 }
 .flow-ribbon-in {
-  animation: flowRibbonEnter 520ms ease-out both;
+  animation: flowRibbonEnter 480ms ease-out both;
 }
 .flow-node-in {
   transform-box: fill-box;
   transform-origin: center;
-  animation: flowNodeEnter 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: flowNodeEnter 400ms var(--ease-ios, cubic-bezier(0.16, 1, 0.3, 1))
+    both;
 }
+
+/* ---- iOS polish ---- */
+html {
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+button,
+[role="button"],
+a {
+  touch-action: manipulation;
+}
+@media (max-width: 767px) {
+  html.rv-scrolling header,
+  html.rv-scrolling .glass-strong,
+  html.rv-scrolling [class*="backdrop-blur"] {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background-color: var(--popover) !important;
+  }
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 200ms;
+  animation-timing-function: var(--ease-ios, cubic-bezier(0.16, 1, 0.3, 1));
+}
+::view-transition-old(root) {
+  animation-name: rvViewFadeOut;
+}
+::view-transition-new(root) {
+  animation-name: rvViewFadeIn;
+}
+@keyframes rvViewFadeOut {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0);
+  }
+}
+@keyframes rvViewFadeIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .page-enter,
+  .page-enter-next,
+  .page-enter-prev,
   .flow-chart-in,
   .flow-ribbon-in,
   .flow-node-in {
     animation: none !important;
   }
+  header,
+  .glass-strong,
+  [class*="backdrop-blur"] {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none !important;
+  }
   *,
   *::before,
   *::after {
-    scroll-behavior: auto !important;
-    transition-duration: 0.01ms !important;
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-  }
-}
-
-
-/* ---- iOS polish ---- */
-html { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
-button, [role="button"], a { touch-action: manipulation; }
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
@@ -822,15 +916,73 @@ button, [role="button"], a { touch-action: manipulation; }
 }
 
 /* ---- Apple-style system (from design.md) ---- */
-:root { --ease-ios: cubic-bezier(0.22, 1, 0.36, 1); }
-body { letter-spacing: -0.011em; }
-h1, h2, h3, .font-display { letter-spacing: -0.022em; font-weight: 600; }
-/* single press micro-interaction: scale .95 on every button */
-button:not(:disabled), [role="button"], a.btn {
-  transition: transform 0.18s var(--ease-ios), background-color 0.2s, color 0.2s, border-color 0.2s, opacity 0.2s;
+:root {
+  --ease-ios: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-ios-spring: cubic-bezier(0.32, 0.72, 0, 1);
 }
-button:not(:disabled):active, [role="button"]:active { transform: scale(0.96); }
-/* keyboard focus ring: 2px focus blue */
-:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-/* frosted bars */
-.no-print.sticky, .no-print.fixed { backdrop-filter: saturate(180%) blur(20px); }
+body {
+  letter-spacing: -0.011em;
+}
+h1,
+h2,
+h3,
+.font-display {
+  letter-spacing: -0.022em;
+  font-weight: 600;
+}
+/* Tactile iOS press & tap micro-interaction (compositor-only) */
+button:not(:disabled),
+[role="button"],
+a.btn,
+.ios-tap {
+  transition:
+    transform 0.16s var(--ease-ios-spring, var(--ease-ios)),
+    background-color 0.16s ease,
+    color 0.16s ease,
+    border-color 0.16s ease,
+    opacity 0.16s ease;
+}
+button:not(:disabled):active,
+[role="button"]:active,
+a.btn:active,
+.ios-tap:active {
+  transform: scale(0.962);
+}
+.ios-card-tap {
+  transition:
+    transform 0.18s var(--ease-ios-spring, var(--ease-ios)),
+    border-color 0.18s ease,
+    background-color 0.18s ease;
+}
+.ios-card-tap:active {
+  transform: scale(0.98);
+}
+@media (hover: hover) {
+  .ios-card-tap:hover {
+    transform: translate3d(0, -1px, 0);
+  }
+  .ios-card-tap:active {
+    transform: scale(0.985);
+  }
+}
+/* Suppress harsh rectangular focus box on text fields / selects while editing */
+input:focus,
+input:focus-visible,
+textarea:focus,
+textarea:focus-visible,
+select:focus,
+select:focus-visible,
+[contenteditable="true"]:focus,
+[contenteditable="true"]:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+/* Keyboard focus ring: 2px focus blue for interactive buttons/links only */
+button:focus-visible,
+a:focus-visible,
+[role="button"]:focus-visible,
+[role="tab"]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}

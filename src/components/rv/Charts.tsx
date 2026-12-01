@@ -1,181 +1,52 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { CreditCard, Landmark, PieChart as PieIcon, Plus } from "lucide-react";
 import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  Line,
-  LineChart,
-  Pie,
-  PieChart,
-  ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
-import {
-  Activity,
-  ArrowLeftRight,
-  BarChart3,
-  CreditCard,
-  Landmark,
-  PieChart as PieIcon,
-  Plus,
-  Shapes,
-  TrendingUp,
-  type LucideIcon,
-} from "lucide-react";
+  D3DonutChart,
+  D3SeriesChart,
+  type D3DonutSlice,
+  type D3SeriesDatum,
+} from "@/components/rv/D3Primitives";
 import { Btn, Glass, SlidingTabs } from "@/components/rv/ui";
 import {
   categoryIcon,
   incomeSourceIcon,
   paymentCardIcon,
-  type CategoryStatItem,
-} from "@/components/rv/FinanceVisuals";
+} from "@/components/rv/FinanceIcons";
+import type { CategoryStatItem } from "@/components/rv/FinanceVisuals";
+import {
+  CHART_LENS_OPTIONS,
+  CHART_MODE_OPTIONS,
+  ChartModeCycleButton,
+  type ChartLens,
+  type ChartMode,
+} from "@/lib/chart-options";
 import {
   cardKind,
   cardSpendSeries,
   compactMoney,
   expenseAccount,
   money,
+  recordToUSD,
   revenueByPillar,
-  toUSD,
+  safeKhrRate,
   today,
   type Account,
   type DB,
   type PersonalRange,
 } from "@/lib/store";
+import { useUIStore } from "@/lib/ui-store";
 import { cn } from "@/lib/utils";
 
-export type ChartMode = "area" | "line" | "bar";
-export type ChartLens = "flow" | "net" | "category" | "method";
-
-export const CHART_MODE_OPTIONS = [
-  { id: "area" as const, label: "Area", icon: TrendingUp },
-  { id: "line" as const, label: "Line", icon: Activity },
-  { id: "bar" as const, label: "Bar", icon: BarChart3 },
-];
-
-const MODE_ORDER: ChartMode[] = ["area", "line", "bar"];
-
-export function ChartModeCycleButton({
-  mode,
-  onChange,
-  className,
-}: {
-  mode: ChartMode;
-  onChange: (next: ChartMode) => void;
-  className?: string;
-}) {
-  const current =
-    CHART_MODE_OPTIONS.find((o) => o.id === mode) ?? CHART_MODE_OPTIONS[0]!;
-  const nextMode =
-    MODE_ORDER[(MODE_ORDER.indexOf(mode) + 1) % MODE_ORDER.length]!;
-  const Icon = current.icon;
-
-  return (
-    <button
-      type="button"
-      onClick={() => onChange(nextMode)}
-      aria-label={`Chart style: ${current.label}. Tap to switch to ${nextMode}`}
-      title={`Style: ${current.label} (tap to switch)`}
-      className={cn(
-        "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border bg-muted/75 text-primary transition-all duration-150 hover:border-primary/50 hover:bg-primary hover:text-primary-foreground active:scale-90",
-        className,
-      )}
-    >
-      <Icon className="h-4 w-4" strokeWidth={2.2} />
-    </button>
-  );
-}
-
-export const CHART_LENS_OPTIONS: {
-  id: ChartLens;
-  label: string;
-  icon: LucideIcon;
-}[] = [
-  { id: "flow", label: "Flow", icon: ArrowLeftRight },
-  { id: "net", label: "Net", icon: Activity },
-  { id: "category", label: "Category", icon: Shapes },
-  { id: "method", label: "Card", icon: CreditCard },
-];
-
-function TimeSlotTick({
-  x = 0,
-  y = 0,
-  payload,
-}: {
-  x?: number;
-  y?: number;
-  payload?: { value?: string };
-}) {
-  const label = String(payload?.value ?? "");
-  // Render crisp monochrome weather/time-of-day SVG icons for Today time slots
-  if (
-    label === "Morning" ||
-    label === "Midday" ||
-    label === "Afternoon" ||
-    label === "Evening"
-  ) {
-    const cx = Number(x);
-    const cy = Number(y) + 10;
-    return (
-      <g
-        transform={`translate(${cx}, ${cy})`}
-        stroke="var(--muted-foreground)"
-        fill="none"
-        strokeWidth={1.7}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <title>{label}</title>
-        {label === "Morning" && (
-          <>
-            <path d="M-5 2a5 5 0 0 1 10 0" />
-            <path d="M-7 2h14" />
-            <path d="M0-5v2" />
-            <path d="m-5-2 1.2 1.2" />
-            <path d="m5-2-1.2 1.2" />
-          </>
-        )}
-        {label === "Midday" && (
-          <>
-            <circle cx="0" cy="0" r="3" />
-            <path d="M0-6v1.5M0 4.5V6M-6 0h1.5M4.5 0H6M-4.2-4.2l1 1M3.2 3.2l1 1M4.2-4.2l-1 1M-3.2 3.2l-1 1" />
-          </>
-        )}
-        {label === "Afternoon" && (
-          <>
-            <path d="M-5 1a5 5 0 0 1 10 0" />
-            <path d="M-7 1h14" />
-            <path d="M-4 4h8" />
-          </>
-        )}
-        {label === "Evening" && (
-          <path d="M2.5-4.5a4.8 4.8 0 1 0 3.2 8.2A4.2 4.2 0 0 1 2.5-4.5Z" />
-        )}
-      </g>
-    );
-  }
-
-  return (
-    <text
-      x={x}
-      y={Number(y) + 12}
-      textAnchor="middle"
-      fill="var(--muted-foreground)"
-      fontSize={10.5}
-    >
-      {label}
-    </text>
-  );
-}
+export {
+  CHART_LENS_OPTIONS,
+  CHART_MODE_OPTIONS,
+  ChartModeCycleButton,
+  type ChartLens,
+  type ChartMode,
+};
 
 const PIE_PALETTE = [
-  "var(--primary)", // RothVan Gold
+  "var(--primary)", // RothVan Gold / Accent
   "oklch(0.78 0.13 155)", // Sage Emerald
   "oklch(0.68 0.12 245)", // Slate Sky
   "oklch(0.72 0.15 48)", // Warm Amber
@@ -203,73 +74,53 @@ export function SparklineWithDates({
   gradientId?: string;
   valueLabel?: string;
 }) {
+  const privacyHidden = useUIStore((s) => s.privacyHidden);
+  const mapRow = useCallback(
+    (p: SparkPoint): D3SeriesDatum => ({
+      label: p.label,
+      primary: p.v,
+    }),
+    [],
+  );
+
   return (
     <div className="my-4 h-28 w-full shrink-0">
-      <ResponsiveContainer width="100%" height={112}>
-        <AreaChart
-          data={data}
-          margin={{ top: 6, right: 12, bottom: 8, left: 12 }}
-        >
-          <defs>
-            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stopColor="var(--primary)" stopOpacity={0.38} />
-              <stop offset="1" stopColor="var(--primary)" stopOpacity={0} />
-            </linearGradient>
-          </defs>
-          <ReferenceLine y={0} stroke="var(--border)" strokeDasharray="3 3" />
-          <XAxis
-            dataKey="label"
-            interval="preserveStartEnd"
-            minTickGap={36}
-            tick={<TimeSlotTick />}
-            axisLine={false}
-            tickLine={false}
-          />
-          <Tooltip
-            content={({ active, payload }) => {
-              if (!active || !payload?.length) return null;
-              const p = payload[0]?.payload as SparkPoint | undefined;
-              if (!p) return null;
-              return (
-                <div className="rounded-xl border border-[var(--glass-border)] bg-popover px-3 py-2 text-xs text-popover-foreground shadow-xl backdrop-blur-2xl backdrop-saturate-150">
-                  <p className="font-num text-[0.68rem] text-muted-foreground">
-                    {p.fullDate || p.label}
-                  </p>
-                  <p className="font-num mt-0.5 font-semibold text-primary">
-                    {valueLabel}: {money(p.v)}
-                  </p>
-                  {(p.inn !== undefined || p.out !== undefined) && (
-                    <p className="font-num mt-0.5 text-[0.68rem] text-muted-foreground">
-                      {p.inn !== undefined ? `In ${compactMoney(p.inn)}` : ""}
-                      {p.inn !== undefined && p.out !== undefined ? " · " : ""}
-                      {p.out !== undefined ? `Out ${compactMoney(p.out)}` : ""}
-                    </p>
-                  )}
-                  {p.count !== undefined && p.count > 0 && (
-                    <p className="mt-0.5 text-[0.68rem] text-muted-foreground">
-                      {p.count} {p.count === 1 ? "entry" : "entries"}
-                    </p>
-                  )}
-                </div>
-              );
-            }}
-          />
-          <Area
-            dataKey="v"
-            stroke="var(--primary)"
-            strokeWidth={2}
-            fill={`url(#${gradientId})`}
-            type="monotone"
-            activeDot={{
-              r: 4,
-              fill: "var(--primary)",
-              stroke: "var(--background)",
-              strokeWidth: 2,
-            }}
-            isAnimationActive={false}
-          />
-        </AreaChart>
-      </ResponsiveContainer>
+      <D3SeriesChart
+        rows={data}
+        mapRow={mapRow}
+        mode="area"
+        height={112}
+        gradientId={gradientId}
+        showZeroLine
+        yAxisWidth={0}
+        formatY={(v) => (privacyHidden ? "••••" : compactMoney(v))}
+        renderTooltip={(p) => (
+          <div className="rounded-xl border border-border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-lg">
+            <p className="font-num text-[0.68rem] text-muted-foreground">
+              {p.fullDate || p.label}
+            </p>
+            <p className="font-num mt-0.5 font-semibold text-primary">
+              {valueLabel}: {privacyHidden ? "••••" : money(p.v)}
+            </p>
+            {(p.inn !== undefined || p.out !== undefined) && (
+              <p className="font-num mt-0.5 text-[0.68rem] text-muted-foreground">
+                {p.inn !== undefined
+                  ? `In ${privacyHidden ? "••••" : compactMoney(p.inn)}`
+                  : ""}
+                {p.inn !== undefined && p.out !== undefined ? " · " : ""}
+                {p.out !== undefined
+                  ? `Out ${privacyHidden ? "••••" : compactMoney(p.out)}`
+                  : ""}
+              </p>
+            )}
+            {p.count !== undefined && p.count > 0 && (
+              <p className="mt-0.5 text-[0.68rem] text-muted-foreground">
+                {p.count} {p.count === 1 ? "entry" : "entries"}
+              </p>
+            )}
+          </div>
+        )}
+      />
     </div>
   );
 }
@@ -294,7 +145,6 @@ export function TrendChartCanvas({
   secondaryKey,
   secondaryName,
   gradientId = "rv-cf",
-  xInterval,
   height = 224,
   isNetMetric = false,
   hideSecondary = false,
@@ -311,337 +161,109 @@ export function TrendChartCanvas({
   isNetMetric?: boolean | undefined;
   hideSecondary?: boolean | undefined;
 }) {
+  const privacyHidden = useUIStore((s) => s.privacyHidden);
   const chartData = useMemo(() => [...data], [data]);
-  const resolvedInterval: number | "preserveStartEnd" =
-    xInterval !== undefined
-      ? typeof xInterval === "number" &&
-        xInterval === 0 &&
-        chartData.length > 12
-        ? "preserveStartEnd"
-        : xInterval
-      : chartData.length > 12
-        ? "preserveStartEnd"
-        : 0;
-  const renderTooltip = () => (
-    <Tooltip
-      content={({ active, payload }) => {
-        if (!active || !payload?.length) return null;
-        const row = payload[0]?.payload as TrendRow | undefined;
-        if (!row) return null;
-        const primaryVal = numField(row, primaryKey);
-        const secondaryVal = numField(row, secondaryKey);
-        const txCount =
-          row.count ??
-          (row.inCount !== undefined || row.outCount !== undefined
-            ? (row.inCount ?? 0) + (row.outCount ?? 0)
-            : undefined);
-        return (
-          <div className="min-w-44 rounded-xl border border-[var(--glass-border)] bg-popover px-3 py-2.5 text-xs text-popover-foreground shadow-xl backdrop-blur-2xl backdrop-saturate-150">
-            <div className="flex items-center justify-between gap-3 border-b border-border/70 pb-1.5">
-              <span className="font-medium text-foreground">
-                {row.fullDate || row.label}
-              </span>
-              {txCount !== undefined && (
-                <span className="font-num text-[0.68rem] text-muted-foreground">
-                  {txCount} tx
-                </span>
-              )}
-            </div>
-            <div className="mt-1.5 space-y-1">
-              <div className="flex items-center justify-between gap-4">
-                <span className="flex items-center gap-1.5 text-muted-foreground">
-                  <span
-                    className="h-2 w-2 rounded-full"
-                    style={{
-                      background: isNetMetric
-                        ? primaryVal >= 0
-                          ? "var(--positive)"
-                          : "var(--destructive)"
-                        : "var(--primary)",
-                    }}
-                  />
-                  {primaryName}
-                </span>
-                <span
-                  className={cn(
-                    "font-num font-semibold",
-                    isNetMetric
-                      ? primaryVal >= 0
-                        ? "text-positive"
-                        : "text-destructive"
-                      : "text-primary",
-                  )}
-                >
-                  {isNetMetric
-                    ? money(primaryVal, "USD", true)
-                    : money(primaryVal)}
-                </span>
-              </div>
-              {!hideSecondary && (
-                <div className="flex items-center justify-between gap-4">
-                  <span className="flex items-center gap-1.5 text-muted-foreground">
-                    <span className="h-2 w-2 rounded-full bg-muted-foreground" />
-                    {secondaryName}
-                  </span>
-                  <span className="font-num text-foreground">
-                    {money(secondaryVal)}
-                  </span>
-                </div>
-              )}
-            </div>
-          </div>
-        );
-      }}
-    />
+
+  const mapRow = useCallback(
+    (entry: TrendRow): D3SeriesDatum => {
+      const pVal = numField(entry, primaryKey);
+      const sVal = numField(entry, secondaryKey);
+      return {
+        label: entry.label,
+        primary: pVal,
+        secondary: sVal,
+        primaryColor: isNetMetric
+          ? pVal >= 0
+            ? "var(--positive)"
+            : "var(--destructive)"
+          : "var(--primary)",
+        primaryOpacity: isNetMetric ? 0.85 : 0.92,
+      };
+    },
+    [primaryKey, secondaryKey, isNetMetric],
   );
 
   return (
     <div className="w-full shrink-0" style={{ height }}>
-      <ResponsiveContainer width="100%" height={height}>
-        {mode === "bar" ? (
-          <BarChart
-            data={chartData}
-            margin={{ left: 2, right: 12, top: 8, bottom: 2 }}
-          >
-            <CartesianGrid
-              stroke="var(--border)"
-              strokeDasharray="3 6"
-              vertical={false}
-            />
-            {isNetMetric && (
-              <ReferenceLine
-                y={0}
-                stroke="var(--muted-foreground)"
-                strokeDasharray="4 4"
-                strokeOpacity={0.55}
-              />
-            )}
-            <XAxis
-              dataKey="label"
-              tick={<TimeSlotTick />}
-              axisLine={false}
-              tickLine={false}
-              tickMargin={6}
-              padding={{ left: 10, right: 10 }}
-              minTickGap={24}
-              interval={resolvedInterval}
-            />
-            <YAxis
-              width={48}
-              tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
-              axisLine={false}
-              tickLine={false}
-              tickFormatter={(v) => compactMoney(Number(v))}
-            />
-            {renderTooltip()}
-            <Bar
-              name={primaryName}
-              dataKey={primaryKey}
-              fill="var(--primary)"
-              radius={[6, 6, 0, 0]}
-              animationDuration={150}
-              isAnimationActive={chartData.length <= 20}
-            >
-              {isNetMetric &&
-                chartData.map((entry, idx) => {
-                  const v = numField(entry, primaryKey);
-                  return (
-                    <Cell
-                      key={`${entry.label}-${idx}`}
-                      fill={v >= 0 ? "var(--positive)" : "var(--destructive)"}
-                      fillOpacity={0.85}
+      <D3SeriesChart
+        rows={chartData}
+        mapRow={mapRow}
+        mode={mode}
+        height={height}
+        gradientId={gradientId}
+        primaryColor={isNetMetric ? "var(--positive)" : "var(--primary)"}
+        showSecondary={!hideSecondary}
+        showZeroLine={isNetMetric}
+        yAxisWidth={48}
+        formatY={(v) => (privacyHidden ? "••••" : compactMoney(v))}
+        renderTooltip={(row) => {
+          const primaryVal = numField(row, primaryKey);
+          const secondaryVal = numField(row, secondaryKey);
+          const txCount =
+            row.count ??
+            (row.inCount !== undefined || row.outCount !== undefined
+              ? (row.inCount ?? 0) + (row.outCount ?? 0)
+              : undefined);
+          return (
+            <div className="min-w-44 rounded-xl border border-border bg-popover px-3 py-2.5 text-xs text-popover-foreground shadow-lg">
+              <div className="flex items-center justify-between gap-3 border-b border-border/70 pb-1.5">
+                <span className="font-medium text-foreground">
+                  {row.fullDate || row.label}
+                </span>
+                {txCount !== undefined && (
+                  <span className="font-num text-[0.68rem] text-muted-foreground">
+                    {txCount} tx
+                  </span>
+                )}
+              </div>
+              <div className="mt-1.5 space-y-1">
+                <div className="flex items-center justify-between gap-4">
+                  <span className="flex items-center gap-1.5 text-muted-foreground">
+                    <span
+                      className="h-2 w-2 rounded-full"
+                      style={{
+                        background: isNetMetric
+                          ? primaryVal >= 0
+                            ? "var(--positive)"
+                            : "var(--destructive)"
+                          : "var(--primary)",
+                      }}
                     />
-                  );
-                })}
-            </Bar>
-            {!hideSecondary && (
-              <Bar
-                name={secondaryName}
-                dataKey={secondaryKey}
-                fill="var(--muted-foreground)"
-                fillOpacity={0.55}
-                radius={[6, 6, 0, 0]}
-                animationDuration={150}
-                isAnimationActive={chartData.length <= 20}
-              />
-            )}
-          </BarChart>
-        ) : mode === "line" ? (
-          <LineChart
-            data={chartData}
-            margin={{ left: 2, right: 12, top: 8, bottom: 2 }}
-          >
-            <CartesianGrid
-              stroke="var(--border)"
-              strokeDasharray="3 6"
-              vertical={false}
-            />
-            {isNetMetric && (
-              <ReferenceLine
-                y={0}
-                stroke="var(--muted-foreground)"
-                strokeDasharray="4 4"
-                strokeOpacity={0.55}
-              />
-            )}
-            <XAxis
-              dataKey="label"
-              tick={<TimeSlotTick />}
-              axisLine={false}
-              tickLine={false}
-              tickMargin={6}
-              padding={{ left: 10, right: 10 }}
-              minTickGap={24}
-              interval={resolvedInterval}
-            />
-            <YAxis
-              width={48}
-              tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
-              axisLine={false}
-              tickLine={false}
-              tickFormatter={(v) => compactMoney(Number(v))}
-            />
-            {renderTooltip()}
-            <Line
-              name={primaryName}
-              dataKey={primaryKey}
-              type="monotone"
-              stroke={isNetMetric ? "var(--positive)" : "var(--primary)"}
-              strokeWidth={2.5}
-              dot={
-                chartData.length <= 32
-                  ? {
-                      r: 2.5,
-                      fill: isNetMetric ? "var(--positive)" : "var(--primary)",
-                      strokeWidth: 0,
-                    }
-                  : false
-              }
-              activeDot={{
-                r: 5,
-                fill: isNetMetric ? "var(--positive)" : "var(--primary)",
-                stroke: "var(--background)",
-                strokeWidth: 2,
-              }}
-              animationDuration={150}
-              isAnimationActive={chartData.length <= 20}
-            />
-            {!hideSecondary && (
-              <Line
-                name={secondaryName}
-                dataKey={secondaryKey}
-                type="monotone"
-                stroke="var(--muted-foreground)"
-                strokeWidth={1.75}
-                strokeDasharray="5 5"
-                dot={false}
-                activeDot={{ r: 4, fill: "var(--muted-foreground)" }}
-                animationDuration={150}
-                isAnimationActive={chartData.length <= 20}
-              />
-            )}
-          </LineChart>
-        ) : (
-          <AreaChart
-            data={chartData}
-            margin={{ left: 2, right: 12, top: 8, bottom: 2 }}
-          >
-            <defs>
-              <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-                <stop
-                  offset="0"
-                  stopColor={isNetMetric ? "var(--positive)" : "var(--primary)"}
-                  stopOpacity={0.38}
-                />
-                <stop
-                  offset="1"
-                  stopColor={isNetMetric ? "var(--positive)" : "var(--primary)"}
-                  stopOpacity={0}
-                />
-              </linearGradient>
-              <linearGradient
-                id={`${gradientId}-sec`}
-                x1="0"
-                y1="0"
-                x2="0"
-                y2="1"
-              >
-                <stop
-                  offset="0"
-                  stopColor="var(--muted-foreground)"
-                  stopOpacity={0.18}
-                />
-                <stop
-                  offset="1"
-                  stopColor="var(--muted-foreground)"
-                  stopOpacity={0}
-                />
-              </linearGradient>
-            </defs>
-            <CartesianGrid
-              stroke="var(--border)"
-              strokeDasharray="3 6"
-              vertical={false}
-            />
-            {isNetMetric && (
-              <ReferenceLine
-                y={0}
-                stroke="var(--muted-foreground)"
-                strokeDasharray="4 4"
-                strokeOpacity={0.55}
-              />
-            )}
-            <XAxis
-              dataKey="label"
-              tick={<TimeSlotTick />}
-              axisLine={false}
-              tickLine={false}
-              tickMargin={6}
-              padding={{ left: 10, right: 10 }}
-              minTickGap={24}
-              interval={resolvedInterval}
-            />
-            <YAxis
-              width={48}
-              tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
-              axisLine={false}
-              tickLine={false}
-              tickFormatter={(v) => compactMoney(Number(v))}
-            />
-            {renderTooltip()}
-            <Area
-              name={primaryName}
-              dataKey={primaryKey}
-              type="monotone"
-              stroke={isNetMetric ? "var(--positive)" : "var(--primary)"}
-              strokeWidth={2}
-              fill={`url(#${gradientId})`}
-              activeDot={{
-                r: 4.5,
-                fill: isNetMetric ? "var(--positive)" : "var(--primary)",
-                stroke: "var(--background)",
-                strokeWidth: 2,
-              }}
-              animationDuration={150}
-              isAnimationActive={chartData.length <= 20}
-              animationEasing="ease-out"
-            />
-            {!hideSecondary && (
-              <Area
-                name={secondaryName}
-                dataKey={secondaryKey}
-                type="monotone"
-                stroke="var(--muted-foreground)"
-                strokeDasharray="5 5"
-                fill={`url(#${gradientId}-sec)`}
-                animationDuration={150}
-                isAnimationActive={chartData.length <= 20}
-                animationEasing="ease-out"
-              />
-            )}
-          </AreaChart>
-        )}
-      </ResponsiveContainer>
+                    {primaryName}
+                  </span>
+                  <span
+                    className={cn(
+                      "font-num font-semibold",
+                      isNetMetric
+                        ? primaryVal >= 0
+                          ? "text-positive"
+                          : "text-destructive"
+                        : "text-primary",
+                    )}
+                  >
+                    {privacyHidden
+                      ? "••••"
+                      : isNetMetric
+                        ? money(primaryVal, "USD", true)
+                        : money(primaryVal)}
+                  </span>
+                </div>
+                {!hideSecondary && (
+                  <div className="flex items-center justify-between gap-4">
+                    <span className="flex items-center gap-1.5 text-muted-foreground">
+                      <span className="h-2 w-2 rounded-full bg-muted-foreground" />
+                      {secondaryName}
+                    </span>
+                    <span className="font-num text-foreground">
+                      {privacyHidden ? "••••" : money(secondaryVal)}
+                    </span>
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        }}
+      />
     </div>
   );
 }
@@ -674,10 +296,12 @@ export function BreakdownPieCard({
   onEmptyAction?: ((mode: PieMode) => void) | undefined;
   delay?: number;
 }) {
+  const privacyHidden = useUIStore((s) => s.privacyHidden);
   const [pieMode, setPieMode] = useState<PieMode>(
     account === "Studio" ? "revenue" : "expenses",
   );
   const [groupBy, setGroupBy] = useState<PieGroupBy>("category");
+  const [activeSliceName, setActiveSliceName] = useState<string | null>(null);
 
   const effectiveMode: PieMode =
     account === "Personal" && pieMode === "revenue"
@@ -693,7 +317,7 @@ export function BreakdownPieCard({
   const effectiveGroup: PieGroupBy = canGroupMethod ? groupBy : "category";
 
   const slices = useMemo(() => {
-    const r = db.settings.khrRate;
+    const r = safeKhrRate(db.settings.khrRate);
     const matchesPeriod = (dt: string) => {
       if (dateSet) return dateSet.has(dt);
       if (monthSet) return monthSet.has(dt.slice(0, 7));
@@ -718,7 +342,7 @@ export function BreakdownPieCard({
           if (!matchesPeriod(inc.date)) continue;
           const k = inc.accountMethod?.trim() || "Bank";
           const cur = mMap.get(k) ?? { usd: 0, count: 0 };
-          cur.usd += toUSD(inc.amount, inc.currency, r);
+          cur.usd += recordToUSD(inc, r);
           cur.count += 1;
           mMap.set(k, cur);
         }
@@ -752,7 +376,7 @@ export function BreakdownPieCard({
         if (!matchesPeriod(e.date)) continue;
         const k = e.vendor?.trim() || "Other";
         const cur = mMap.get(k) ?? { usd: 0, count: 0 };
-        cur.usd += toUSD(e.amount, e.currency, r);
+        cur.usd += recordToUSD(e, r);
         cur.count += 1;
         mMap.set(k, cur);
       }
@@ -802,7 +426,23 @@ export function BreakdownPieCard({
     monthSet,
   ]);
 
-  const total = slices.reduce((s, x) => s + x.value, 0);
+  const total = slices.reduce(
+    (sum, slice) =>
+      sum + (Number.isFinite(slice.value) ? Math.max(0, slice.value) : 0),
+    0,
+  );
+  const donutSlices: D3DonutSlice[] = useMemo(
+    () =>
+      slices.map((s) => ({
+        id: s.name,
+        value: s.value,
+        color: s.color,
+        clickable: s.clickable,
+      })),
+    [slices],
+  );
+
+  const activeSlice = slices.find((x) => x.name === activeSliceName) ?? null;
 
   return (
     <Glass delay={delay} className="flex h-full flex-col justify-between">
@@ -854,14 +494,14 @@ export function BreakdownPieCard({
                 ? "Grouped by source"
                 : "Grouped by category"}
           </span>
-          <div className="inline-flex items-center gap-1 rounded-full border border-border/75 bg-muted/40 p-0.5">
+          <div className="inline-flex items-center gap-1 rounded-lg border border-border/80 bg-secondary/70 p-0.5">
             <button
               type="button"
               onClick={() => setGroupBy("category")}
               className={cn(
-                "rounded-full px-2 py-0.5 text-[0.68rem] font-medium transition-colors",
+                "min-h-[44px] rounded-md px-3 py-1 text-xs font-medium transition-colors sm:min-h-[32px] sm:px-2.5 sm:text-[0.7rem]",
                 effectiveGroup === "category"
-                  ? "bg-background text-foreground shadow-xs"
+                  ? "bg-card text-foreground shadow-xs"
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
@@ -871,9 +511,9 @@ export function BreakdownPieCard({
               type="button"
               onClick={() => setGroupBy("method")}
               className={cn(
-                "rounded-full px-2 py-0.5 text-[0.68rem] font-medium transition-colors",
+                "min-h-[44px] rounded-md px-3 py-1 text-xs font-medium transition-colors sm:min-h-[32px] sm:px-2.5 sm:text-[0.7rem]",
                 effectiveGroup === "method"
-                  ? "bg-background text-foreground shadow-xs"
+                  ? "bg-card text-foreground shadow-xs"
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
@@ -895,7 +535,7 @@ export function BreakdownPieCard({
               <Btn
                 type="button"
                 onClick={() => onEmptyAction(effectiveMode)}
-                className="px-3.5 py-1.5 text-xs"
+                className="min-h-[44px] px-3.5 py-1.5 text-xs"
               >
                 <Plus className="h-3.5 w-3.5 text-primary" />
                 {effectiveMode === "income" ? "Log income" : "Add expense"}
@@ -904,123 +544,114 @@ export function BreakdownPieCard({
           </div>
         ) : (
           <div className="grid items-center gap-4 sm:grid-cols-[200px_minmax(0,1fr)]">
-            <div className="relative mx-auto h-48 w-48 shrink-0">
-              <ResponsiveContainer width={192} height={192}>
-                <PieChart>
-                  <Pie
-                    data={slices}
-                    dataKey="value"
-                    nameKey="name"
-                    innerRadius={54}
-                    outerRadius={84}
-                    paddingAngle={3}
-                    cornerRadius={5}
-                    stroke="none"
-                    animationDuration={160}
-                    isAnimationActive={false}
-                    onClick={(entry) => {
-                      if (
-                        entry &&
-                        entry.clickable &&
-                        onSelectCategory &&
-                        entry.name &&
-                        entry.account
-                      ) {
-                        onSelectCategory(entry.account, entry.name);
-                      }
-                    }}
+            <D3DonutChart
+              slices={donutSlices}
+              size={192}
+              innerRadius={54}
+              outerRadius={84}
+              activeId={activeSliceName}
+              onSliceTap={(slice) => {
+                const full = slices.find((x) => x.name === slice.id);
+                if (!full) return;
+                if (activeSliceName !== full.name) {
+                  setActiveSliceName(full.name);
+                  return;
+                }
+                if (full.clickable && onSelectCategory) {
+                  onSelectCategory(full.account, full.name);
+                } else {
+                  setActiveSliceName(null);
+                }
+              }}
+              centerContent={
+                <>
+                  <span className="label-mono max-w-[92px] truncate text-[0.6rem]">
+                    {activeSlice ? activeSlice.name : "Total"}
+                  </span>
+                  <span
+                    className="font-num text-xl font-bold tracking-tight text-foreground"
+                    title={
+                      privacyHidden
+                        ? "••••"
+                        : money(activeSlice ? activeSlice.value : total)
+                    }
                   >
-                    {slices.map((s) => (
-                      <Cell
-                        key={s.name}
-                        fill={s.color}
-                        className={cn(s.clickable && "cursor-pointer")}
-                      />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    content={({ active, payload }) => {
-                      if (!active || !payload?.length) return null;
-                      const s = payload[0]?.payload as
-                        (typeof slices)[number] | undefined;
-                      if (!s) return null;
-                      const pct =
-                        total > 0 ? Math.round((s.value / total) * 100) : 0;
-                      return (
-                        <div className="rounded-xl border border-[var(--glass-border)] bg-popover px-3 py-2 text-xs text-popover-foreground shadow-xl backdrop-blur-2xl backdrop-saturate-150">
-                          <p className="font-medium text-foreground">
-                            {s.name}
-                          </p>
-                          <p className="font-num mt-0.5 font-semibold text-primary">
-                            {money(s.value)} ({pct}%)
-                          </p>
-                          <p className="font-num text-[0.68rem] text-muted-foreground">
-                            {s.count} {s.count === 1 ? "item" : "items"}
-                          </p>
-                        </div>
-                      );
-                    }}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-                <span className="label-mono text-[0.6rem]">Total</span>
-                <span
-                  className="font-num text-xl font-bold tracking-tight text-foreground"
-                  title={money(total)}
-                >
-                  {compactMoney(total)}
-                </span>
-                <span className="font-num text-[0.68rem] text-muted-foreground">
-                  {slices.length} {slices.length === 1 ? "slice" : "slices"}
-                </span>
-              </div>
-            </div>
+                    {privacyHidden
+                      ? "••••"
+                      : compactMoney(activeSlice ? activeSlice.value : total)}
+                  </span>
+                  <span className="font-num text-[0.68rem] text-muted-foreground">
+                    {activeSlice && total > 0
+                      ? `${Math.round((activeSlice.value / total) * 100)}%`
+                      : `${slices.length} ${slices.length === 1 ? "slice" : "slices"}`}
+                  </span>
+                </>
+              }
+              renderTooltip={(slice) => {
+                const s = slices.find((x) => x.name === slice.id);
+                if (!s) return null;
+                const pct = total > 0 ? Math.round((s.value / total) * 100) : 0;
+                return (
+                  <div className="rounded-xl border border-border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-lg">
+                    <p className="font-medium text-foreground">{s.name}</p>
+                    <p className="font-num mt-0.5 font-semibold text-primary">
+                      {privacyHidden ? "••••" : money(s.value)} ({pct}%)
+                    </p>
+                    <p className="font-num text-[0.68rem] text-muted-foreground">
+                      {s.count} {s.count === 1 ? "item" : "items"}
+                    </p>
+                  </div>
+                );
+              }}
+            />
 
-            <ul className="space-y-1.5">
+            <ul className="space-y-1">
               {slices.map((s) => {
                 const pct = total > 0 ? Math.round((s.value / total) * 100) : 0;
+                const active = activeSliceName === s.name;
                 const CatIcon =
                   effectiveGroup === "method"
                     ? paymentCardIcon(s.name)
                     : effectiveMode === "income"
                       ? incomeSourceIcon(s.name)
                       : categoryIcon(s.name);
-                const content = (
-                  <>
-                    <span className="flex min-w-0 items-center gap-2">
-                      <span
-                        className="h-2.5 w-2.5 shrink-0 rounded-full"
-                        style={{ background: s.color }}
-                      />
-                      <CatIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                      <span className="truncate text-xs font-medium text-foreground">
-                        {s.name}
-                      </span>
-                    </span>
-                    <span className="font-num flex shrink-0 items-center gap-2 text-xs">
-                      <span className="text-muted-foreground">{pct}%</span>
-                      <span className="font-semibold text-foreground">
-                        {compactMoney(s.value)}
-                      </span>
-                    </span>
-                  </>
-                );
                 return (
                   <li key={s.name}>
-                    {s.clickable && onSelectCategory ? (
-                      <button
-                        type="button"
-                        onClick={() => onSelectCategory(s.account, s.name)}
-                        className="flex w-full items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-left transition-colors hover:bg-muted"
-                      >
-                        {content}
-                      </button>
-                    ) : (
-                      <div className="flex items-center justify-between gap-2 rounded-xl px-2 py-1.5">
-                        {content}
-                      </div>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (activeSliceName !== s.name) {
+                          setActiveSliceName(s.name);
+                          return;
+                        }
+                        if (s.clickable && onSelectCategory) {
+                          onSelectCategory(s.account, s.name);
+                        } else {
+                          setActiveSliceName(null);
+                        }
+                      }}
+                      className={cn(
+                        "flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition-colors sm:min-h-[34px] sm:px-2 sm:py-1.5",
+                        active ? "bg-primary/12" : "hover:bg-muted",
+                      )}
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span
+                          className="h-2.5 w-2.5 shrink-0 rounded-full"
+                          style={{ background: s.color }}
+                        />
+                        <CatIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                        <span className="truncate text-xs font-medium text-foreground">
+                          {s.name}
+                        </span>
+                      </span>
+                      <span className="font-num flex shrink-0 items-center gap-2 text-xs">
+                        <span className="text-muted-foreground">{pct}%</span>
+                        <span className="font-semibold text-foreground">
+                          {privacyHidden ? "••••" : compactMoney(s.value)}
+                        </span>
+                      </span>
+                    </button>
                   </li>
                 );
               })}
@@ -1045,6 +676,7 @@ export function PeriodBarPulseCard({
   valueKey: string;
   delay?: number;
 }) {
+  const privacyHidden = useUIStore((s) => s.privacyHidden);
   const chartData = useMemo(() => [...data], [data]);
   const peak = useMemo(() => {
     let mx = 0;
@@ -1057,6 +689,20 @@ export function PeriodBarPulseCard({
 
   const total = data.reduce((s, r) => s + numField(r, valueKey), 0);
 
+  const mapRow = useCallback(
+    (entry: TrendRow): D3SeriesDatum => {
+      const val = numField(entry, valueKey);
+      const isPeak = peak > 0 && val === peak;
+      return {
+        label: entry.label,
+        primary: val,
+        primaryColor: isPeak ? "var(--primary)" : "var(--chart-3)",
+        primaryOpacity: isPeak ? 1 : 0.75,
+      };
+    },
+    [valueKey, peak],
+  );
+
   return (
     <Glass delay={delay} className="flex h-full flex-col justify-between">
       <div className="mb-3 flex items-start justify-between gap-3">
@@ -1068,83 +714,40 @@ export function PeriodBarPulseCard({
           <span className="label-mono block">Period total</span>
           <span
             className="font-num text-lg font-bold text-primary"
-            title={money(total)}
+            title={privacyHidden ? "••••" : money(total)}
           >
-            {compactMoney(total)}
+            {privacyHidden ? "••••" : compactMoney(total)}
           </span>
         </div>
       </div>
 
       <div className="h-44 w-full shrink-0">
-        <ResponsiveContainer width="100%" height={176}>
-          <BarChart
-            data={chartData}
-            margin={{ left: 2, right: 10, top: 8, bottom: 2 }}
-          >
-            <CartesianGrid
-              stroke="var(--border)"
-              strokeDasharray="3 6"
-              vertical={false}
-            />
-            <XAxis
-              dataKey="label"
-              tick={<TimeSlotTick />}
-              axisLine={false}
-              tickLine={false}
-              padding={{ left: 10, right: 10 }}
-              minTickGap={24}
-              interval={chartData.length > 10 ? "preserveStartEnd" : 0}
-            />
-            <YAxis
-              width={46}
-              tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
-              axisLine={false}
-              tickLine={false}
-              tickFormatter={(v) => compactMoney(Number(v))}
-            />
-            <Tooltip
-              content={({ active, payload }) => {
-                if (!active || !payload?.length) return null;
-                const row = payload[0]?.payload as TrendRow | undefined;
-                if (!row) return null;
-                const val = numField(row, valueKey);
-                return (
-                  <div className="rounded-xl border border-[var(--glass-border)] bg-popover px-3 py-2 text-xs text-popover-foreground shadow-xl backdrop-blur-2xl backdrop-saturate-150">
-                    <p className="font-num text-[0.68rem] text-muted-foreground">
-                      {row.fullDate || row.label}
-                    </p>
-                    <p className="font-num mt-0.5 font-semibold text-primary">
-                      {money(val)}
-                    </p>
-                    {row.count !== undefined && (
-                      <p className="text-[0.66rem] text-muted-foreground">
-                        {row.count} {row.count === 1 ? "entry" : "entries"}
-                      </p>
-                    )}
-                  </div>
-                );
-              }}
-            />
-            <Bar
-              dataKey={valueKey}
-              radius={[8, 8, 2, 2]}
-              animationDuration={160}
-              isAnimationActive={chartData.length <= 20}
-            >
-              {data.map((entry, idx) => {
-                const val = numField(entry, valueKey);
-                const isPeak = peak > 0 && val === peak;
-                return (
-                  <Cell
-                    key={entry.label + idx}
-                    fill={isPeak ? "var(--primary)" : "var(--chart-3)"}
-                    fillOpacity={isPeak ? 1 : 0.72}
-                  />
-                );
-              })}
-            </Bar>
-          </BarChart>
-        </ResponsiveContainer>
+        <D3SeriesChart
+          rows={chartData}
+          mapRow={mapRow}
+          mode="bar"
+          height={176}
+          yAxisWidth={46}
+          formatY={(v) => (privacyHidden ? "••••" : compactMoney(v))}
+          renderTooltip={(row) => {
+            const val = numField(row, valueKey);
+            return (
+              <div className="rounded-xl border border-border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-lg">
+                <p className="font-num text-[0.68rem] text-muted-foreground">
+                  {row.fullDate || row.label}
+                </p>
+                <p className="font-num mt-0.5 font-semibold text-primary">
+                  {privacyHidden ? "••••" : money(val)}
+                </p>
+                {row.count !== undefined && (
+                  <p className="text-[0.66rem] text-muted-foreground">
+                    {row.count} {row.count === 1 ? "entry" : "entries"}
+                  </p>
+                )}
+              </div>
+            );
+          }}
+        />
       </div>
     </Glass>
   );
@@ -1177,6 +780,7 @@ export function CardSpendingChartCard({
   layoutIdPrefix?: string;
   delay?: number;
 }) {
+  const privacyHidden = useUIStore((s) => s.privacyHidden);
   const [uncontrolledRange, setUncontrolledRange] =
     useState<PersonalRange>(defaultRange);
   const range = controlledRange ?? uncontrolledRange;
@@ -1197,7 +801,7 @@ export function CardSpendingChartCard({
   const insights = useMemo(() => {
     const pointKeys = new Set(agg.points.map((p) => p.key));
     const anchorDay = agg.points[0]?.key.slice(0, 10) ?? "";
-    const r = db.settings.khrRate;
+    const r = safeKhrRate(db.settings.khrRate);
     const catByCard = {
       debit: new Map<string, number>(),
       credit: new Map<string, number>(),
@@ -1214,7 +818,7 @@ export function CardSpendingChartCard({
       if (!match) continue;
       const ck = cardKind(e.vendor);
       if (ck === "Other") continue;
-      const usd = toUSD(e.amount, e.currency, r);
+      const usd = recordToUSD(e, r);
       const map = ck === "Debit" ? catByCard.debit : catByCard.credit;
       map.set(e.category, (map.get(e.category) ?? 0) + usd);
     }
@@ -1273,8 +877,6 @@ export function CardSpendingChartCard({
         ? agg.creditUSD
         : agg.totalUSD;
   const periodAvg = activePeriods > 0 ? selectedTotal / activePeriods : 0;
-  const xInterval: number | "preserveStartEnd" =
-    range === "1m" ? "preserveStartEnd" : 0;
 
   const periodNounPlural =
     range === "today"
@@ -1292,74 +894,18 @@ export function CardSpendingChartCard({
   const toggleCardFilter = (target: "debit" | "credit") =>
     setCardFilter((cur) => (cur === target ? "both" : target));
 
-  const renderCardTooltip = () => (
-    <Tooltip
-      content={({ active, payload }) => {
-        if (!active || !payload?.length) return null;
-        const row = payload[0]?.payload as
-          (typeof agg.points)[number] | undefined;
-        if (!row) return null;
-        return (
-          <div className="min-w-48 rounded-xl border border-[var(--glass-border)] bg-popover px-3 py-2.5 text-xs text-popover-foreground shadow-xl backdrop-blur-2xl backdrop-saturate-150">
-            <div className="flex items-center justify-between gap-3 border-b border-border/70 pb-1.5">
-              <span className="font-medium text-foreground">
-                {row.fullDate}
-              </span>
-              <span className="font-num text-[0.68rem] text-muted-foreground">
-                {row.count} tx
-              </span>
-            </div>
-            <div className="mt-1.5 space-y-1">
-              {cardFilter !== "credit" && (
-                <div className="flex items-center justify-between gap-4">
-                  <span className="flex items-center gap-1.5 text-muted-foreground">
-                    <span className="h-2 w-2 rounded-full bg-primary" />
-                    Debit ({row.debitCount})
-                  </span>
-                  <span className="font-num font-semibold text-primary">
-                    {money(row.debit)}
-                  </span>
-                </div>
-              )}
-              {cardFilter !== "debit" && (
-                <div className="flex items-center justify-between gap-4">
-                  <span className="flex items-center gap-1.5 text-muted-foreground">
-                    <span
-                      className="h-2 w-2 rounded-full"
-                      style={{ background: "var(--chart-3)" }}
-                    />
-                    Credit ({row.creditCount})
-                  </span>
-                  <span className="font-num font-semibold text-foreground">
-                    {money(row.credit)}
-                  </span>
-                </div>
-              )}
-              {row.other > 0 && cardFilter === "both" && (
-                <div className="flex items-center justify-between gap-4">
-                  <span className="text-muted-foreground">Other / Cash</span>
-                  <span className="font-num text-muted-foreground">
-                    {money(row.other)}
-                  </span>
-                </div>
-              )}
-              <div className="flex items-center justify-between gap-4 border-t border-border/60 pt-1">
-                <span className="font-medium text-muted-foreground">Total</span>
-                <span className="font-num font-bold text-foreground">
-                  {money(
-                    cardFilter === "debit"
-                      ? row.debit
-                      : cardFilter === "credit"
-                        ? row.credit
-                        : row.total,
-                  )}
-                </span>
-              </div>
-            </div>
-          </div>
-        );
-      }}
-    />
+  const mapCardPoint = useCallback(
+    (
+      pt: ReturnType<typeof cardSpendSeries>["points"][number],
+    ): D3SeriesDatum => ({
+      label: pt.label,
+      primary: cardFilter === "credit" ? pt.credit : pt.debit,
+      secondary: pt.credit,
+      primaryColor:
+        cardFilter === "credit" ? "var(--chart-3)" : "var(--primary)",
+      secondaryColor: "var(--chart-3)",
+    }),
+    [cardFilter],
   );
 
   return (
@@ -1413,16 +959,16 @@ export function CardSpendingChartCard({
             type="button"
             onClick={() => toggleCardFilter("debit")}
             className={cn(
-              "rounded-2xl border p-3.5 text-left transition-all",
+              "rounded-xl border p-3 text-left transition-all",
               cardFilter === "debit"
                 ? "border-primary bg-primary/12 ring-1 ring-primary/40"
                 : cardFilter === "credit"
-                  ? "border-border/50 bg-muted/20 opacity-55 hover:opacity-90"
-                  : "border-border/75 bg-muted/35 hover:border-primary/45",
+                  ? "border-border/50 bg-secondary/40 opacity-55 hover:opacity-90"
+                  : "border-border bg-secondary/60 hover:border-primary/45",
             )}
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-[0.68rem] font-medium uppercase tracking-wider text-muted-foreground">
+              <span className="inline-flex items-center gap-1.5 text-[0.7rem] font-medium text-muted-foreground">
                 <Landmark className="h-3.5 w-3.5 text-primary" />
                 Debit
               </span>
@@ -1432,12 +978,13 @@ export function CardSpendingChartCard({
             </div>
             <p
               className="font-num mt-1 text-xl font-bold text-primary"
-              title={money(agg.debitUSD)}
+              title={privacyHidden ? "••••" : money(agg.debitUSD)}
             >
-              {compactMoney(agg.debitUSD)}
+              {privacyHidden ? "••••" : compactMoney(agg.debitUSD)}
             </p>
             <p className="font-num mt-0.5 truncate text-[0.7rem] text-muted-foreground">
-              {agg.debitCount} tx · avg {compactMoney(debitAvg)}
+              {agg.debitCount} tx · avg{" "}
+              {privacyHidden ? "••••" : compactMoney(debitAvg)}
               {insights.debitTop ? ` · ${insights.debitTop.category}` : ""}
             </p>
           </button>
@@ -1446,16 +993,16 @@ export function CardSpendingChartCard({
             type="button"
             onClick={() => toggleCardFilter("credit")}
             className={cn(
-              "rounded-2xl border p-3.5 text-left transition-all",
+              "rounded-xl border p-3 text-left transition-all",
               cardFilter === "credit"
-                ? "border-[var(--chart-3)] bg-muted/60 ring-1 ring-[var(--chart-3)]/40"
+                ? "border-[var(--chart-3)] bg-secondary/80 ring-1 ring-[var(--chart-3)]/40"
                 : cardFilter === "debit"
-                  ? "border-border/50 bg-muted/20 opacity-55 hover:opacity-90"
-                  : "border-border/75 bg-muted/35 hover:border-primary/45",
+                  ? "border-border/50 bg-secondary/40 opacity-55 hover:opacity-90"
+                  : "border-border bg-secondary/60 hover:border-primary/45",
             )}
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-[0.68rem] font-medium uppercase tracking-wider text-muted-foreground">
+              <span className="inline-flex items-center gap-1.5 text-[0.7rem] font-medium text-muted-foreground">
                 <CreditCard className="h-3.5 w-3.5 text-[var(--chart-3)]" />
                 Credit
               </span>
@@ -1465,17 +1012,18 @@ export function CardSpendingChartCard({
             </div>
             <p
               className="font-num mt-1 text-xl font-bold"
-              title={money(agg.creditUSD)}
+              title={privacyHidden ? "••••" : money(agg.creditUSD)}
             >
-              {compactMoney(agg.creditUSD)}
+              {privacyHidden ? "••••" : compactMoney(agg.creditUSD)}
             </p>
             <p className="font-num mt-0.5 truncate text-[0.7rem] text-muted-foreground">
-              {agg.creditCount} tx · avg {compactMoney(creditAvg)}
+              {agg.creditCount} tx · avg{" "}
+              {privacyHidden ? "••••" : compactMoney(creditAvg)}
               {insights.creditTop ? ` · ${insights.creditTop.category}` : ""}
             </p>
           </button>
 
-          <div className="col-span-2 rounded-2xl border border-border/75 bg-muted/35 p-3.5 sm:col-span-1">
+          <div className="col-span-2 rounded-xl border border-border bg-secondary/40 p-3 sm:col-span-1">
             <div className="flex items-center justify-between gap-2">
               <span className="label-mono">
                 {cardFilter === "both" ? "Total & pace" : `${cardFilter} total`}
@@ -1486,20 +1034,25 @@ export function CardSpendingChartCard({
             </div>
             <p
               className="font-num mt-1 text-xl font-bold"
-              title={money(selectedTotal)}
+              title={privacyHidden ? "••••" : money(selectedTotal)}
             >
-              {compactMoney(selectedTotal)}
+              {privacyHidden ? "••••" : compactMoney(selectedTotal)}
             </p>
             <p className="font-num mt-0.5 truncate text-[0.68rem] text-muted-foreground">
-              Avg {compactMoney(periodAvg)} / {periodNounSingular}
+              Avg {privacyHidden ? "••••" : compactMoney(periodAvg)} /{" "}
+              {periodNounSingular}
               {insights.peak && insights.peak.total > 0
-                ? ` · Peak ${insights.peak.label} (${compactMoney(
-                    cardFilter === "debit"
-                      ? insights.peak.debit
-                      : cardFilter === "credit"
-                        ? insights.peak.credit
-                        : insights.peak.debit + insights.peak.credit,
-                  )})`
+                ? ` · Peak ${insights.peak.label} (${
+                    privacyHidden
+                      ? "••••"
+                      : compactMoney(
+                          cardFilter === "debit"
+                            ? insights.peak.debit
+                            : cardFilter === "credit"
+                              ? insights.peak.credit
+                              : insights.peak.debit + insights.peak.credit,
+                        )
+                  })`
                 : ""}
             </p>
           </div>
@@ -1527,211 +1080,85 @@ export function CardSpendingChartCard({
         )}
       </div>
 
-      {/* Interactive Daily / Monthly Chart */}
+      {/* Interactive Daily / Monthly D3 Chart */}
       <div className="h-56 w-full shrink-0">
-        <ResponsiveContainer width="100%" height={224}>
-          {mode === "bar" ? (
-            <BarChart
-              data={chartData}
-              margin={{ left: 2, right: 10, top: 8, bottom: 2 }}
-            >
-              <CartesianGrid
-                stroke="var(--border)"
-                strokeDasharray="3 6"
-                vertical={false}
-              />
-              <XAxis
-                dataKey="label"
-                tick={<TimeSlotTick />}
-                axisLine={false}
-                tickLine={false}
-                padding={{ left: 10, right: 10 }}
-                minTickGap={24}
-                interval={range === "1m" ? "preserveStartEnd" : xInterval}
-              />
-              <YAxis
-                width={46}
-                tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
-                axisLine={false}
-                tickLine={false}
-                tickFormatter={(v) => compactMoney(Number(v))}
-              />
-              {renderCardTooltip()}
-              {cardFilter !== "credit" && (
-                <Bar
-                  name="Debit"
-                  dataKey="debit"
-                  fill="var(--primary)"
-                  radius={[5, 5, 0, 0]}
-                  animationDuration={150}
-                  isAnimationActive={chartData.length <= 20}
-                />
-              )}
-              {cardFilter !== "debit" && (
-                <Bar
-                  name="Credit"
-                  dataKey="credit"
-                  fill="var(--chart-3)"
-                  radius={[5, 5, 0, 0]}
-                  animationDuration={150}
-                  isAnimationActive={chartData.length <= 20}
-                />
-              )}
-            </BarChart>
-          ) : mode === "line" ? (
-            <LineChart
-              data={chartData}
-              margin={{ left: 2, right: 10, top: 8, bottom: 2 }}
-            >
-              <CartesianGrid
-                stroke="var(--border)"
-                strokeDasharray="3 6"
-                vertical={false}
-              />
-              <XAxis
-                dataKey="label"
-                tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
-                axisLine={false}
-                tickLine={false}
-                minTickGap={28}
-                interval={range === "1m" ? "preserveStartEnd" : xInterval}
-              />
-              <YAxis
-                width={46}
-                tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
-                axisLine={false}
-                tickLine={false}
-                tickFormatter={(v) => compactMoney(Number(v))}
-              />
-              {renderCardTooltip()}
-              {cardFilter !== "credit" && (
-                <Line
-                  name="Debit"
-                  dataKey="debit"
-                  type="monotone"
-                  stroke="var(--primary)"
-                  strokeWidth={2.25}
-                  isAnimationActive={chartData.length <= 20}
-                  animationDuration={150}
-                  dot={
-                    range === "1m"
-                      ? false
-                      : { r: 2, fill: "var(--primary)", strokeWidth: 0 }
-                  }
-                  activeDot={{
-                    r: 4.5,
-                    fill: "var(--primary)",
-                    stroke: "var(--background)",
-                    strokeWidth: 2,
-                  }}
-                />
-              )}
-              {cardFilter !== "debit" && (
-                <Line
-                  name="Credit"
-                  dataKey="credit"
-                  type="monotone"
-                  stroke="var(--chart-3)"
-                  strokeWidth={2}
-                  isAnimationActive={chartData.length <= 20}
-                  animationDuration={150}
-                  dot={
-                    range === "1m"
-                      ? false
-                      : { r: 2, fill: "var(--chart-3)", strokeWidth: 0 }
-                  }
-                  activeDot={{
-                    r: 4,
-                    fill: "var(--chart-3)",
-                    stroke: "var(--background)",
-                    strokeWidth: 2,
-                  }}
-                />
-              )}
-            </LineChart>
-          ) : (
-            <AreaChart
-              data={chartData}
-              margin={{ left: 2, right: 10, top: 8, bottom: 2 }}
-            >
-              <defs>
-                <linearGradient
-                  id={`${layoutIdPrefix}-debit`}
-                  x1="0"
-                  y1="0"
-                  x2="0"
-                  y2="1"
-                >
-                  <stop
-                    offset="0"
-                    stopColor="var(--primary)"
-                    stopOpacity={0.38}
-                  />
-                  <stop offset="1" stopColor="var(--primary)" stopOpacity={0} />
-                </linearGradient>
-                <linearGradient
-                  id={`${layoutIdPrefix}-credit`}
-                  x1="0"
-                  y1="0"
-                  x2="0"
-                  y2="1"
-                >
-                  <stop
-                    offset="0"
-                    stopColor="var(--chart-3)"
-                    stopOpacity={0.32}
-                  />
-                  <stop offset="1" stopColor="var(--chart-3)" stopOpacity={0} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid
-                stroke="var(--border)"
-                strokeDasharray="3 6"
-                vertical={false}
-              />
-              <XAxis
-                dataKey="label"
-                tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
-                axisLine={false}
-                tickLine={false}
-                minTickGap={28}
-                interval={range === "1m" ? "preserveStartEnd" : xInterval}
-              />
-              <YAxis
-                width={46}
-                tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
-                axisLine={false}
-                tickLine={false}
-                tickFormatter={(v) => compactMoney(Number(v))}
-              />
-              {renderCardTooltip()}
-              {cardFilter !== "credit" && (
-                <Area
-                  name="Debit"
-                  dataKey="debit"
-                  type="monotone"
-                  stroke="var(--primary)"
-                  strokeWidth={2}
-                  isAnimationActive={chartData.length <= 20}
-                  animationDuration={150}
-                  fill={`url(#${layoutIdPrefix}-debit)`}
-                />
-              )}
-              {cardFilter !== "debit" && (
-                <Area
-                  name="Credit"
-                  dataKey="credit"
-                  type="monotone"
-                  stroke="var(--chart-3)"
-                  strokeWidth={2}
-                  isAnimationActive={chartData.length <= 20}
-                  animationDuration={150}
-                  fill={`url(#${layoutIdPrefix}-credit)`}
-                />
-              )}
-            </AreaChart>
+        <D3SeriesChart
+          rows={chartData}
+          mapRow={mapCardPoint}
+          mode={mode}
+          height={224}
+          gradientId={`${layoutIdPrefix}-debit`}
+          primaryColor={
+            cardFilter === "credit" ? "var(--chart-3)" : "var(--primary)"
+          }
+          secondaryColor="var(--chart-3)"
+          showSecondary={cardFilter === "both"}
+          yAxisWidth={46}
+          formatY={(v) => (privacyHidden ? "••••" : compactMoney(v))}
+          renderTooltip={(row) => (
+            <div className="min-w-48 rounded-xl border border-border bg-popover px-3 py-2.5 text-xs text-popover-foreground shadow-lg">
+              <div className="flex items-center justify-between gap-3 border-b border-border/70 pb-1.5">
+                <span className="font-medium text-foreground">
+                  {row.fullDate}
+                </span>
+                <span className="font-num text-[0.68rem] text-muted-foreground">
+                  {row.count} tx
+                </span>
+              </div>
+              <div className="mt-1.5 space-y-1">
+                {cardFilter !== "credit" && (
+                  <div className="flex items-center justify-between gap-4">
+                    <span className="flex items-center gap-1.5 text-muted-foreground">
+                      <span className="h-2 w-2 rounded-full bg-primary" />
+                      Debit ({row.debitCount})
+                    </span>
+                    <span className="font-num font-semibold text-primary">
+                      {privacyHidden ? "••••" : money(row.debit)}
+                    </span>
+                  </div>
+                )}
+                {cardFilter !== "debit" && (
+                  <div className="flex items-center justify-between gap-4">
+                    <span className="flex items-center gap-1.5 text-muted-foreground">
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ background: "var(--chart-3)" }}
+                      />
+                      Credit ({row.creditCount})
+                    </span>
+                    <span className="font-num font-semibold text-foreground">
+                      {privacyHidden ? "••••" : money(row.credit)}
+                    </span>
+                  </div>
+                )}
+                {row.other > 0 && cardFilter === "both" && (
+                  <div className="flex items-center justify-between gap-4">
+                    <span className="text-muted-foreground">Other / Cash</span>
+                    <span className="font-num text-muted-foreground">
+                      {privacyHidden ? "••••" : money(row.other)}
+                    </span>
+                  </div>
+                )}
+                <div className="flex items-center justify-between gap-4 border-t border-border/60 pt-1">
+                  <span className="font-medium text-muted-foreground">
+                    Total
+                  </span>
+                  <span className="font-num font-bold text-foreground">
+                    {privacyHidden
+                      ? "••••"
+                      : money(
+                          cardFilter === "debit"
+                            ? row.debit
+                            : cardFilter === "credit"
+                              ? row.credit
+                              : row.total,
+                        )}
+                  </span>
+                </div>
+              </div>
+            </div>
           )}
-        </ResponsiveContainer>
+        />
       </div>
     </Glass>
   );

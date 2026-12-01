@@ -1,5 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { toast } from "sonner";
+import { showUndoToast } from "@/lib/undo";
 import {
   Activity,
   ArrowDownLeft,
@@ -38,7 +40,7 @@ import {
   SparklineWithDates,
   TrendChartCanvas,
   type ChartMode,
-} from "@/components/rv/Charts";
+} from "@/components/rv/LazyCharts";
 import {
   EditLayoutButton,
   EditableBentoGrid,
@@ -46,7 +48,9 @@ import {
   type BentoWidgetDef,
 } from "@/components/rv/BentoGrid";
 import { WorkspaceBalanceCard } from "@/components/rv/WorkspaceBalanceCard";
-import { useReceiptScanner } from "@/components/rv/ReceiptScanner";
+import { useReceiptScanner } from "@/components/rv/ReceiptScannerContext";
+import { QuickStudioIncomeDrawer } from "@/components/rv/QuickTxDrawer";
+import { PaymentEditorDrawer } from "@/components/rv/PaymentEditorDrawer";
 import {
   EXPENSE_CATEGORIES,
   PROJECT_STATUSES,
@@ -54,25 +58,37 @@ import {
   cashReceived,
   categoryTotals,
   compactMoney,
+  deletePayment,
   documentKind,
   expenseAccount,
   expenseTotal,
   goalAccount,
   invoiceView,
   isInvoice,
+  isLinkedPaymentStudioIncome,
   money,
   needsFollowUp,
+  recordPayment,
+  recordToUSD,
+  restorePayment,
+  safeKhrRate,
   setDB,
   shortDate,
-  toUSD,
+  stampFxSnapshot,
+  studioFinancialSummary,
   today,
   uid,
+  updatePayment,
+  updateStudioIncome,
   useDB,
   type CashRange,
   type DB,
   type Expense,
   type Goal,
+  type Payment,
+  type StudioIncome,
 } from "@/lib/store";
+import { useRememberedFilter, useUIStore } from "@/lib/ui-store";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/studio")({
@@ -104,6 +120,14 @@ const RANGE_OPTIONS: { id: CashRange; label: string; desc: string }[] = [
   { id: "12m", label: "12M", desc: "last 12 months" },
   { id: "all", label: "All", desc: "all time" },
 ];
+const STUDIO_RANGE_IDS: readonly CashRange[] = [
+  "today",
+  "week",
+  "6m",
+  "12m",
+  "all",
+];
+const STUDIO_CHART_MODES: readonly ChartMode[] = ["area", "bar", "line"];
 
 const SYSTEM_WIDGET_CATALOG: { id: string; label: string; desc: string }[] = [
   {
@@ -166,15 +190,40 @@ const SYSTEM_WIDGET_CATALOG: { id: string; label: string; desc: string }[] = [
 function StudioDashboard() {
   const db = useDB((d) => d);
   const { openScanner } = useReceiptScanner();
-  const [range, setRange] = useState<CashRange>("today");
-  const [cashChartMode, setCashChartMode] = useState<ChartMode>("area");
+  const privacyHidden = useUIStore((s) => s.privacyHidden);
+  const maskMoney = useCallback(
+    (n: number, cur: "USD" | "KHR" = "USD", signed = false) =>
+      privacyHidden ? "••••" : money(n, cur, signed),
+    [privacyHidden],
+  );
+  const maskCompact = useCallback(
+    (n: number, cur: "USD" | "KHR" = "USD", signed = false) =>
+      privacyHidden ? "••••" : compactMoney(n, cur, signed),
+    [privacyHidden],
+  );
+  const [range, setRange] = useRememberedFilter<CashRange>(
+    "studio.range",
+    "today",
+    STUDIO_RANGE_IDS,
+  );
+  const [cashChartMode, setCashChartMode] = useRememberedFilter<ChartMode>(
+    "studio.chartMode",
+    "area",
+    STUDIO_CHART_MODES,
+  );
   const [inspectedCategory, setInspectedCategory] = useState<string | null>(
     null,
   );
   const [expenseDraft, setExpenseDraft] = useState<Expense | null>(null);
+  const [studioIncomeDraft, setStudioIncomeDraft] =
+    useState<StudioIncome | null>(null);
+  const [paymentDraft, setPaymentDraft] = useState<Payment | null>(null);
   const [goalDraft, setGoalDraft] = useState<Goal | null>(null);
   const [editingLayout, setEditingLayout] = useState(false);
-  const [activeTab, setActiveTab] = useState<string>("overview");
+  const [activeTab, setActiveTab] = useRememberedFilter<string>(
+    "studio.activeTab",
+    "overview",
+  );
   const [newTabOpen, setNewTabOpen] = useState(false);
   const [newTabName, setNewTabName] = useState("");
   const [newTabWidgets, setNewTabWidgets] = useState<string[]>([
@@ -229,9 +278,10 @@ function StudioDashboard() {
   );
   const cashIn = useMemo(() => s.reduce((a, x) => a + x.inn, 0), [s]);
   const cashOut = useMemo(() => s.reduce((a, x) => a + x.out, 0), [s]);
-  const r = db.settings.khrRate;
+  const r = safeKhrRate(db.settings.khrRate);
   const thisMonth = today().slice(0, 7);
   const year = today().slice(0, 4);
+  const studioSummaryAll = useMemo(() => studioFinancialSummary(db, ""), [db]);
 
   const openNewStudioExpense = (category?: string) => {
     setExpenseDraft({
@@ -248,6 +298,20 @@ function StudioDashboard() {
       currency: "USD",
       receipt: "",
       account: "Studio",
+    });
+  };
+
+  const openNewStudioIncome = () => {
+    setStudioIncomeDraft({
+      id: uid(),
+      date: today(),
+      source: "Retainer",
+      accountMethod: "Bank Transfer",
+      method: "Bank Transfer",
+      description: "",
+      amount: 0,
+      currency: "USD",
+      reference: "",
     });
   };
 
@@ -283,162 +347,259 @@ function StudioDashboard() {
     },
   ];
 
-  const studioCatsMonth = categoryTotals(db, "Studio", thisMonth);
-  const studioCatsAll = categoryTotals(db, "Studio", "");
+  const studioCatsMonth = useMemo(
+    () => categoryTotals(db, "Studio", thisMonth),
+    [db, thisMonth],
+  );
+  const studioCatsAll = useMemo(() => categoryTotals(db, "Studio", ""), [db]);
   const studioCats =
     studioCatsMonth.length > 0 ? studioCatsMonth : studioCatsAll;
   const studioCatsScopeLabel =
     studioCatsMonth.length > 0 ? "this month" : "all time";
-  const studioYearExpenses = expenseTotal(db, "Studio", year);
+  const studioYearExpenses = useMemo(
+    () => expenseTotal(db, "Studio", year),
+    [db, year],
+  );
 
-  const recentStudioExpenses = [...db.expenses]
-    .filter((e) => expenseAccount(e) === "Studio")
-    .sort((a, b) => b.date.localeCompare(a.date))
-    .slice(0, 4);
+  const recentStudioExpenses = useMemo(
+    () =>
+      [...db.expenses]
+        .filter((e) => expenseAccount(e) === "Studio")
+        .sort((a, b) => b.date.localeCompare(a.date))
+        .slice(0, 4),
+    [db.expenses],
+  );
 
-  const activity = [
-    ...db.payments.map((p) => {
-      const inv = db.invoices.find((i) => i.id === p.invoiceId);
-      const c = db.clients.find((c) => c.id === inv?.clientId);
-      return {
-        date: p.date,
-        title: `${c?.name ?? "Client"} · ${p.reference || "payment"}`,
-        sub: `Client payment · ${p.method}`,
-        amt: toUSD(p.amount, p.currency, r),
-        kind: "in" as const,
-        expense: null as DB["expenses"][number] | null,
-        invoiceId: p.invoiceId,
-      };
-    }),
-    ...db.expenses
-      .filter((e) => expenseAccount(e) === "Studio")
-      .map((e) => ({
-        date: e.date,
-        title: e.description || e.vendor,
-        sub: `Studio cost · ${e.category}`,
-        amt: -toUSD(e.amount, e.currency, r),
-        kind: "out" as const,
-        expense: e,
-        invoiceId: null as string | null,
-      })),
-    ...db.invoices.filter(isInvoice).map((i) => ({
-      date: i.issue,
-      title: `Invoice ${i.no}`,
-      sub: `Issued · ${db.clients.find((c) => c.id === i.clientId)?.name ?? ""}`,
-      amt: invoiceView(i, db).totalUSD,
-      kind: "inv" as const,
-      expense: null as DB["expenses"][number] | null,
-      invoiceId: i.id,
-    })),
-  ]
-    .sort((a, b) => b.date.localeCompare(a.date))
-    .slice(0, 7);
+  const activity = useMemo(
+    () =>
+      [
+        ...db.payments.map((p) => {
+          const inv = db.invoices.find((i) => i.id === p.invoiceId);
+          const c = db.clients.find((c) => c.id === inv?.clientId);
+          return {
+            date: p.date,
+            title: `${c?.name ?? "Client"} · ${p.reference || inv?.no || "payment"}`,
+            sub: `Client payment · ${p.method}${p.status && p.status !== "Completed" ? ` · ${p.status}` : ""}`,
+            amt: recordToUSD(p, r),
+            kind: "in" as const,
+            expense: null as DB["expenses"][number] | null,
+            studioIncome: null as StudioIncome | null,
+            payment: p as Payment | null,
+            invoiceId: p.invoiceId,
+          };
+        }),
+        ...(db.studioIncome ?? [])
+          .filter(
+            (si) =>
+              !isLinkedPaymentStudioIncome(
+                si,
+                new Set(db.payments.map((p) => p.id)),
+              ),
+          )
+          .map((si) => ({
+            date: si.date,
+            title: si.description || si.source,
+            sub: `Studio income · ${si.method || si.accountMethod}`,
+            amt: recordToUSD(si, r),
+            kind: "in" as const,
+            expense: null as DB["expenses"][number] | null,
+            studioIncome: si,
+            payment: null as Payment | null,
+            invoiceId: null as string | null,
+          })),
+        ...db.expenses
+          .filter((e) => expenseAccount(e) === "Studio")
+          .map((e) => ({
+            date: e.date,
+            title: e.description || e.vendor,
+            sub: `Studio cost · ${e.category}`,
+            amt: -recordToUSD(e, r),
+            kind: "out" as const,
+            expense: e,
+            studioIncome: null as StudioIncome | null,
+            payment: null as Payment | null,
+            invoiceId: null as string | null,
+          })),
+        ...db.invoices.filter(isInvoice).map((i) => ({
+          date: i.issue,
+          title: `Invoice ${i.no}`,
+          sub: `Issued · ${db.clients.find((c) => c.id === i.clientId)?.name ?? ""}`,
+          amt: invoiceView(i, db).totalUSD,
+          kind: "inv" as const,
+          expense: null as DB["expenses"][number] | null,
+          studioIncome: null as StudioIncome | null,
+          payment: null as Payment | null,
+          invoiceId: i.id,
+        })),
+      ]
+        .sort((a, b) => b.date.localeCompare(a.date))
+        .slice(0, 6),
+    [db, r],
+  );
 
-  const studioGoals = db.goals.filter((g) => goalAccount(g) === "Studio");
-  const goalValue = (g: DB["goals"][number]) =>
-    g.kind === "cash"
-      ? cashReceived(db, year)
-      : g.kind === "clients"
-        ? db.clients.filter((c) => c.status !== "Lead").length
-        : g.current;
+  const studioGoals = useMemo(
+    () => db.goals.filter((g) => goalAccount(g) === "Studio"),
+    [db.goals],
+  );
+  const goalValue = useCallback(
+    (g: DB["goals"][number]) =>
+      g.kind === "cash"
+        ? cashReceived(db, year)
+        : g.kind === "clients"
+          ? db.clients.filter((c) => c.status !== "Lead").length
+          : g.current,
+    [db, year],
+  );
 
-  const inProductionCount = db.projects.filter(
-    (p) => p.status === "In production",
-  ).length;
-  const readyToClose = db.projects.filter(
-    (p) =>
-      p.status === "Delivered" &&
-      (() => {
-        const inv = views.filter(
-          (x) => isInvoice(x.i) && x.i.projectId === p.id,
-        );
-        return inv.length > 0 && inv.every((x) => x.v.status === "Paid");
-      })(),
-  ).length;
+  const quickPayInvoice = useCallback(
+    (invId: string, invNo: string, amount: number, currency: string) => {
+      const paymentId = uid();
+      setDB((d) =>
+        recordPayment(d, {
+          id: paymentId,
+          invoiceId: invId,
+          date: today(),
+          amount,
+          currency: currency === "KHR" ? "KHR" : "USD",
+          method: "ABA",
+          reference: "1-tap settle",
+        }),
+      );
+      showUndoToast(
+        `Paid ${invNo}`,
+        () => setDB((d) => deletePayment(d, paymentId)),
+        { variant: "success" },
+      );
+    },
+    [],
+  );
 
-  const openInvoicesList = views
-    .filter(
-      (x) => isInvoice(x.i) && x.v.balanceUSD > 0 && x.v.status !== "Draft",
-    )
-    .sort((a, b) => a.i.due.localeCompare(b.i.due))
-    .slice(0, 6);
+  const inProductionCount = useMemo(
+    () => db.projects.filter((p) => p.status === "In production").length,
+    [db.projects],
+  );
+  const readyToClose = useMemo(
+    () =>
+      db.projects.filter(
+        (p) =>
+          p.status === "Delivered" &&
+          (() => {
+            const inv = views.filter(
+              (x) => isInvoice(x.i) && x.i.projectId === p.id,
+            );
+            return inv.length > 0 && inv.every((x) => x.v.status === "Paid");
+          })(),
+      ).length,
+    [db.projects, views],
+  );
 
-  const topClientsList = [...db.clients]
-    .map((c) => {
-      const billed = views
-        .filter((x) => x.i.clientId === c.id)
-        .reduce((a, x) => a + x.v.totalUSD, 0);
-      return { c, billed };
-    })
-    .filter((x) => x.billed > 0)
-    .sort((a, b) => b.billed - a.billed)
-    .slice(0, 6);
+  const openInvoicesList = useMemo(
+    () =>
+      views
+        .filter(
+          (x) => isInvoice(x.i) && x.v.balanceUSD > 0 && x.v.status !== "Draft",
+        )
+        .sort((a, b) => a.i.due.localeCompare(b.i.due))
+        .slice(0, 6),
+    [views],
+  );
+
+  const topClientsList = useMemo(
+    () =>
+      [...db.clients]
+        .map((c) => {
+          const billed = views
+            .filter((x) => x.i.clientId === c.id)
+            .reduce((a, x) => a + x.v.totalUSD, 0);
+          return { c, billed };
+        })
+        .filter((x) => x.billed > 0)
+        .sort((a, b) => b.billed - a.billed)
+        .slice(0, 6),
+    [db.clients, views],
+  );
 
   const allWidgets = useMemo<Record<string, BentoWidgetDef>>(
     () => ({
       followUps: {
         id: "followUps",
         title: "Client follow-ups",
-        defaultSpan: 12,
+        defaultSpan: 6,
         render: () => (
-          <Glass className="h-full">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-display text-lg font-bold">
-                Client follow-ups{" "}
-                <span className="text-primary">{followUps.length}</span>
-              </h2>
-              <Link to="/invoices" className="text-sm text-primary">
-                Documents →
-              </Link>
+          <Glass className="flex h-full flex-col justify-between">
+            <div>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-border bg-secondary text-primary">
+                    <FileText className="h-4 w-4" />
+                  </span>
+                  <h2 className="truncate font-display text-base font-bold">
+                    Client follow-ups{" "}
+                    <span className="font-num text-primary">
+                      {followUps.length}
+                    </span>
+                  </h2>
+                </div>
+                <Link
+                  to="/invoices"
+                  className="shrink-0 text-xs font-medium text-primary hover:underline"
+                >
+                  Documents →
+                </Link>
+              </div>
+              <div className="mb-3 grid grid-cols-2 gap-2.5 border-y border-border/70 py-3 text-xs text-muted-foreground">
+                <div>
+                  <span className="font-num block text-base font-bold text-foreground">
+                    {
+                      db.invoices.filter(
+                        (i) =>
+                          documentKind(i) === "Quotation" &&
+                          i.sent &&
+                          (!i.response || i.response === "Pending"),
+                      ).length
+                    }
+                  </span>
+                  <span>Quotations awaiting reply</span>
+                </div>
+                <div>
+                  <span className="font-num block text-base font-bold text-foreground">
+                    {
+                      db.invoices.filter(
+                        (i) =>
+                          documentKind(i) === "Agreement" &&
+                          i.response !== "Accepted",
+                      ).length
+                    }
+                  </span>
+                  <span>Agreements unsigned</span>
+                </div>
+              </div>
+              {followUps.length ? (
+                <ul className="divide-y divide-border">
+                  {followUps.slice(0, 5).map((i) => (
+                    <li key={i.id}>
+                      <Link
+                        to="/invoices/$id"
+                        params={{ id: i.id }}
+                        className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs transition-colors hover:text-primary"
+                      >
+                        <span className="truncate font-medium">
+                          {db.clients.find((c) => c.id === i.clientId)?.name} ·{" "}
+                          {i.no}
+                        </span>
+                        <span className="font-num shrink-0 text-primary">
+                          Follow up · {shortDate(i.followUp ?? "")} →
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="py-3 text-xs text-muted-foreground">
+                  No quotation follow-ups due.
+                </p>
+              )}
             </div>
-            <div className="mb-3 flex flex-wrap gap-4 text-sm text-muted-foreground">
-              <span>
-                {
-                  db.invoices.filter(
-                    (i) =>
-                      documentKind(i) === "Quotation" &&
-                      i.sent &&
-                      (!i.response || i.response === "Pending"),
-                  ).length
-                }{" "}
-                quotations awaiting response
-              </span>
-              <span>
-                {
-                  db.invoices.filter(
-                    (i) =>
-                      documentKind(i) === "Agreement" &&
-                      i.response !== "Accepted",
-                  ).length
-                }{" "}
-                agreements awaiting signature
-              </span>
-            </div>
-            {followUps.length ? (
-              <ul className="divide-y divide-border">
-                {followUps.slice(0, 5).map((i) => (
-                  <li key={i.id}>
-                    <Link
-                      to="/invoices/$id"
-                      params={{ id: i.id }}
-                      className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm"
-                    >
-                      <span>
-                        {db.clients.find((c) => c.id === i.clientId)?.name} ·{" "}
-                        {i.no}
-                      </span>
-                      <span className="text-primary">
-                        Follow up · {shortDate(i.followUp ?? "")} →
-                      </span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                No quotation follow-ups due.
-              </p>
-            )}
           </Glass>
         ),
       },
@@ -449,9 +610,19 @@ function StudioDashboard() {
         render: () => (
           <Glass className="flex h-full flex-col justify-between">
             <div>
-              <p className="text-sm text-muted-foreground">
-                Studio net cash profit, {rangeMeta.desc}
-              </p>
+              <div className="mb-2 flex items-center gap-2">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-border bg-secondary text-primary">
+                  <Briefcase className="h-4 w-4" />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="truncate font-display text-base font-bold leading-tight">
+                    Studio Net Profit
+                  </h2>
+                  <p className="text-xs text-muted-foreground">
+                    {rangeMeta.desc}
+                  </p>
+                </div>
+              </div>
               <p
                 className={cn(
                   "font-num mt-2 text-3xl font-extrabold sm:text-4xl",
@@ -469,26 +640,60 @@ function StudioDashboard() {
                 valueLabel="Studio cumulative net"
               />
             </div>
-            <div className="grid grid-cols-3 gap-3 border-t border-border pt-4">
-              <Link to="/invoices">
+            <div className="grid grid-cols-2 gap-3 border-t border-border/70 pt-3.5 sm:grid-cols-3">
+              <Link to="/invoices" className="ios-tap">
                 <Stat
-                  label="Outstanding"
-                  value={compactMoney(outstanding)}
-                  fullValue={money(outstanding)}
+                  label="Open A/R"
+                  value={maskCompact(outstanding)}
+                  fullValue={maskMoney(outstanding)}
                 />
               </Link>
-              <Link to="/invoices">
-                <Stat
-                  label="Overdue"
-                  value={compactMoney(overdue)}
-                  fullValue={money(overdue)}
-                  tone={overdue > 0 ? "neg" : undefined}
-                />
-              </Link>
-              <Link to="/projects">
+              <Stat
+                label="Invoiced (All)"
+                value={maskCompact(studioSummaryAll.revenueInvoicedUSD)}
+                fullValue={maskMoney(studioSummaryAll.revenueInvoicedUSD)}
+              />
+              <Stat
+                label="Est. Project Profit"
+                value={maskCompact(
+                  studioSummaryAll.estimatedProjectProfitUSD,
+                  "USD",
+                  true,
+                )}
+                fullValue={maskMoney(
+                  studioSummaryAll.estimatedProjectProfitUSD,
+                  "USD",
+                  true,
+                )}
+                tone={
+                  studioSummaryAll.estimatedProjectProfitUSD >= 0
+                    ? "pos"
+                    : "neg"
+                }
+              />
+              <Stat
+                label="Project Costs"
+                value={maskCompact(studioSummaryAll.directProjectCostsUSD)}
+                fullValue={maskMoney(studioSummaryAll.directProjectCostsUSD)}
+              />
+              <Stat
+                label="Operating Overhead"
+                value={maskCompact(studioSummaryAll.operatingExpensesUSD)}
+                fullValue={maskMoney(studioSummaryAll.operatingExpensesUSD)}
+              />
+              <Link to="/projects" className="ios-tap">
                 <Stat label="In production" value={String(inProductionCount)} />
               </Link>
             </div>
+            {studioSummaryAll.planningReservePct > 0 && (
+              <p className="mt-2 text-[0.7rem] text-muted-foreground">
+                Planning reserve ({studioSummaryAll.planningReservePct}% est.):{" "}
+                <span className="font-num font-semibold text-foreground">
+                  {maskMoney(studioSummaryAll.planningReserveUSD)}
+                </span>{" "}
+                (cash-flow buffer only, not tax liability)
+              </p>
+            )}
           </Glass>
         ),
       },
@@ -497,48 +702,57 @@ function StudioDashboard() {
         title: "Cash Flow",
         defaultSpan: 7,
         render: () => (
-          <Glass delay={80} className="h-full">
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <h2 className="font-medium">Cash Flow</h2>
-              <ChartModeCycleButton
-                mode={cashChartMode}
-                onChange={setCashChartMode}
-              />
-            </div>
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <SlidingTabs
-                size="xs"
-                tone="invert"
-                layoutGroup="ov-cash-range"
-                value={range}
-                onChange={setRange}
-                options={RANGE_OPTIONS.map((o) => ({
-                  id: o.id,
-                  label: o.label,
-                }))}
-              />
-            </div>
-            <div className="mb-3 grid grid-cols-3 gap-3 rounded-2xl bg-muted/35 p-3">
-              <Stat
-                icon={ArrowDownLeft}
-                label="In"
-                value={compactMoney(cashIn)}
-                fullValue={money(cashIn)}
-                tone="pos"
-              />
-              <Stat
-                icon={ArrowUpRight}
-                label="Out"
-                value={compactMoney(cashOut)}
-                fullValue={money(cashOut)}
-              />
-              <Stat
-                icon={Activity}
-                label="Net"
-                value={compactMoney(cashIn - cashOut, "USD", true)}
-                fullValue={money(cashIn - cashOut, "USD", true)}
-                tone={cashIn - cashOut >= 0 ? "pos" : "neg"}
-              />
+          <Glass delay={80} className="flex h-full flex-col justify-between">
+            <div>
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-border bg-secondary text-primary">
+                    <Activity className="h-4 w-4" />
+                  </span>
+                  <h2 className="truncate font-display text-base font-bold leading-tight">
+                    Cash Flow
+                  </h2>
+                </div>
+                <ChartModeCycleButton
+                  mode={cashChartMode}
+                  onChange={setCashChartMode}
+                />
+              </div>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <SlidingTabs
+                  size="xs"
+                  tone="invert"
+                  layoutGroup="ov-cash-range"
+                  value={range}
+                  onChange={setRange}
+                  options={RANGE_OPTIONS.map((o) => ({
+                    id: o.id,
+                    label: o.label,
+                  }))}
+                />
+              </div>
+              <div className="mb-3 grid grid-cols-3 gap-3 border-y border-border/70 py-3">
+                <Stat
+                  icon={ArrowDownLeft}
+                  label="In"
+                  value={maskCompact(cashIn)}
+                  fullValue={maskMoney(cashIn)}
+                  tone="pos"
+                />
+                <Stat
+                  icon={ArrowUpRight}
+                  label="Out"
+                  value={maskCompact(cashOut)}
+                  fullValue={maskMoney(cashOut)}
+                />
+                <Stat
+                  icon={Activity}
+                  label="Net"
+                  value={maskCompact(cashIn - cashOut, "USD", true)}
+                  fullValue={maskMoney(cashIn - cashOut, "USD", true)}
+                  tone={cashIn - cashOut >= 0 ? "pos" : "neg"}
+                />
+              </div>
             </div>
             <TrendChartCanvas
               mode={cashChartMode}
@@ -619,8 +833,8 @@ function StudioDashboard() {
             <div className="mb-4 grid grid-cols-3 gap-3 border-b border-border pb-4">
               <Stat
                 label={`Spent (${year})`}
-                value={compactMoney(studioYearExpenses)}
-                fullValue={money(studioYearExpenses)}
+                value={maskCompact(studioYearExpenses)}
+                fullValue={maskMoney(studioYearExpenses)}
                 tone="neg"
               />
               <Stat label="Categories" value={String(studioCats.length)} />
@@ -671,7 +885,7 @@ function StudioDashboard() {
                           </span>
                         </div>
                         <span className="font-num shrink-0 text-destructive">
-                          {money(-toUSD(e.amount, e.currency, r))}
+                          {maskMoney(-recordToUSD(e, r))}
                         </span>
                       </button>
                     </li>
@@ -749,17 +963,29 @@ function StudioDashboard() {
       recentActivity: {
         id: "recentActivity",
         title: "Recent studio activity",
-        defaultSpan: 12,
+        defaultSpan: 6,
         render: () => (
           <Glass delay={200} className="h-full">
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="font-medium">Recent studio activity</h2>
-              <Link
-                to="/finance"
-                className="text-sm text-muted-foreground hover:text-foreground"
-              >
-                Studio finance →
-              </Link>
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h2 className="font-display text-base font-bold">
+                Recent studio activity
+              </h2>
+              <div className="flex items-center gap-2">
+                <Btn
+                  type="button"
+                  onClick={openNewStudioIncome}
+                  className="px-2.5 py-1 text-xs whitespace-nowrap shrink-0"
+                >
+                  <Plus className="h-3 w-3 text-positive" />
+                  Income
+                </Btn>
+                <Link
+                  to="/finance"
+                  className="text-xs font-medium text-primary hover:underline"
+                >
+                  Studio finance →
+                </Link>
+              </div>
             </div>
             <ul className="divide-y divide-border">
               {activity.map((a, k) => {
@@ -784,7 +1010,35 @@ function StudioDashboard() {
                       )}
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium">{a.title}</p>
+                      {a.payment ? (
+                        <button
+                          type="button"
+                          onClick={() => setPaymentDraft(a.payment)}
+                          className="block w-full truncate text-left text-sm font-medium hover:text-primary"
+                        >
+                          {a.title}
+                        </button>
+                      ) : a.studioIncome ? (
+                        <button
+                          type="button"
+                          onClick={() => setStudioIncomeDraft(a.studioIncome)}
+                          className="block w-full truncate text-left text-sm font-medium hover:text-primary"
+                        >
+                          {a.title}
+                        </button>
+                      ) : a.expense ? (
+                        <button
+                          type="button"
+                          onClick={() => setExpenseDraft(a.expense)}
+                          className="block w-full truncate text-left text-sm font-medium hover:text-primary"
+                        >
+                          {a.title}
+                        </button>
+                      ) : (
+                        <p className="truncate text-sm font-medium">
+                          {a.title}
+                        </p>
+                      )}
                       <p className="truncate text-xs text-muted-foreground">
                         {a.sub} · {shortDate(a.date)}
                       </p>
@@ -798,8 +1052,8 @@ function StudioDashboard() {
                       )}
                     >
                       {a.kind === "inv"
-                        ? money(a.amt)
-                        : money(a.amt, "USD", true)}
+                        ? maskMoney(a.amt)
+                        : maskMoney(a.amt, "USD", true)}
                     </span>
                   </li>
                 );
@@ -817,11 +1071,13 @@ function StudioDashboard() {
             <div className="mb-4 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <FolderKanban className="h-4 w-4 text-primary" />
-                <h2 className="font-medium">Project pipeline</h2>
+                <h2 className="font-display text-base font-bold">
+                  Project pipeline
+                </h2>
               </div>
               <Link
                 to="/projects"
-                className="text-sm text-muted-foreground hover:text-foreground"
+                className="text-xs font-medium text-primary hover:underline"
               >
                 Open board →
               </Link>
@@ -831,7 +1087,7 @@ function StudioDashboard() {
                 <Link
                   key={st}
                   to="/projects"
-                  className="rounded-2xl border border-border bg-muted p-4 transition-transform hover:-translate-y-0.5"
+                  className="ios-card-tap rounded-xl border border-border bg-secondary/50 p-4"
                 >
                   <p className="label-mono">{st}</p>
                   <p className="font-num text-3xl font-extrabold">
@@ -841,7 +1097,7 @@ function StudioDashboard() {
               ))}
               <Link
                 to="/projects"
-                className="rounded-2xl border border-primary/50 bg-primary/15 p-4 text-primary transition-transform hover:-translate-y-0.5"
+                className="ios-card-tap rounded-xl border border-primary/45 bg-primary/12 p-4 text-primary"
               >
                 <p className="label-mono text-primary">Ready to close</p>
                 <p className="font-num text-3xl font-extrabold">
@@ -879,27 +1135,39 @@ function StudioDashboard() {
                 {openInvoicesList.map(({ i, v }) => {
                   const client = db.clients.find((c) => c.id === i.clientId);
                   return (
-                    <li key={i.id}>
+                    <li
+                      key={i.id}
+                      className="flex items-center justify-between gap-2 py-2.5 text-xs"
+                    >
                       <Link
                         to="/invoices/$id"
                         params={{ id: i.id }}
-                        className="flex items-center justify-between gap-2 py-2.5 text-xs hover:text-primary"
+                        className="min-w-0 flex-1 hover:text-primary"
                       >
-                        <div className="min-w-0">
-                          <p className="font-num truncate font-medium">
-                            {i.no} · {client?.name ?? "Client"}
-                          </p>
-                          <p className="text-muted-foreground">
-                            Due {shortDate(i.due)}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <span className="font-num font-semibold">
-                            {compactMoney(v.balanceUSD)}
-                          </span>
-                          <Pill s={v.status} />
-                        </div>
+                        <p className="font-num truncate font-medium">
+                          {i.no} · {client?.name ?? "Client"}
+                        </p>
+                        <p className="text-muted-foreground">
+                          Due {shortDate(i.due)}
+                        </p>
                       </Link>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <span className="font-num font-semibold">
+                          {maskCompact(v.balanceUSD)}
+                        </span>
+                        <Pill s={v.status} />
+                        {v.balance > 0 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              quickPayInvoice(i.id, i.no, v.balance, i.currency)
+                            }
+                            className="inline-flex min-h-[28px] shrink-0 items-center rounded-md border border-positive/40 bg-positive/12 px-2 text-[0.68rem] font-semibold text-positive transition-colors hover:bg-positive hover:text-white active:scale-95"
+                          >
+                            Pay
+                          </button>
+                        )}
+                      </div>
                     </li>
                   );
                 })}
@@ -941,9 +1209,9 @@ function StudioDashboard() {
                   <div className="flex items-center gap-2">
                     <span
                       className="font-num font-semibold"
-                      title={money(billed)}
+                      title={privacyHidden ? undefined : money(billed)}
                     >
-                      {compactMoney(billed)}
+                      {maskCompact(billed)}
                     </span>
                     <Pill s={c.status} />
                   </div>
@@ -962,7 +1230,7 @@ function StudioDashboard() {
       netRange,
       spark,
       outstanding,
-      overdue,
+      studioSummaryAll,
       inProductionCount,
       range,
       cashChartMode,
@@ -982,20 +1250,25 @@ function StudioDashboard() {
       openInvoicesList,
       topClientsList,
       year,
+      goalValue,
+      quickPayInvoice,
+      privacyHidden,
+      maskMoney,
+      maskCompact,
     ],
   );
 
   const studioDashboardList: BentoWidgetDef[] = [
-    allWidgets["followUps"]!,
     allWidgets["netProfit"]!,
     allWidgets["cashFlowChart"]!,
-    allWidgets["projectPipeline"]!,
     allWidgets["invoicesSummary"]!,
-    allWidgets["topClients"]!,
+    allWidgets["followUps"]!,
+    allWidgets["projectPipeline"]!,
     allWidgets["categoryMixPie"]!,
     allWidgets["periodPulse"]!,
     allWidgets["studioExpenses"]!,
     allWidgets["goalsRings"]!,
+    allWidgets["topClients"]!,
     allWidgets["recentActivity"]!,
   ];
 
@@ -1026,11 +1299,13 @@ function StudioDashboard() {
               editing={editingLayout}
               onToggle={() => setEditingLayout((e) => !e)}
             />
-            <Link to="/invoices/$id" params={{ id: "new" }}>
-              <Btn variant="gold" className="whitespace-nowrap shrink-0">
-                <Plus className="h-4 w-4" />
-                New invoice
-              </Btn>
+            <Link
+              to="/invoices/$id"
+              params={{ id: "new" }}
+              className="ios-tap inline-flex min-h-[42px] shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-xs hover:bg-[var(--primary-hover,var(--primary))] sm:min-h-[38px]"
+            >
+              <Plus className="h-4 w-4" />
+              New invoice
             </Link>
           </div>
         }
@@ -1048,10 +1323,10 @@ function StudioDashboard() {
               setEditingLayout(false);
             }}
             className={cn(
-              "rounded-full border px-3.5 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors",
+              "min-h-[36px] rounded-lg border px-3.5 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors",
               activeTab === "overview"
-                ? "border-primary bg-primary text-primary-foreground shadow-sm"
-                : "border-border bg-muted/60 text-muted-foreground hover:text-foreground",
+                ? "border-primary bg-primary text-primary-foreground shadow-xs"
+                : "border-border bg-secondary text-muted-foreground hover:text-foreground",
             )}
           >
             Studio Overview
@@ -1060,10 +1335,10 @@ function StudioDashboard() {
             <div
               key={tab.id}
               className={cn(
-                "inline-flex shrink-0 items-center rounded-full border text-xs font-medium transition-colors",
+                "inline-flex min-h-[36px] shrink-0 items-center rounded-lg border text-xs font-medium transition-colors",
                 activeTab === tab.id
-                  ? "border-primary bg-primary text-primary-foreground shadow-sm"
-                  : "border-border bg-muted/60 text-muted-foreground hover:text-foreground",
+                  ? "border-primary bg-primary text-primary-foreground shadow-xs"
+                  : "border-border bg-secondary text-muted-foreground hover:text-foreground",
               )}
             >
               <button
@@ -1084,7 +1359,7 @@ function StudioDashboard() {
                   if (activeTab === tab.id) setActiveTab("overview");
                 }}
                 className={cn(
-                  "mr-1.5 rounded-full p-1 transition-colors",
+                  "mr-1.5 rounded-md p-1 transition-colors",
                   activeTab === tab.id
                     ? "hover:bg-black/15"
                     : "hover:bg-destructive/15 hover:text-destructive",
@@ -1097,7 +1372,7 @@ function StudioDashboard() {
           <button
             type="button"
             onClick={() => setNewTabOpen(true)}
-            className="inline-flex items-center gap-1 rounded-full border border-dashed border-border px-3 py-1.5 text-xs text-muted-foreground whitespace-nowrap shrink-0 transition-colors hover:border-primary/60 hover:text-foreground"
+            className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-dashed border-border px-3 py-1.5 text-xs text-muted-foreground whitespace-nowrap shrink-0 transition-colors hover:border-primary/60 hover:text-foreground"
           >
             <Plus className="h-3.5 w-3.5" />
             New tab
@@ -1109,6 +1384,7 @@ function StudioDashboard() {
         pageKey={pageKey}
         widgets={currentWidgets}
         editing={editingLayout}
+        onToggleEditing={() => setEditingLayout((e) => !e)}
         onDoneEditing={() => setEditingLayout(false)}
       />
 
@@ -1133,19 +1409,113 @@ function StudioDashboard() {
         onSave={(v) =>
           setDB((d) => ({
             ...d,
-            expenses: upsert(d.expenses, { ...v, account: "Studio" }),
+            expenses: upsert(
+              d.expenses,
+              stampFxSnapshot(
+                { ...v, account: "Studio" },
+                safeKhrRate(d.settings.khrRate),
+                expenseDraft?.currency === v.currency &&
+                  expenseDraft?.amount === v.amount,
+              ),
+            ),
           }))
         }
         onDelete={
           expenseDraft && db.expenses.some((e) => e.id === expenseDraft.id)
-            ? (v) =>
+            ? (v) => {
+                const removed = db.expenses.find((e) => e.id === v.id) ?? v;
                 setDB((d) => ({
                   ...d,
-                  expenses: d.expenses.filter((x) => x.id !== v.id),
-                }))
+                  expenses: d.expenses.filter((x) => x.id !== removed.id),
+                }));
+                showUndoToast("Studio expense deleted", () =>
+                  setDB((d) => ({
+                    ...d,
+                    expenses: upsert(d.expenses, removed),
+                  })),
+                );
+              }
             : undefined
         }
       />
+
+      <QuickStudioIncomeDrawer
+        item={studioIncomeDraft}
+        onClose={() => setStudioIncomeDraft(null)}
+        onSave={(v) => {
+          setDB((d) => updateStudioIncome(d, v));
+          toast.success("Studio income saved.");
+        }}
+        onDelete={
+          studioIncomeDraft &&
+          (db.studioIncome ?? []).some((x) => x.id === studioIncomeDraft.id)
+            ? (v) => {
+                const removed =
+                  (db.studioIncome ?? []).find((x) => x.id === v.id) ?? v;
+                setDB((d) => ({
+                  ...d,
+                  studioIncome: (d.studioIncome ?? []).filter(
+                    (x) => x.id !== removed.id,
+                  ),
+                }));
+                showUndoToast("Studio income deleted", () =>
+                  setDB((d) => ({
+                    ...d,
+                    studioIncome: upsert(d.studioIncome ?? [], removed),
+                  })),
+                );
+              }
+            : undefined
+        }
+      />
+
+      {paymentDraft
+        ? (() => {
+            const inv = db.invoices.find(
+              (i) => i.id === paymentDraft.invoiceId,
+            );
+            const client = db.clients.find((c) => c.id === inv?.clientId);
+            const invTotal = inv ? invoiceView(inv, db).total : 0;
+            const otherPaid = inv
+              ? db.payments
+                  .filter(
+                    (p) => p.invoiceId === inv.id && p.id !== paymentDraft.id,
+                  )
+                  .reduce((s, p) => s + p.amount, 0)
+              : 0;
+            return (
+              <PaymentEditorDrawer
+                payment={paymentDraft}
+                invoice={inv}
+                clientName={client?.name}
+                invoiceTotal={invTotal}
+                remainingWithoutSelf={
+                  inv ? Math.max(0, invTotal - otherPaid) : 0
+                }
+                isExisting
+                onClose={() => setPaymentDraft(null)}
+                onSave={(nextPay) => {
+                  try {
+                    setDB((d) => updatePayment(d, nextPay));
+                    toast.success("Payment & Studio Income updated");
+                  } catch (err) {
+                    toast.error(
+                      err instanceof Error
+                        ? err.message
+                        : "Unable to update payment",
+                    );
+                  }
+                }}
+                onDelete={(removed) => {
+                  setDB((d) => deletePayment(d, removed.id));
+                  showUndoToast("Payment deleted", () =>
+                    setDB((d) => restorePayment(d, removed)),
+                  );
+                }}
+              />
+            );
+          })()
+        : null}
 
       <GoalPlannerDrawer
         goal={goalDraft}
@@ -1160,11 +1530,19 @@ function StudioDashboard() {
         }
         onDelete={
           goalDraft && db.goals.some((g) => g.id === goalDraft.id)
-            ? (v) =>
+            ? (v) => {
+                const removed = db.goals.find((g) => g.id === v.id) ?? v;
                 setDB((d) => ({
                   ...d,
-                  goals: d.goals.filter((x) => x.id !== v.id),
-                }))
+                  goals: d.goals.filter((x) => x.id !== removed.id),
+                }));
+                showUndoToast(`Deleted goal "${removed.name || "goal"}"`, () =>
+                  setDB((d) => ({
+                    ...d,
+                    goals: upsert(d.goals, removed),
+                  })),
+                );
+              }
             : undefined
         }
       />
@@ -1222,7 +1600,7 @@ function StudioDashboard() {
                     </div>
                     <span
                       className={cn(
-                        "font-num mt-0.5 shrink-0 rounded-full border px-2 py-0.5 text-[0.65rem]",
+                        "font-num mt-0.5 shrink-0 rounded-md border px-2 py-0.5 text-[0.68rem] font-medium",
                         picked
                           ? "border-primary bg-primary text-primary-foreground"
                           : "border-border text-muted-foreground",

@@ -24,7 +24,7 @@ import {
   Flag,
   Moon,
   Plus,
-  Sparkles,
+  Star,
 } from "lucide-react";
 import { Btn, Glass } from "@/components/rv/ui";
 import { upsert } from "@/components/rv/Crud";
@@ -42,6 +42,7 @@ import {
   setDB,
   shortDate,
   today,
+  useDB,
   type WorkTask,
 } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -137,6 +138,7 @@ export function WorkTasksCalendar({
   const [mobileMonth, setMobileMonth] = useState<string>(() =>
     todayStr.slice(0, 7),
   );
+  const holidayOverrides = useDB((d) => d.settings.holidayOverrides);
   const [selectedMobileDate, setSelectedMobileDate] =
     useState<string>(todayStr);
 
@@ -164,8 +166,9 @@ export function WorkTasksCalendar({
       buildSpecialDaysForYears(
         [visibleYear - 1, visibleYear, visibleYear + 1],
         holidayToggles,
+        holidayOverrides,
       ),
-    [visibleYear, holidayToggles],
+    [visibleYear, holidayToggles, holidayOverrides],
   );
 
   const specialDayMap = useMemo(() => {
@@ -471,7 +474,7 @@ export function WorkTasksCalendar({
                   : "border-border bg-secondary text-muted-foreground hover:text-foreground",
               )}
             >
-              <Sparkles className="h-3 w-3 shrink-0" />
+              <Star className="h-3 w-3 shrink-0" />
               <span>Popular</span>
             </button>
           </div>
@@ -490,7 +493,7 @@ export function WorkTasksCalendar({
                     setMobileMonth(next);
                     setVisibleYear(Number(next.slice(0, 4)));
                   }}
-                  className="grid h-9 w-9 place-items-center rounded-full border border-border bg-secondary text-foreground active:scale-95"
+                  className="grid h-9 w-9 place-items-center rounded-lg border border-border bg-secondary text-foreground active:scale-95"
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </button>
@@ -502,7 +505,7 @@ export function WorkTasksCalendar({
                     setMobileMonth(next);
                     setVisibleYear(Number(next.slice(0, 4)));
                   }}
-                  className="grid h-9 w-9 place-items-center rounded-full border border-border bg-secondary text-foreground active:scale-95"
+                  className="grid h-9 w-9 place-items-center rounded-lg border border-border bg-secondary text-foreground active:scale-95"
                 >
                   <ChevronRight className="h-4 w-4" />
                 </button>
@@ -513,7 +516,7 @@ export function WorkTasksCalendar({
                     setVisibleYear(Number(todayStr.slice(0, 4)));
                     setSelectedMobileDate(todayStr);
                   }}
-                  className="min-h-[36px] rounded-full border border-border bg-secondary px-3 text-xs font-semibold text-foreground active:scale-95"
+                  className="min-h-[36px] rounded-lg border border-border bg-secondary px-3 text-xs font-semibold text-foreground active:scale-95"
                 >
                   Today
                 </button>
@@ -589,7 +592,7 @@ export function WorkTasksCalendar({
                   onClick={() =>
                     onCreateOnRange(selectedMobileDate, selectedMobileDate)
                   }
-                  className="inline-flex min-h-[34px] items-center gap-1 rounded-full bg-primary px-3 text-[0.7rem] font-semibold text-primary-foreground"
+                  className="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-primary px-3 text-[0.7rem] font-semibold text-primary-foreground"
                 >
                   <Plus className="h-3 w-3" />
                   <span>Add task</span>

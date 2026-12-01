@@ -8,7 +8,7 @@ import {
 } from "react";
 import * as d3 from "d3";
 import { ArrowDownLeft, ArrowUpRight, Sparkles, Wallet } from "lucide-react";
-import { categoryIcon } from "@/components/rv/FinanceVisuals";
+import { categoryIcon } from "@/components/rv/FinanceIcons";
 import {
   shortFlowLabel,
   type MoneyFlowBucket,
@@ -16,6 +16,7 @@ import {
   type MoneyFlowTimelinePoint,
 } from "@/lib/money-flow";
 import type { Account } from "@/lib/store";
+import { useUIStore } from "@/lib/ui-store";
 import { cn } from "@/lib/utils";
 
 export interface D3PieDatum {
@@ -63,6 +64,7 @@ export function D3MoneyFlowChart({
   formatCompact,
   onSelectCategory,
   onHoverId,
+  masked = false,
 }: {
   chartType: "pie" | "bar" | "line";
   range: MoneyFlowRange;
@@ -75,7 +77,10 @@ export function D3MoneyFlowChart({
   formatCompact: (n: number) => string;
   onSelectCategory?: ((account: Account, category: string) => void) | undefined;
   onHoverId?: ((id: string | null) => void) | undefined;
+  masked?: boolean | undefined;
 }) {
+  const globalPrivacy = useUIStore((s) => s.privacyHidden);
+  const isMasked = masked || globalPrivacy;
   const containerRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const prevArcsRef = useRef<Map<string, d3.PieArcDatum<D3PieDatum>>>(
@@ -102,6 +107,10 @@ export function D3MoneyFlowChart({
       setSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
     };
     measure();
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", measure);
+      return () => window.removeEventListener("resize", measure);
+    }
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
@@ -129,15 +138,46 @@ export function D3MoneyFlowChart({
     return () => document.removeEventListener("pointerdown", onDocDown);
   }, [setActive]);
 
+  // D3 requires finite, positive values for stable pie geometry. Keep malformed
+  // persisted/imported values out of the chart instead of letting NaN reach D3.
   const normalizedPieData = useMemo<D3PieDatum[]>(() => {
-    if (pieData.length > 0) return pieData;
-    return buckets.map((b) => ({
-      id: b.id,
-      label: b.label,
-      value: b.amount,
-      color: b.color,
-    }));
+    const source =
+      pieData.length > 0
+        ? pieData
+        : buckets.map((b) => ({
+            id: b.id,
+            label: b.label,
+            value: b.amount,
+            color: b.color,
+          }));
+    return source.filter(
+      (datum) =>
+        Number.isFinite(datum.value) &&
+        datum.value > 0 &&
+        typeof datum.id === "string" &&
+        typeof datum.label === "string" &&
+        typeof datum.color === "string",
+    );
   }, [pieData, buckets]);
+
+  const normalizedTimelinePoints = useMemo<MoneyFlowTimelinePoint[]>(
+    () =>
+      timelinePoints.map((point) => {
+        const income =
+          Number.isFinite(point.income) && point.income > 0 ? point.income : 0;
+        const spend =
+          Number.isFinite(point.spend) && point.spend > 0 ? point.spend : 0;
+        return {
+          ...point,
+          income,
+          spend,
+          net: Number.isFinite(point.net) ? point.net : income - spend,
+        };
+      }),
+    [timelinePoints],
+  );
+  const safeTotalSpend =
+    Number.isFinite(totalSpend) && totalSpend > 0 ? totalSpend : 0;
 
   const activeSlice = useMemo(
     () => normalizedPieData.find((d) => d.id === activeSliceId) ?? null,
@@ -194,7 +234,7 @@ export function D3MoneyFlowChart({
 
       const pieGen = d3
         .pie<D3PieDatum>()
-        .value((d) => Math.max(0.001, d.value))
+        .value((d) => d.value)
         .sort(null)
         .padAngle(0.032);
 
@@ -205,7 +245,7 @@ export function D3MoneyFlowChart({
         .cornerRadius(9);
 
       const pieTotal =
-        normalizedPieData.reduce((s, d) => s + d.value, 0) || totalSpend || 1;
+        normalizedPieData.reduce((sum, datum) => sum + datum.value, 0) || 1;
       const arcsData = pieGen(normalizedPieData);
 
       const sliceGroups = root
@@ -320,7 +360,7 @@ export function D3MoneyFlowChart({
 
     const maxVal = Math.max(
       10,
-      d3.max(timelinePoints, (d) =>
+      d3.max(normalizedTimelinePoints, (d) =>
         Math.max(hasIncome ? d.income : 0, d.spend),
       ) ?? 10,
     );
@@ -354,7 +394,7 @@ export function D3MoneyFlowChart({
       .attr("text-anchor", "end")
       .attr("fill", "var(--muted-foreground)")
       .attr("font-size", 10.5)
-      .text((t) => (t === 0 ? "$0" : formatCompact(t)));
+      .text((t) => (isMasked ? "••••" : t === 0 ? "$0" : formatCompact(t)));
 
     // Gradient definitions
     const spendGrad = defs
@@ -394,22 +434,22 @@ export function D3MoneyFlowChart({
       .attr("stop-opacity", chartType === "line" ? 0.02 : 0.45);
 
     const tickStep =
-      timelinePoints.length > 16
-        ? Math.ceil(timelinePoints.length / 7)
-        : timelinePoints.length > 9
+      normalizedTimelinePoints.length > 16
+        ? Math.ceil(normalizedTimelinePoints.length / 7)
+        : normalizedTimelinePoints.length > 9
           ? 2
           : 1;
 
     if (chartType === "bar") {
       const xScale = d3
         .scaleBand<string>()
-        .domain(timelinePoints.map((d) => d.key))
+        .domain(normalizedTimelinePoints.map((d) => d.key))
         .range([0, innerW])
         .padding(0.28);
 
       // X axis ticks (concise spacing, no overlap)
       g.selectAll("text.x-tick")
-        .data(timelinePoints.filter((_, i) => i % tickStep === 0))
+        .data(normalizedTimelinePoints.filter((_, i) => i % tickStep === 0))
         .join("text")
         .attr("class", "x-tick font-num")
         .attr("x", (d) => (xScale(d.key) ?? 0) + xScale.bandwidth() / 2)
@@ -427,7 +467,10 @@ export function D3MoneyFlowChart({
       // Income bars (when income present)
       if (hasIncome) {
         g.selectAll("rect.bar-in")
-          .data(timelinePoints, (d) => (d as MoneyFlowTimelinePoint).key)
+          .data(
+            normalizedTimelinePoints,
+            (d) => (d as MoneyFlowTimelinePoint).key,
+          )
           .join("rect")
           .attr("class", "bar-in")
           .attr("x", (d) => (xScale(d.key) ?? 0) + bandW / 2 - singleW - 1.5)
@@ -445,7 +488,10 @@ export function D3MoneyFlowChart({
 
       // Spend bars
       g.selectAll("rect.bar-out")
-        .data(timelinePoints, (d) => (d as MoneyFlowTimelinePoint).key)
+        .data(
+          normalizedTimelinePoints,
+          (d) => (d as MoneyFlowTimelinePoint).key,
+        )
         .join("rect")
         .attr("class", "bar-out")
         .attr("x", (d) =>
@@ -476,7 +522,7 @@ export function D3MoneyFlowChart({
         .style("pointer-events", "none");
 
       g.selectAll("rect.hit-col")
-        .data(timelinePoints)
+        .data(normalizedTimelinePoints)
         .join("rect")
         .attr("class", "hit-col cursor-pointer")
         .attr("x", (d) => xScale(d.key) ?? 0)
@@ -512,12 +558,12 @@ export function D3MoneyFlowChart({
     // D3 Smooth Line & Area visual
     const xPoint = d3
       .scalePoint<string>()
-      .domain(timelinePoints.map((d) => d.key))
+      .domain(normalizedTimelinePoints.map((d) => d.key))
       .range([8, innerW - 8])
       .padding(0.2);
 
     g.selectAll("text.x-tick")
-      .data(timelinePoints.filter((_, i) => i % tickStep === 0))
+      .data(normalizedTimelinePoints.filter((_, i) => i % tickStep === 0))
       .join("text")
       .attr("class", "x-tick font-num")
       .attr("x", (d) => xPoint(d.key) ?? 0)
@@ -555,7 +601,7 @@ export function D3MoneyFlowChart({
         .curve(d3.curveMonotoneX);
 
       g.append("path")
-        .datum(timelinePoints)
+        .datum(normalizedTimelinePoints)
         .attr("d", incArea)
         .attr("fill", "url(#d3-mf-inc-grad)")
         .style("opacity", 0)
@@ -565,7 +611,7 @@ export function D3MoneyFlowChart({
 
       const incPath = g
         .append("path")
-        .datum(timelinePoints)
+        .datum(normalizedTimelinePoints)
         .attr("d", incLine)
         .attr("fill", "none")
         .attr("stroke", "var(--positive)")
@@ -585,7 +631,7 @@ export function D3MoneyFlowChart({
     }
 
     g.append("path")
-      .datum(timelinePoints)
+      .datum(normalizedTimelinePoints)
       .attr("d", spendArea)
       .attr("fill", "url(#d3-mf-spend-grad)")
       .style("opacity", 0)
@@ -595,7 +641,7 @@ export function D3MoneyFlowChart({
 
     const spendPath = g
       .append("path")
-      .datum(timelinePoints)
+      .datum(normalizedTimelinePoints)
       .attr("d", spendLine)
       .attr("fill", "none")
       .attr("stroke", "var(--primary)")
@@ -614,9 +660,9 @@ export function D3MoneyFlowChart({
     }
 
     // Subtle vertex dots for compact ranges
-    if (timelinePoints.length <= 16) {
+    if (normalizedTimelinePoints.length <= 16) {
       g.selectAll("circle.pt-out")
-        .data(timelinePoints)
+        .data(normalizedTimelinePoints)
         .join("circle")
         .attr("class", "pt-out pointer-events-none")
         .attr("cx", (d) => xPoint(d.key) ?? 0)
@@ -646,9 +692,12 @@ export function D3MoneyFlowChart({
       .style("opacity", 0)
       .style("pointer-events", "none");
 
-    const stepW = Math.max(14, innerW / Math.max(1, timelinePoints.length - 1));
+    const stepW = Math.max(
+      14,
+      innerW / Math.max(1, normalizedTimelinePoints.length - 1),
+    );
     g.selectAll("rect.line-hit")
-      .data(timelinePoints)
+      .data(normalizedTimelinePoints)
       .join("rect")
       .attr("class", "line-hit cursor-pointer")
       .attr("x", (d) => (xPoint(d.key) ?? 0) - stepW / 2)
@@ -685,11 +734,12 @@ export function D3MoneyFlowChart({
     chartType,
     range,
     normalizedPieData,
-    timelinePoints,
+    normalizedTimelinePoints,
     hasIncome,
     totalSpend,
     formatMoney,
     formatCompact,
+    isMasked,
     onSelectCategory,
     setActive,
     CHART_W,
@@ -738,7 +788,7 @@ export function D3MoneyFlowChart({
       <div
         ref={containerRef}
         data-no-swipe
-        className="relative w-full overflow-hidden rounded-xl border border-[var(--glass-border)] bg-muted/35 p-2 backdrop-blur-md sm:p-3"
+        className="relative w-full overflow-hidden rounded-xl border border-[var(--glass-border)] bg-muted/35 p-2 sm:p-3"
       >
         {/* Center Overlay inside D3 Donut for clean icon + figure readout */}
         {chartType === "pie" && (
@@ -752,7 +802,7 @@ export function D3MoneyFlowChart({
             <p className="font-num mt-1 text-base font-bold tracking-tight text-foreground sm:text-lg">
               {activeSlice
                 ? formatCompact(activeSlice.value)
-                : formatCompact(totalSpend)}
+                : formatCompact(safeTotalSpend)}
             </p>
             <p className="max-w-[110px] truncate text-[0.68rem] font-medium text-muted-foreground">
               {activeSlice ? shortFlowLabel(activeSlice.label) : "Total out"}
@@ -773,7 +823,7 @@ export function D3MoneyFlowChart({
         {tooltip && (
           <div
             style={{ left: tooltip.x, top: tooltip.y }}
-            className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-[112%] rounded-xl border border-[var(--glass-border)] bg-popover px-3 py-2 text-xs shadow-xl backdrop-blur-2xl backdrop-saturate-150 transition-[left,top] duration-75"
+            className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-[112%] rounded-xl border border-[var(--glass-border)] bg-popover px-3 py-2 text-xs shadow-xl transition-[left,top] duration-75"
           >
             <div className="flex items-center gap-1.5 font-semibold text-foreground">
               <TooltipCatIcon
@@ -801,6 +851,19 @@ export function D3MoneyFlowChart({
             )}
           </div>
         )}
+
+        {/* Touch-friendly inline readout for Bar / Line selection on mobile */}
+        {chartType !== "pie" && tooltip && (
+          <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-background/70 px-2.5 py-1.5 text-xs sm:hidden">
+            <span className="font-semibold text-foreground">
+              {tooltip.title}
+            </span>
+            <span className="font-num font-semibold text-primary">
+              {isMasked ? "••••" : tooltip.primary}
+              {tooltip.secondary && !isMasked ? ` · ${tooltip.secondary}` : ""}
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Interactive Icon Strip (replaces dense text lists under Pie / Bar / Line) */}
@@ -811,14 +874,19 @@ export function D3MoneyFlowChart({
               ? categoryIcon(entry.category)
               : Sparkles;
             const total =
-              normalizedPieData.reduce((s, d) => s + d.value, 0) || 1;
+              normalizedPieData.reduce((sum, datum) => sum + datum.value, 0) ||
+              1;
             const pct = Math.round((entry.value / total) * 100);
             const active = activeSliceId === entry.id;
             return (
               <button
                 key={entry.id}
                 type="button"
-                title={`${shortFlowLabel(entry.label)} · ${formatMoney(entry.value)} (${pct}%)`}
+                title={
+                  isMasked
+                    ? `${shortFlowLabel(entry.label)} · •••• (${pct}%)`
+                    : `${shortFlowLabel(entry.label)} · ${formatMoney(entry.value)} (${pct}%)`
+                }
                 onMouseEnter={() => {
                   setActiveSliceId(entry.id);
                   onHoverId?.(entry.id);
@@ -827,13 +895,18 @@ export function D3MoneyFlowChart({
                   setActiveSliceId(null);
                   onHoverId?.(null);
                 }}
-                onClick={() =>
-                  entry.account &&
-                  entry.category &&
-                  onSelectCategory?.(entry.account, entry.category)
-                }
+                onClick={() => {
+                  if (activeSliceId !== entry.id) {
+                    setActiveSliceId(entry.id);
+                    onHoverId?.(entry.id);
+                    return;
+                  }
+                  if (entry.account && entry.category && onSelectCategory) {
+                    onSelectCategory(entry.account, entry.category);
+                  }
+                }}
                 className={cn(
-                  "inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs transition-colors active:scale-95",
+                  "inline-flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs transition-colors active:scale-95 sm:min-h-[34px] sm:py-1",
                   active
                     ? "border-primary bg-primary/15 text-foreground"
                     : "border-border bg-muted/40 text-foreground hover:border-primary/45",

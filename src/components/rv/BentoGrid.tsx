@@ -1,31 +1,8 @@
+import { Check, LayoutGrid } from "lucide-react";
+import { m, useReducedMotion } from "motion/react";
 import {
-  DndContext,
-  DragOverlay,
-  PointerSensor,
-  TouchSensor,
-  closestCenter,
-  pointerWithin,
-  useDraggable,
-  useDroppable,
-  useSensor,
-  useSensors,
-  type CollisionDetection,
-  type DragEndEvent,
-  type DragOverEvent,
-  type DragStartEvent,
-} from "@dnd-kit/core";
-import {
-  Check,
-  Columns2,
-  Eye,
-  EyeOff,
-  GripVertical,
-  LayoutGrid,
-  Plus,
-  RotateCcw,
-  Sparkles,
-} from "lucide-react";
-import {
+  Suspense,
+  lazy,
   useCallback,
   useEffect,
   useMemo,
@@ -33,7 +10,16 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { SkeletonCard } from "@/components/rv/Skeletons";
+import { useHoldTip } from "@/components/rv/ui";
+import { autoArrange, recordChoice, type LearnedSpans } from "@/lib/bento-ai";
 import { cn } from "@/lib/utils";
+
+const LazyBentoEditGrid = lazy(() =>
+  import("@/components/rv/BentoEditGrid").then((m) => ({
+    default: m.BentoEditGrid,
+  })),
+);
 
 export type BentoSpan = 4 | 5 | 6 | 7 | 8 | 12;
 
@@ -59,13 +45,35 @@ export interface CustomDashboardTab {
 export interface PackedBentoEntry {
   config: LayoutItemConfig;
   effectiveSpan: number;
+  mdSpan: 1 | 2;
 }
 
 const LAYOUT_STORAGE_KEY = "rv-bento-layouts-v1";
 const TABS_STORAGE_KEY = "rv-custom-tabs-v1";
 const AUTOFILL_STORAGE_KEY = "rv-bento-autofill-v1";
+const LEARNED_STORAGE_KEY = "rv-bento-learned-v1";
 
-const SPAN_CLASS: Record<number, string> = {
+function readLearned(): LearnedSpans {
+  if (typeof window === "undefined") return {};
+  try {
+    return JSON.parse(
+      window.localStorage.getItem(LEARNED_STORAGE_KEY) ?? "{}",
+    ) as LearnedSpans;
+  } catch {
+    return {};
+  }
+}
+
+function writeLearned(v: LearnedSpans) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(LEARNED_STORAGE_KEY, JSON.stringify(v));
+  } catch {
+    /* storage full / private mode */
+  }
+}
+
+export const SPAN_CLASS: Record<number, string> = {
   4: "lg:col-span-4",
   5: "lg:col-span-5",
   6: "lg:col-span-6",
@@ -76,13 +84,6 @@ const SPAN_CLASS: Record<number, string> = {
   11: "lg:col-span-11",
   12: "lg:col-span-12",
 };
-
-const SPAN_CHOICES: { span: BentoSpan; label: string }[] = [
-  { span: 4, label: "1/3" },
-  { span: 6, label: "1/2" },
-  { span: 8, label: "2/3" },
-  { span: 12, label: "Full" },
-];
 
 /**
  * First-fit dense Bento packing into 12-column rows.
@@ -101,12 +102,22 @@ export function packBentoItems(
     const span = Math.max(4, Math.min(12, item.span));
     const targetRow = rows.find((r) => r.used + span <= 12);
     if (targetRow) {
-      targetRow.entries.push({ config: item, effectiveSpan: span });
+      targetRow.entries.push({
+        config: item,
+        effectiveSpan: span,
+        mdSpan: span >= 8 ? 2 : 1,
+      });
       targetRow.used += span;
     } else {
       rows.push({
         used: span,
-        entries: [{ config: item, effectiveSpan: span }],
+        entries: [
+          {
+            config: item,
+            effectiveSpan: span,
+            mdSpan: span >= 8 ? 2 : 1,
+          },
+        ],
       });
     }
   }
@@ -117,6 +128,7 @@ export function packBentoItems(
       if (gap <= 0 || row.entries.length === 0) continue;
       if (row.entries.length === 1) {
         row.entries[0]!.effectiveSpan = 12;
+        row.entries[0]!.mdSpan = 2;
         row.used = 12;
         continue;
       }
@@ -132,7 +144,50 @@ export function packBentoItems(
     }
   }
 
-  return rows.flatMap((r) => r.entries);
+  const packed = rows.flatMap((r) => r.entries);
+  let mdCol = 0;
+  for (let i = 0; i < packed.length; i++) {
+    const entry = packed[i]!;
+    const next = packed[i + 1];
+    if (entry.effectiveSpan >= 8) {
+      entry.mdSpan = 2;
+      mdCol = 0;
+    } else if (mdCol === 0 && (!next || next.effectiveSpan >= 8)) {
+      entry.mdSpan = 2;
+      mdCol = 0;
+    } else {
+      entry.mdSpan = 1;
+      mdCol = mdCol === 0 ? 1 : 0;
+    }
+  }
+
+  return packed;
+}
+
+/**
+ * Step-reorder a widget up (-1) or down (+1) among non-hidden items.
+ */
+export function moveBentoItem(
+  items: LayoutItemConfig[],
+  id: string,
+  delta: -1 | 1,
+): LayoutItemConfig[] {
+  const idx = items.findIndex((x) => x.id === id);
+  if (idx < 0) return items;
+  let targetIdx = idx + delta;
+  while (
+    targetIdx >= 0 &&
+    targetIdx < items.length &&
+    items[targetIdx]?.hidden
+  ) {
+    targetIdx += delta;
+  }
+  if (targetIdx < 0 || targetIdx >= items.length) return items;
+  const copy = [...items];
+  const current = copy[idx]!;
+  copy[idx] = copy[targetIdx]!;
+  copy[targetIdx] = current;
+  return copy;
 }
 
 function readLayouts(): Record<string, LayoutItemConfig[]> {
@@ -210,10 +265,14 @@ export function usePageLayout(pageKey: string, defaults: LayoutItemConfig[]) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageKey, defaultSig]);
 
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+
   const commit = useCallback(
     (updater: (prev: LayoutItemConfig[]) => LayoutItemConfig[]) => {
       setItems((prev) => {
         const next = updater(prev);
+        itemsRef.current = next;
         const all = readLayouts();
         all[pageKey] = next;
         writeLayouts(all);
@@ -225,7 +284,29 @@ export function usePageLayout(pageKey: string, defaults: LayoutItemConfig[]) {
 
   const setSpan = useCallback(
     (id: string, span: BentoSpan) => {
+      writeLearned(recordChoice(readLearned(), id, span));
       commit((prev) => prev.map((x) => (x.id === id ? { ...x, span } : x)));
+    },
+    [commit],
+  );
+
+  /** Smart layout: re-split visible cards into gap-free rows. Returns fit %. */
+  const smartLayout = useCallback(
+    (titles: Map<string, string>) => {
+      const visible = itemsRef.current.filter((x) => !x.hidden);
+      const result = autoArrange(
+        visible.map((x) => ({
+          id: x.id,
+          title: titles.get(x.id) ?? x.id,
+          span: x.span,
+        })),
+        readLearned(),
+      );
+      const map = new Map(result.spans.map((r) => [r.id, r.span]));
+      commit((prev) =>
+        prev.map((x) => (map.has(x.id) ? { ...x, span: map.get(x.id)! } : x)),
+      );
+      return result.fit;
     },
     [commit],
   );
@@ -265,6 +346,13 @@ export function usePageLayout(pageKey: string, defaults: LayoutItemConfig[]) {
         copy.splice(toIdx, 0, moved);
         return copy;
       });
+    },
+    [commit],
+  );
+
+  const moveItem = useCallback(
+    (id: string, delta: -1 | 1) => {
+      commit((prev) => moveBentoItem(prev, id, delta));
     },
     [commit],
   );
@@ -325,10 +413,12 @@ export function usePageLayout(pageKey: string, defaults: LayoutItemConfig[]) {
     autoFill,
     setAutoFill,
     setSpan,
+    smartLayout,
     pairWithNext,
     toggleHide,
     showWidget,
     reorder,
+    moveItem,
     resetLayout,
   };
 }
@@ -392,45 +482,69 @@ export function EditLayoutButton({
   editing: boolean;
   onToggle: () => void;
 }) {
+  const { handlers, bubble } = useHoldTip(
+    editing ? "Finish rearranging cards" : "Rearrange & resize bento cards",
+  );
   return (
-    <button
-      type="button"
-      onClick={onToggle}
-      className={cn(
-        "hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-medium transition-all sm:inline-flex",
-        editing
-          ? "border-primary bg-primary text-primary-foreground shadow-sm"
-          : "border-border bg-secondary/70 text-muted-foreground hover:border-primary/50 hover:text-foreground",
-      )}
-    >
-      {editing ? (
-        <>
-          <Check className="h-3.5 w-3.5" />
-          Done editing
-        </>
-      ) : (
-        <>
-          <LayoutGrid className="h-3.5 w-3.5" />
-          Edit layout
-        </>
-      )}
-    </button>
+    <>
+      <button
+        type="button"
+        onClick={onToggle}
+        {...handlers}
+        aria-pressed={editing}
+        className={cn(
+          "ios-tap inline-flex min-h-[38px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors",
+          editing
+            ? "border-primary bg-primary text-primary-foreground shadow-sm"
+            : "border-border bg-secondary/75 text-muted-foreground hover:border-primary/50 hover:text-foreground",
+        )}
+      >
+        {editing ? (
+          <>
+            <Check className="h-3.5 w-3.5" />
+            <span className="sm:hidden">Done</span>
+            <span className="hidden sm:inline">Done editing</span>
+          </>
+        ) : (
+          <>
+            <LayoutGrid className="h-3.5 w-3.5" />
+            <span className="sm:hidden">Edit</span>
+            <span className="hidden sm:inline">Edit layout</span>
+          </>
+        )}
+      </button>
+      {bubble}
+    </>
   );
 }
 
 export function EditableBentoGrid({
   pageKey,
   widgets,
-  editing,
+  editing: controlledEditing,
+  onToggleEditing,
   onDoneEditing,
+  showToolbarToggle = true,
   className,
 }: {
   pageKey: string;
   widgets: BentoWidgetDef[];
-  editing: boolean;
-  onDoneEditing?: () => void;
-  className?: string;
+  editing?: boolean | undefined;
+  onToggleEditing?: (() => void) | undefined;
+  onDoneEditing?: (() => void) | undefined;
+  showToolbarToggle?: boolean | undefined;
+  className?: string | undefined;
 }) {
+  const reduced = useReducedMotion();
+  const [internalEditing, setInternalEditing] = useState(false);
+  const editing = controlledEditing ?? internalEditing;
+  const toggleEdit = onToggleEditing ?? (() => setInternalEditing((v) => !v));
+  const doneEdit =
+    onDoneEditing ?? onToggleEditing ?? (() => setInternalEditing(false));
+  const { handlers: arrangeTipHandlers, bubble: arrangeTipBubble } = useHoldTip(
+    "Rearrange & resize bento cards",
+  );
+
   const defaults = useMemo<LayoutItemConfig[]>(
     () => widgets.map((w) => ({ id: w.id, span: w.defaultSpan })),
     [widgets],
@@ -440,31 +554,14 @@ export function EditableBentoGrid({
     autoFill,
     setAutoFill,
     setSpan,
+    smartLayout,
     pairWithNext,
     toggleHide,
     showWidget,
     reorder,
+    moveItem,
     resetLayout,
   } = usePageLayout(pageKey, defaults);
-
-  const gridRef = useRef<HTMLDivElement>(null);
-  const [activeId, setActiveId] = useState<string | null>(null);
-  const [overId, setOverId] = useState<string | null>(null);
-  const [resizingState, setResizingState] = useState<{
-    id: string;
-    span: BentoSpan;
-  } | null>(null);
-  const lastSwapRef = useRef<{ time: number; targetId: string }>({
-    time: 0,
-    targetId: "",
-  });
-
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
-    useSensor(TouchSensor, {
-      activationConstraint: { delay: 140, tolerance: 8 },
-    }),
-  );
 
   const widgetMap = useMemo(
     () => new Map(widgets.map((w) => [w.id, w])),
@@ -480,436 +577,93 @@ export function EditableBentoGrid({
     [items, widgetMap],
   );
 
-  const handleDragStart = (event: DragStartEvent) => {
-    const id = String(event.active.id);
-    setActiveId(id);
-    setOverId(id);
-    lastSwapRef.current = { time: Date.now(), targetId: id };
-  };
-
-  const handleDragOver = (event: DragOverEvent) => {
-    if (!event.over || !activeId) return;
-    const nextOver = String(event.over.id);
-    if (nextOver === activeId) return;
-    const now = Date.now();
-    if (
-      nextOver !== lastSwapRef.current.targetId &&
-      now - lastSwapRef.current.time < 180
-    ) {
-      return;
-    }
-    if (nextOver === overId) return;
-    lastSwapRef.current = { time: now, targetId: nextOver };
-    setOverId(nextOver);
-  };
-
-  const handleDragEnd = (event: DragEndEvent) => {
-    const src = String(event.active.id);
-    const eventOver = event.over ? String(event.over.id) : null;
-    const dst = eventOver && eventOver !== src ? eventOver : overId;
-    setActiveId(null);
-    setOverId(null);
-    if (dst && src !== dst) {
-      reorder(src, dst);
-    }
-  };
-
-  const handleDragCancel = () => {
-    setActiveId(null);
-    setOverId(null);
-  };
-
-  // Compute live packed Bento order BEFORE pointer release so user sees exact final fill & row placement
-  const packedEntries = useMemo(() => {
-    let working = resizingState
-      ? visibleItems.map((x) =>
-          x.id === resizingState.id ? { ...x, span: resizingState.span } : x,
-        )
-      : visibleItems;
-    if (activeId && overId && activeId !== overId) {
-      const fromIdx = working.findIndex((x) => x.id === activeId);
-      const toIdx = working.findIndex((x) => x.id === overId);
-      if (fromIdx >= 0 && toIdx >= 0) {
-        working = [...working];
-        const [moved] = working.splice(fromIdx, 1);
-        if (moved) {
-          working.splice(toIdx, 0, moved);
-        }
-      }
-    }
-    return packBentoItems(working, autoFill);
-  }, [visibleItems, activeId, overId, autoFill, resizingState]);
-
-  const activeWidget = activeId ? widgetMap.get(activeId) : undefined;
-  const activePacked = activeId
-    ? packedEntries.find((e) => e.config.id === activeId)
-    : undefined;
+  const packedEntries = useMemo(
+    () => packBentoItems(visibleItems, autoFill),
+    [visibleItems, autoFill],
+  );
 
   return (
     <div className={className}>
-      {editing && (
-        <div className="glass-strong mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/40 px-4 py-3 rise">
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="inline-flex items-center gap-1.5 font-semibold text-primary">
-              <LayoutGrid className="h-3.5 w-3.5" />
-              Layout editor
-            </span>
-            <span className="text-muted-foreground">
-              Drag card to move · Drag right edge to resize · Click Pair (½+½)
-              to combine 2 full cards
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {hiddenItems.map((h) => {
-              const def = widgetMap.get(h.id);
-              if (!def) return null;
-              return (
-                <button
-                  key={h.id}
-                  type="button"
-                  onClick={() => showWidget(h.id)}
-                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary hover:bg-primary/20"
-                >
-                  <Plus className="h-3 w-3" />
-                  <Eye className="h-3 w-3" />
-                  {def.title}
-                </button>
-              );
-            })}
-            <button
-              type="button"
-              onClick={() => setAutoFill(!autoFill)}
-              className={cn(
-                "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-3 py-1 text-xs font-medium transition-colors",
-                autoFill
-                  ? "border-primary/50 bg-primary/15 text-primary"
-                  : "border-border text-muted-foreground hover:text-foreground",
-              )}
-              title="Automatically expand rows and pack smaller cards to eliminate empty bento gaps"
-            >
-              <Sparkles className="h-3 w-3" />
-              Auto-fill: {autoFill ? "On" : "Off"}
-            </button>
-            <button
-              type="button"
-              onClick={resetLayout}
-              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-border px-3 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
-            >
-              <RotateCcw className="h-3 w-3" />
-              Reset
-            </button>
-            {onDoneEditing && (
-              <button
-                type="button"
-                onClick={onDoneEditing}
-                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground"
-              >
-                <Check className="h-3 w-3" />
-                Done
-              </button>
-            )}
-          </div>
+      {!editing && showToolbarToggle && (
+        <div className="mb-2.5 flex items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={toggleEdit}
+            aria-label="Rearrange bento cards"
+            {...arrangeTipHandlers}
+            className="ios-tap inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-card px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:border-primary/45 hover:text-foreground"
+          >
+            <LayoutGrid className="h-3.5 w-3.5 text-primary" />
+            <span>Arrange</span>
+          </button>
+          {arrangeTipBubble}
         </div>
       )}
 
-      <DndContext
-        sensors={sensors}
-        collisionDetection={
-          ((args) => {
-            const hit = pointerWithin(args);
-            return hit.length > 0 ? hit : closestCenter(args);
-          }) as CollisionDetection
-        }
-        onDragStart={handleDragStart}
-        onDragOver={handleDragOver}
-        onDragEnd={handleDragEnd}
-        onDragCancel={handleDragCancel}
-      >
-        <div
-          ref={gridRef}
-          className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-12"
+      {editing ? (
+        <Suspense
+          fallback={
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-12">
+              {packedEntries.map((entry) => (
+                <div
+                  key={entry.config.id}
+                  className={cn(
+                    "col-span-1",
+                    entry.mdSpan === 2 && "md:col-span-2",
+                    SPAN_CLASS[entry.effectiveSpan] ??
+                      SPAN_CLASS[entry.config.span],
+                  )}
+                >
+                  <SkeletonCard lines={4} />
+                </div>
+              ))}
+            </div>
+          }
         >
+          <LazyBentoEditGrid
+            widgets={widgets}
+            widgetMap={widgetMap}
+            visibleItems={visibleItems}
+            hiddenItems={hiddenItems}
+            autoFill={autoFill}
+            setAutoFill={setAutoFill}
+            setSpan={setSpan}
+            smartLayout={smartLayout}
+            pairWithNext={pairWithNext}
+            toggleHide={toggleHide}
+            showWidget={showWidget}
+            reorder={reorder}
+            moveItem={moveItem}
+            resetLayout={resetLayout}
+            doneEdit={doneEdit}
+          />
+        </Suspense>
+      ) : (
+        <div className="grid grid-cols-1 items-stretch gap-4 [grid-auto-flow:dense] md:grid-cols-2 lg:grid-cols-12">
           {packedEntries.map((entry) => {
             const def = widgetMap.get(entry.config.id);
             if (!def) return null;
-            const isPreviewSlot = activeId === entry.config.id;
             return (
-              <BentoSlot
+              <m.div
                 key={entry.config.id}
-                config={entry.config}
-                effectiveSpan={entry.effectiveSpan}
-                title={def.title}
-                editing={editing}
-                isPreviewSlot={isPreviewSlot}
-                isResizing={resizingState?.id === entry.config.id}
-                canPair={visibleItems.length > 1 && entry.effectiveSpan >= 8}
-                gridRef={gridRef}
-                onSpan={(span) => setSpan(entry.config.id, span)}
-                onResizePreview={(span) =>
-                  setResizingState({ id: entry.config.id, span })
+                layout={reduced ? false : "position"}
+                transition={
+                  reduced
+                    ? { duration: 0.01 }
+                    : { type: "spring", stiffness: 460, damping: 36 }
                 }
-                onResizeCommit={(span) => {
-                  setResizingState(null);
-                  setSpan(entry.config.id, span);
-                }}
-                onPair={() => pairWithNext(entry.config.id)}
-                onHide={() => toggleHide(entry.config.id)}
+                className={cn(
+                  "group/bento col-span-1 flex h-full min-w-0 flex-col",
+                  entry.mdSpan === 2 && "md:col-span-2",
+                  SPAN_CLASS[entry.effectiveSpan] ??
+                    SPAN_CLASS[entry.config.span],
+                )}
               >
-                {def.render()}
-              </BentoSlot>
+                <div className="flex flex-1 flex-col">{def.render()}</div>
+              </m.div>
             );
           })}
         </div>
-
-        <DragOverlay dropAnimation={null}>
-          {activeWidget && activePacked ? (
-            <div className="glass-strong pointer-events-none w-72 rounded-3xl border-2 border-primary p-4 shadow-2xl">
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 font-display text-sm font-bold text-primary">
-                  <GripVertical className="h-4 w-4" />
-                  {activeWidget.title}
-                </span>
-                <span className="font-num rounded-full bg-primary/15 px-2 py-0.5 text-[0.65rem] text-primary">
-                  {activePacked.effectiveSpan}/12
-                </span>
-              </div>
-              <p className="mt-1.5 text-xs text-muted-foreground">
-                Live bento preview shown in grid — release to place
-              </p>
-            </div>
-          ) : null}
-        </DragOverlay>
-      </DndContext>
-    </div>
-  );
-}
-
-function snapSpanFromCols(cols: number): BentoSpan {
-  if (cols <= 4.8) return 4;
-  if (cols <= 7.1) return 6;
-  if (cols <= 9.8) return 8;
-  return 12;
-}
-
-function spanLabel(span: number): string {
-  if (span <= 4) return "1/3";
-  if (span <= 6) return "1/2";
-  if (span <= 8) return "2/3";
-  return "Full";
-}
-
-function BentoSlot({
-  config,
-  effectiveSpan,
-  title,
-  editing,
-  isPreviewSlot,
-  isResizing,
-  canPair,
-  gridRef,
-  onSpan,
-  onResizePreview,
-  onResizeCommit,
-  onPair,
-  onHide,
-  children,
-}: {
-  config: LayoutItemConfig;
-  effectiveSpan: number;
-  title: string;
-  editing: boolean;
-  isPreviewSlot: boolean;
-  isResizing: boolean;
-  canPair: boolean;
-  gridRef: React.RefObject<HTMLDivElement | null>;
-  onSpan: (s: BentoSpan) => void;
-  onResizePreview: (s: BentoSpan) => void;
-  onResizeCommit: (s: BentoSpan) => void;
-  onPair: () => void;
-  onHide: () => void;
-  children: ReactNode;
-}) {
-  const { setNodeRef: setDropRef, isOver } = useDroppable({
-    id: config.id,
-    disabled: !editing,
-  });
-  const {
-    attributes,
-    listeners,
-    setNodeRef: setDragRef,
-  } = useDraggable({
-    id: config.id,
-    disabled: !editing,
-  });
-
-  const slotRef = useRef<HTMLDivElement | null>(null);
-  const setRefs = (el: HTMLDivElement | null) => {
-    slotRef.current = el;
-    setDropRef(el);
-    setDragRef(el);
-  };
-
-  const startEdgeResize = (e: React.PointerEvent<HTMLButtonElement>) => {
-    e.stopPropagation();
-    e.preventDefault();
-    const gridEl = gridRef.current;
-    const cardEl = slotRef.current;
-    if (!gridEl || !cardEl) return;
-    const gridRect = gridEl.getBoundingClientRect();
-    const startX = e.clientX;
-    const startWidth = cardEl.getBoundingClientRect().width;
-    const colWidth = Math.max(40, gridRect.width / 12);
-    let latestSpan: BentoSpan = config.span;
-
-    const onMove = (mv: PointerEvent) => {
-      const targetWidth = Math.max(
-        colWidth * 3.5,
-        startWidth + (mv.clientX - startX),
-      );
-      const approxCols = targetWidth / colWidth;
-      const snapped = snapSpanFromCols(approxCols);
-      if (snapped !== latestSpan) {
-        latestSpan = snapped;
-        onResizePreview(snapped);
-      }
-    };
-
-    const onUp = () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
-      onResizeCommit(latestSpan);
-    };
-
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onUp);
-  };
-
-  const autoExpanded = effectiveSpan !== config.span;
-
-  return (
-    <div
-      ref={setRefs}
-      {...(editing ? listeners : {})}
-      {...(editing ? attributes : {})}
-      className={cn(
-        "group/bento col-span-1 flex h-full min-w-0 flex-col",
-        SPAN_CLASS[effectiveSpan] ?? SPAN_CLASS[config.span],
-        editing && "transition-all duration-200",
-        editing &&
-          !isPreviewSlot &&
-          "relative cursor-grab select-none touch-none rounded-3xl border border-dashed border-primary/45 p-1.5 active:cursor-grabbing",
-        editing &&
-          isOver &&
-          !isPreviewSlot &&
-          "border-primary ring-2 ring-primary/60",
-        isResizing && "border-primary ring-2 ring-primary/80",
-        isPreviewSlot &&
-          "relative min-h-40 rounded-3xl border-2 border-dashed border-primary bg-primary/10 p-2 ring-2 ring-primary/30",
-      )}
-    >
-      {isPreviewSlot ? (
-        <div className="relative flex h-full min-h-36 flex-1 flex-col items-center justify-center overflow-hidden rounded-2xl p-4 text-center">
-          <div className="pointer-events-none absolute inset-0 opacity-20">
-            {children}
-          </div>
-          <div className="relative z-10 flex flex-col items-center rounded-2xl border border-primary/50 bg-background/85 px-4 py-3 shadow-lg backdrop-blur-md">
-            <span className="font-num rounded-full bg-primary/20 px-3 py-1 text-xs font-semibold text-primary">
-              Drop preview · {title}
-            </span>
-            <span className="mt-1.5 text-xs tabular-nums text-muted-foreground">
-              Release to place here ({effectiveSpan}/12 cols)
-            </span>
-          </div>
-        </div>
-      ) : (
-        <>
-          {editing && (
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-background/90 px-3 py-1.5 backdrop-blur-md">
-              <div className="inline-flex min-w-0 items-center gap-1.5 text-xs font-medium text-foreground">
-                <GripVertical className="h-3.5 w-3.5 shrink-0 text-primary" />
-                <span className="truncate">{title}</span>
-                {autoExpanded && (
-                  <span className="font-num shrink-0 rounded-full bg-primary/15 px-1.5 py-0.5 text-[0.6rem] text-primary">
-                    fill {effectiveSpan}/12
-                  </span>
-                )}
-              </div>
-              <div
-                className="flex shrink-0 items-center gap-1"
-                onPointerDown={(e) => e.stopPropagation()}
-              >
-                {canPair && (
-                  <button
-                    type="button"
-                    onClick={onPair}
-                    title="Combine 2 cards side by side (½ + ½)"
-                    className="font-num mr-1 inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 text-[0.65rem] font-medium text-primary hover:bg-primary/20"
-                  >
-                    <Columns2 className="h-3 w-3" />
-                    Pair ½+½
-                  </button>
-                )}
-                {SPAN_CHOICES.map((c) => {
-                  const active =
-                    config.span === c.span ||
-                    (c.span === 6 && (config.span === 5 || config.span === 7));
-                  return (
-                    <button
-                      key={c.span}
-                      type="button"
-                      onClick={() => onSpan(c.span)}
-                      title={`Resize target to ${c.label}`}
-                      className={cn(
-                        "font-num shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[0.65rem] transition-colors",
-                        active
-                          ? "bg-primary text-primary-foreground"
-                          : "text-muted-foreground hover:bg-accent hover:text-foreground",
-                      )}
-                    >
-                      {c.label}
-                    </button>
-                  );
-                })}
-                <button
-                  type="button"
-                  onClick={onHide}
-                  title={`Hide ${title}`}
-                  className="ml-1 shrink-0 rounded-full p-1 text-muted-foreground hover:bg-destructive/15 hover:text-destructive"
-                >
-                  <EyeOff className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
-          )}
-          <div
-            className={cn(
-              "flex flex-1 flex-col",
-              editing && "pointer-events-none opacity-90",
-            )}
-          >
-            {children}
-          </div>
-          {editing && (
-            <>
-              <button
-                type="button"
-                onPointerDown={startEdgeResize}
-                aria-label={`Drag edge to resize ${title}`}
-                title="Drag right edge to resize bento card"
-                className="group/edge absolute inset-y-4 -right-1.5 z-20 hidden w-4 cursor-ew-resize items-center justify-center rounded-full lg:flex"
-              >
-                <span className="h-12 w-1.5 rounded-full bg-primary/45 transition-all group-hover/edge:h-16 group-hover/edge:bg-primary" />
-              </button>
-              {isResizing && (
-                <div className="font-num pointer-events-none absolute right-4 top-12 z-30 rounded-full border border-primary bg-background/95 px-2.5 py-1 text-[0.7rem] font-semibold text-primary shadow-xl">
-                  Width: {spanLabel(effectiveSpan)} ({effectiveSpan}/12)
-                </div>
-              )}
-            </>
-          )}
-        </>
       )}
     </div>
   );

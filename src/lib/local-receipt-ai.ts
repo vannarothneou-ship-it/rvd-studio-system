@@ -1,4 +1,13 @@
 import type { ScannedReceiptResult } from "@/lib/receipt-scanner";
+import {
+  analyzeImageSharpness,
+  looksLikeJunkMerchant,
+  normalizeDecimalCandidatesNearCurrency,
+  validateScannedReceipt,
+  type ImageSharpnessReport,
+  type ReceiptLineItem,
+  type ReceiptLowConfidenceField,
+} from "@/lib/receipt-validation";
 import { today, type LearnedReceiptRule } from "@/lib/store";
 
 export type ReceiptScanMode = "auto" | "khm+eng" | "handwriting";
@@ -7,6 +16,7 @@ export interface ReceiptParseContext {
   ownerNames?: string[];
   khrRate?: number;
   learnedRules?: LearnedReceiptRule[];
+  defaultAccount?: "Personal" | "Studio";
 }
 
 export interface LocalScannedReceiptResult extends ScannedReceiptResult {
@@ -95,6 +105,17 @@ const BANK_GENERIC_HEADERS = [
   "call center",
   "receipt",
   "e-receipt",
+  "pos",
+  "pos terminal",
+  "terminal",
+  "register",
+  "cashier",
+  "clerk",
+  "tax invoice",
+  "simplified tax invoice",
+  "official receipt",
+  "vat tin",
+  "qty item price",
   "welcome",
   "thank you",
   "វិក្កយបត្រ",
@@ -315,7 +336,10 @@ function ownerMatchesParty(
   return false;
 }
 
-function extractDateFromText(raw: string, fallbackDate: string): string {
+function extractDateFromText(
+  raw: string,
+  fallbackDate: string,
+): { date: string; detected: boolean } {
   const norm = normalizeKhmerDigits(raw);
 
   // YYYY-MM-DD or YYYY/MM/DD
@@ -323,7 +347,10 @@ function extractDateFromText(raw: string, fallbackDate: string): string {
     /\b(20\d{2})[-/.](0?[1-9]|1[0-2])[-/.](0?[1-9]|[12]\d|3[01])\b/,
   );
   if (iso) {
-    return `${iso[1]}-${iso[2]!.padStart(2, "0")}-${iso[3]!.padStart(2, "0")}`;
+    return {
+      date: `${iso[1]}-${iso[2]!.padStart(2, "0")}-${iso[3]!.padStart(2, "0")}`,
+      detected: true,
+    };
   }
 
   // DD/MM/YYYY or DD-MM-YYYY
@@ -331,7 +358,10 @@ function extractDateFromText(raw: string, fallbackDate: string): string {
     /\b(0?[1-9]|[12]\d|3[01])[-/.](0?[1-9]|1[0-2])[-/.](20\d{2})\b/,
   );
   if (dmy) {
-    return `${dmy[3]}-${dmy[2]!.padStart(2, "0")}-${dmy[1]!.padStart(2, "0")}`;
+    return {
+      date: `${dmy[3]}-${dmy[2]!.padStart(2, "0")}-${dmy[1]!.padStart(2, "0")}`,
+      detected: true,
+    };
   }
 
   // DD/MM/YY (very common on handwritten Khmer & POS receipts)
@@ -339,7 +369,10 @@ function extractDateFromText(raw: string, fallbackDate: string): string {
     /\b(0?[1-9]|[12]\d|3[01])[-/.](0?[1-9]|1[0-2])[-/.](\d{2})\b/,
   );
   if (dmy2) {
-    return `20${dmy2[3]}-${dmy2[2]!.padStart(2, "0")}-${dmy2[1]!.padStart(2, "0")}`;
+    return {
+      date: `20${dmy2[3]}-${dmy2[2]!.padStart(2, "0")}-${dmy2[1]!.padStart(2, "0")}`,
+      detected: true,
+    };
   }
 
   // Khmer month format: e.g. "18 វិច្ឆិកា 2026" or "ថ្ងៃទី 18 ខែ វិច្ឆិកា ឆ្នាំ 2026"
@@ -349,7 +382,10 @@ function extractDateFromText(raw: string, fallbackDate: string): string {
     );
     const km = norm.match(khRe);
     if (km) {
-      return `${km[2]}-${mm}-${km[1]!.padStart(2, "0")}`;
+      return {
+        date: `${km[2]}-${mm}-${km[1]!.padStart(2, "0")}`,
+        detected: true,
+      };
     }
   }
 
@@ -359,7 +395,12 @@ function extractDateFromText(raw: string, fallbackDate: string): string {
   );
   if (dMonY) {
     const m = MONTHS[dMonY[2]!.toLowerCase()];
-    if (m) return `${dMonY[3]}-${m}-${dMonY[1]!.padStart(2, "0")}`;
+    if (m) {
+      return {
+        date: `${dMonY[3]}-${m}-${dMonY[1]!.padStart(2, "0")}`,
+        detected: true,
+      };
+    }
   }
 
   // MMM DD, YYYY (e.g., Nov 18, 2026)
@@ -368,10 +409,15 @@ function extractDateFromText(raw: string, fallbackDate: string): string {
   );
   if (monDY) {
     const m = MONTHS[monDY[1]!.toLowerCase()];
-    if (m) return `${monDY[3]}-${m}-${monDY[2]!.padStart(2, "0")}`;
+    if (m) {
+      return {
+        date: `${monDY[3]}-${m}-${monDY[2]!.padStart(2, "0")}`,
+        detected: true,
+      };
+    }
   }
 
-  return fallbackDate;
+  return { date: fallbackDate, detected: false };
 }
 
 function parseNumberStr(raw: string): number {
@@ -406,18 +452,25 @@ interface AmountCandidate {
   isSuspiciousLeadingOne?: boolean;
 }
 
-function extractLineItemMathSum(lines: string[]): number | null {
+function extractLineItemMathSum(lines: string[]): {
+  sum: number | null;
+  items: ReceiptLineItem[];
+} {
   let explicitSum = 0;
   let explicitCount = 0;
+  const explicitItems: ReceiptLineItem[] = [];
   let itemizedSum = 0;
   let itemizedCount = 0;
+  const itemizedList: ReceiptLineItem[] = [];
 
-  for (const line of lines) {
+  for (const rawLine of lines) {
+    const line = normalizeDecimalCandidatesNearCurrency(rawLine);
     const lower = line.toLowerCase();
     if (
-      /\b(tel|phone|call\s*center|acc|mtcn|trx|ref|trace|id|time|date|total|ttl|subtotal|sub\s*total|tax|vat|service\s*charge|discount|change|cash|paid|tender|balance|received|deposited|sent\s*amount)\b|សរុប|ប្រាក់អាប់|លេខទូរស័ព្ទ/.test(
+      /\b(tel|phone|call\s*center|acc(?:ount)?|mtcn|trx|ref(?:erence)?|trace|id|time|date|total|ttl|grand\s*total|subtotal|sub[-\s]?total|tax|vat|gst|service\s*charge|discount|change|cash|paid|tender|balance|received|deposited|amount|amt|exchange\s*rate|fx\s*rate|ex\.?\s*rate|rate)\b|អត្រាប្តូរប្រាក់|សរុប|ប្រាក់អាប់|លេខទូរស័ព្ទ/.test(
         lower,
-      )
+      ) ||
+      /\b1\s*USD\s*[=:~-]/i.test(line)
     ) {
       continue;
     }
@@ -425,44 +478,175 @@ function extractLineItemMathSum(lines: string[]): number | null {
 
     // 1. Explicit "qty x unit [= ext]" e.g. "2 x 3.50 = 7.00" or "3 @ $2.00"
     const qtyMatch = line.match(
-      /\b([1-9]\d{0,2})\s*[x×@*]\s*\$?\s*([0-9]{1,4}(?:\.[0-9]{1,2})?)(?:[^\d.]+([0-9]{1,4}(?:\.[0-9]{1,2})?))?/i,
+      /^\s*([1-9]\d{0,2})\s*[x×@*]\s*\$?\s*([0-9]{1,4}(?:\.[0-9]{1,2})?)(?:[^\d.]+([0-9]{1,4}(?:\.[0-9]{1,2})?))?/i,
     );
     if (qtyMatch) {
       const qty = Number(qtyMatch[1]);
       const unit = Number(qtyMatch[2]);
       const ext = qtyMatch[3] ? Number(qtyMatch[3]) : qty * unit;
       if (qty > 0 && unit > 0 && unit < 5000 && ext > 0) {
-        const expected = qty * unit;
+        const expected = Math.round(qty * unit * 100) / 100;
         if (Math.abs(ext - expected) <= 0.05 || !qtyMatch[3]) {
-          explicitSum += Math.round(expected * 100) / 100;
+          explicitSum += expected;
           explicitCount += 1;
+          explicitItems.push({
+            description: rawLine.slice(0, 40).trim(),
+            qty,
+            price: expected,
+          });
           continue;
         }
       }
     }
 
-    // 2. Itemized line ending with a decimal USD amount (e.g. "Iced Latte 3.50")
+    // 2. POS item row with leading qty ("2x Coffee Beans $18.00") or trailing extended price ("Iced Latte 3.50")
     if (/[A-Za-z\u1780-\u17D3]{2,}/.test(line)) {
-      const decMatch = line.match(
-        /(?:\$\s*)?([0-9]{1,4}\.[0-9]{2})\s*(?:\$|USD)?$/i,
+      const posQtyPrefix = line.match(/^\s*([1-9]\d{0,2})\s*[x×*]\s+(.+)$/i);
+      const qty = posQtyPrefix ? Number(posQtyPrefix[1]) : 1;
+      const body = posQtyPrefix ? posQtyPrefix[2]! : line;
+
+      const decMatch = body.match(
+        /(?:\$\s*)?([0-9]{1,4}\.[0-9]{2}|[0-9]{1,3}(?:,[0-9]{3})+)\s*(?:\$|USD|KHR|៛|រៀល)?$/i,
       );
       if (decMatch?.[1]) {
         const val = parseNumberStr(decMatch[1]);
-        if (val > 0 && val < 2000) {
+        const isKhr = /[៛]|KHR|រៀល/i.test(body) || !decMatch[1].includes(".");
+        if (val > 0 && (isKhr ? val >= 100 && val < 5_000_000 : val < 2000)) {
+          const itemName =
+            body.slice(0, decMatch.index).replace(/[$]+$/, "").trim() || "Item";
           itemizedSum += val;
           itemizedCount += 1;
+          itemizedList.push({
+            description: itemName.slice(0, 48),
+            qty,
+            price: isKhr ? Math.round(val) : Math.round(val * 100) / 100,
+          });
         }
       }
     }
   }
 
   if (explicitCount >= 2 && explicitSum > 0.2) {
-    return Math.round(explicitSum * 100) / 100;
+    return {
+      sum: Math.round(explicitSum * 100) / 100,
+      items: explicitItems,
+    };
   }
   if (itemizedCount >= 2 && itemizedSum > 0.2) {
-    return Math.round(itemizedSum * 100) / 100;
+    return {
+      sum: Math.round(itemizedSum * 100) / 100,
+      items: itemizedList,
+    };
   }
-  return null;
+  return {
+    sum: null,
+    items: [],
+  };
+}
+
+function extractBreakdownFields(
+  lines: string[],
+  currency: "USD" | "KHR",
+): {
+  subtotal?: number;
+  tax?: number;
+  change?: number;
+  depositedAmount?: number;
+  receivedAmount?: number;
+} {
+  let subtotal: number | undefined;
+  let tax: number | undefined;
+  let change: number | undefined;
+  let depositedAmount: number | undefined;
+  let receivedAmount: number | undefined;
+
+  const extractValOnLine = (line: string): number | undefined => {
+    // Strip percentage tokens like "10%" or "10.5 %" so "VAT 10%: $0.90" never extracts 10 as the tax amount
+    const cleanedLine = line.replace(/\b\d+(?:\.\d+)?\s*%/g, " ");
+    if (currency === "KHR") {
+      const tagged = cleanedLine.match(
+        /(?:(?:KHR|៛)\s*([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{3,8})|([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{3,8})\s*(?:KHR|៛|រៀល))/i,
+      );
+      const rawKhr = tagged?.[1] || tagged?.[2];
+      if (rawKhr) {
+        const n = parseNumberStr(rawKhr);
+        return n > 0 ? Math.round(n) : undefined;
+      }
+      const m = cleanedLine.match(/([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{3,8})/);
+      if (m?.[1]) {
+        const n = parseNumberStr(m[1]);
+        return n > 0 ? Math.round(n) : undefined;
+      }
+      return undefined;
+    }
+    const taggedUsd = cleanedLine.match(
+      /(?:(?:US\$|\$|USD)\s*([0-9]{1,5}(?:\.[0-9]{1,2})?)|([0-9]{1,5}(?:\.[0-9]{1,2})?)\s*(?:USD|\$))/i,
+    );
+    const rawUsd = taggedUsd?.[1] || taggedUsd?.[2];
+    if (rawUsd) {
+      const n = parseNumberStr(rawUsd);
+      return n > 0 ? Math.round(n * 100) / 100 : undefined;
+    }
+    const m = cleanedLine.match(/\b([0-9]{1,5}(?:\.[0-9]{1,2})?)\b/);
+    if (m?.[1]) {
+      const n = parseNumberStr(m[1]);
+      return n > 0 ? Math.round(n * 100) / 100 : undefined;
+    }
+    return undefined;
+  };
+
+  for (const line of lines) {
+    const lower = line.toLowerCase();
+    if (/sub[-\s]?total|សរុបរង/.test(lower) && subtotal === undefined) {
+      subtotal = extractValOnLine(line);
+    } else if (/\b(?:vat|tax|gst)\b|ពន្ធ/.test(lower) && tax === undefined) {
+      tax = extractValOnLine(line);
+    } else if (
+      /\b(?:change|cash\s*back|balance\s*due\s*change)\b|ប្រាក់អាប់/.test(lower) &&
+      change === undefined
+    ) {
+      change = extractValOnLine(line);
+    } else if (
+      /deposited\s*amount/i.test(lower) &&
+      depositedAmount === undefined
+    ) {
+      depositedAmount = extractValOnLine(line);
+    } else if (
+      /receiv(?:e|ed)\s*amount/i.test(lower) &&
+      receivedAmount === undefined
+    ) {
+      receivedAmount = extractValOnLine(line);
+    }
+  }
+
+  return {
+    ...(subtotal !== undefined ? { subtotal } : {}),
+    ...(tax !== undefined ? { tax } : {}),
+    ...(change !== undefined ? { change } : {}),
+    ...(depositedAmount !== undefined ? { depositedAmount } : {}),
+    ...(receivedAmount !== undefined ? { receivedAmount } : {}),
+  };
+}
+
+function detectPartialDigitLine(lines: string[]): boolean {
+  for (const line of lines) {
+    const lower = line.toLowerCase();
+    if (
+      !/total|ttl|amount|amt|paid|payment|sum|deposited|receiv|សរុប|ទឹកប្រាក់|ថ្លៃ/.test(
+        lower,
+      )
+    ) {
+      continue;
+    }
+    if (
+      /(?:US\$|\$|USD|Total|TTL|Amount|Amt|Paid|សរុប)[^0-9\n]{0,8}(?:[0-9]{1,5}\.(?=\s|$|[^0-9])|(?<![0-9])\.[0-9]{1,2}(?=\s|$))/i.test(
+        line,
+      )
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function extractAmountAndCurrency(
@@ -473,7 +657,10 @@ function extractAmountAndCurrency(
   amount: number;
   currency: "USD" | "KHR";
   ambiguous: boolean;
+  ambiguityReason: string;
   mathVerified: boolean;
+  lineItems: ReceiptLineItem[];
+  lowConfidenceFields: ReceiptLowConfidenceField[];
 } {
   const norm = normalizeKhmerDigits(raw);
   const lines = norm
@@ -482,36 +669,50 @@ function extractAmountAndCurrency(
     .filter(Boolean);
 
   const candidates: AmountCandidate[] = [];
-  const lineItemSum = extractLineItemMathSum(lines);
+  const { sum: lineItemSum, items: lineItems } = extractLineItemMathSum(lines);
+  const hasPartialDigits = detectPartialDigitLine(lines);
+  const lowConf = new Set<ReceiptLowConfidenceField>();
 
-  for (const line of lines) {
+  // Track multi-line POS totals where "TOTAL" / "GRAND TOTAL" is alone on line i and "$39.10" is on line i+1
+  let pendingTotalBoost: "grand" | "total" | null = null;
+
+  for (const rawLine of lines) {
+    const line = normalizeDecimalCandidatesNearCurrency(rawLine);
     const lower = line.toLowerCase();
 
     // CRITICAL: Skip exchange rate lines (e.g. "Exchange Rate : 1 USD = 4,060 KHR") so "1 USD" never hijacks total extraction
     if (
-      /\b(?:exchange\s*rate|fx\s*rate|ex\.?\s*rate|rate\s*:)\b|អត្រាប្តូរប្រាក់|\b1\s*USD\s*=\s*[0-9,.]+\s*KHR\b/i.test(
+      /\b(?:exchange\s*rate|fx\s*rate|ex\.?\s*rate|rate\s*:)\b|អត្រាប្តូរប្រាក់|\b1\s*USD\s*[=:~-]?\s*[0-9,.]{3,}\s*KHR\b/i.test(
         line,
       )
     ) {
+      pendingTotalBoost = null;
       continue;
     }
 
     // Skip lines that are clearly account IDs, phone numbers, MTCN, references, or timestamps
     const isIdOrMetaLine =
-      /\b(tel|phone|call\s*center|acc(?:ount)?|card\s*no|mtcn|trx|ref|reference|trace|id|time|date|occupation|from\s*country)\b|លេខទូរស័ព្ទ|ទូរស័ព្ទ/.test(
+      /\b(tel|phone|call\s*center|acc(?:ount)?|card\s*no|mtcn|trx|ref|reference|trace|id|time|date|occupation|from\s*country|cashier|register|terminal|vat\s*tin)\b|លេខទូរស័ព្ទ|ទូរស័ព្ទ/.test(
         lower,
       ) &&
       !/total|ttl|amount|amt|paid|sum|deposited|receiv|debit\s*amount|sent\s*amount|សរុប|ថ្លៃ/.test(
         lower,
       );
-    if (isIdOrMetaLine) continue;
+    if (isIdOrMetaLine) {
+      pendingTotalBoost = null;
+      continue;
+    }
 
     // Skip account-number lines immediately under Receiver (e.g., "USD 017493196" or "017 493 196 (USD)")
-    if (/^(?:USD|KHR)\s+0\d{5,}$/i.test(line)) continue;
+    if (/^(?:USD|KHR)\s+0\d{5,}$/i.test(line)) {
+      pendingTotalBoost = null;
+      continue;
+    }
 
     // Skip foreign remittance sent amounts (e.g. "Sent amount : 460.00 CAD")
     const isSentLine = /\bsent\s*amount\b/i.test(lower);
     if (FOREIGN_CURRENCY_REGEX.test(line)) {
+      pendingTotalBoost = null;
       continue;
     }
 
@@ -520,26 +721,46 @@ function extractAmountAndCurrency(
         lower,
       );
     const isGrandTotal =
-      /grand\s*total|total\s*paid|total\s*amount|net\s*amount|សរុបរួម|ប្រាក់សរុប|ថ្លៃសរុប|សរុបទាំងអស់/.test(
+      /grand\s*total|total\s*paid|total\s*amount|net\s*amount|amount\s*due|balance\s*due|សរុបរួម|ប្រាក់សរុប|ថ្លៃសរុប|សរុបទាំងអស់/.test(
         lower,
       );
     const isTotalLine =
       isPrimaryBankAmount ||
+      isGrandTotal ||
       /\btotal\b|\bttl\b|\bamount\b|\bamt\b|\bpaid\b|\bpayment\b|\btransfer\b|\bsum\b|សរុប|ទឹកប្រាក់|តម្លៃ|បង់ប្រាក់|ទទួលប្រាក់|ថ្លៃ/.test(
         lower,
       );
 
-    const lineBoost = isPrimaryBankAmount
-      ? 62
-      : isGrandTotal
-        ? 50
-        : isSentLine
-          ? -25
-          : isTotalLine
-            ? 32
-            : /subtotal|balance|fee|ប្រាក់អាប់/.test(lower)
-              ? 4
+    const isSubOrChangeOrTax =
+      /\b(?:subtotal|sub[-\s]?total|vat|tax|gst|change|cash\s*tender|tendered|fee|discount)\b|ប្រាក់អាប់|ពន្ធ/.test(
+        lower,
+      );
+
+    // If previous line was a standalone "TOTAL" / "GRAND TOTAL" heading with no digits, inherit its boost!
+    const inheritedGrand = pendingTotalBoost === "grand" && !isSubOrChangeOrTax;
+    const inheritedTotal = pendingTotalBoost === "total" && !isSubOrChangeOrTax;
+
+    const lineBoost = isSubOrChangeOrTax
+      ? 2
+      : isPrimaryBankAmount
+        ? 62
+        : isGrandTotal || inheritedGrand
+          ? 52
+          : isSentLine
+            ? -25
+            : isTotalLine || inheritedTotal
+              ? 34
               : 12;
+
+    if (
+      !isSubOrChangeOrTax &&
+      (isGrandTotal || isTotalLine) &&
+      !/\d/.test(line)
+    ) {
+      pendingTotalBoost = isGrandTotal ? "grand" : "total";
+      continue;
+    }
+    pendingTotalBoost = null;
 
     // Detect whether a label-to-value colon was lost on a colon-formatted slip (common OCR ":" -> "1" failure)
     const missingColonOnColonSlip =
@@ -547,11 +768,20 @@ function extractAmountAndCurrency(
 
     let matchedCurrencyOnLine = false;
 
-    // 1. Explicit USD patterns: $12.50, $18.5, -$14.50, -1.61 USD, USD 12.50, 12.50 USD, US$ 12.50 (also handle comma decimal typos like -1,61 USD)
-    const normalizedUsdLine = line.replace(
-      /(^|[:\s-])(\d{1,3}),(\d{2})(?=\s*(?:USD\b|U5D\b|US0\b|\$|ដុល្លារ))/gi,
-      "$1$2.$3",
-    );
+    // 1. Explicit USD patterns: $12.50, $7, $39.10 (normalized from $39:10 / 39,10 USD), -$14.50, -1.61 USD
+    const normalizedUsdLine = line
+      .replace(
+        /(^|[:\s-])(\d{1,3})\s*[·•‧]\s*(\d{2})(?=\s*(?:USD\b|U5D\b|US0\b|\$|ដុល្លារ))/gi,
+        "$1$2.$3",
+      )
+      .replace(
+        /(^|[:\s-])(\d{1,3})\s*\.\s*(\d{2})(?=\s*(?:USD\b|U5D\b|US0\b|\$|ដុល្លារ))/gi,
+        "$1$2.$3",
+      )
+      .replace(
+        /(^|[:\s-])(\d{1,3}),(\d{2})(?=\s*(?:USD\b|U5D\b|US0\b|\$|ដុល្លារ))/gi,
+        "$1$2.$3",
+      );
     const usdRegex =
       /(?:[-+]?\s*(?:US\$|\$|USD|U5D|US0|ដុល្លារ)\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?))|(?:(?:[-+]\s*)?([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)\s*(?:USD\b|U5D\b|US0\b|\$|ដុល្លារ))/gi;
     for (const m of normalizedUsdLine.matchAll(usdRegex)) {
@@ -625,12 +855,18 @@ function extractAmountAndCurrency(
     }
 
     // 3. Decimal currency-like fallback on total/amount lines without explicit currency symbol (e.g. "Total 14.5" or "Debit Amount : -1.61")
-    if (isTotalLine && !isSentLine && !matchedCurrencyOnLine) {
+    if (
+      (isTotalLine || inheritedTotal || inheritedGrand) &&
+      !isSentLine &&
+      !matchedCurrencyOnLine
+    ) {
+      let matchedFallback = false;
       const decRegex = /(?:-|\b)([0-9]{1,5}\.[0-9]{1,2})\b/g;
       for (const m of normalizedUsdLine.matchAll(decRegex)) {
         const token = m[1] || "";
         const val = parseNumberStr(token);
         if (val > 0 && val < 100_000) {
+          matchedFallback = true;
           candidates.push({
             amount: Math.round(val * 100) / 100,
             currency: "USD",
@@ -648,11 +884,51 @@ function extractAmountAndCurrency(
         if (rawNum.includes(".") || looksLikeAccountOrIdToken(rawNum)) continue;
         const val = parseNumberStr(rawNum);
         if (val >= 500 && val % 100 === 0 && val < 50_000_000) {
+          matchedFallback = true;
           candidates.push({
             amount: Math.round(val),
             currency: "KHR",
             score: lineBoost + 18,
             sourceRaw: rawNum,
+            line,
+          });
+        }
+      }
+
+      // Small colon/integer slip amount on total line without currency symbol (e.g. "Total :7" or "Amount : 7")
+      if (!matchedFallback) {
+        const colonOrSmallInt = rawLine.match(
+          /(?:[:=]\s*|\s)([1-9]\d{0,3})(?:\s*$)/,
+        );
+        if (colonOrSmallInt?.[1] && !/%/.test(rawLine)) {
+          const val = parseNumberStr(colonOrSmallInt[1]);
+          if (val > 0 && val < 2000) {
+            lowConf.add("currency");
+            candidates.push({
+              amount: val,
+              currency: "USD",
+              score: lineBoost + 16,
+              sourceRaw: colonOrSmallInt[1],
+              line,
+            });
+          }
+        }
+      }
+    }
+
+    // 4. Bare ":7" / "Total :7" standalone colon-prefixed digit anywhere on a short slip
+    if (!matchedCurrencyOnLine && !/\b(?:am|pm)\b/i.test(rawLine)) {
+      const bareColon = rawLine.match(
+        /(?:^|\s):([1-9]\d{0,3}(?:\.\d{1,2})?)(?:\s|$)/,
+      );
+      if (bareColon?.[1]) {
+        const val = parseNumberStr(bareColon[1]);
+        if (val > 0 && val < 2000) {
+          candidates.push({
+            amount: Math.round(val * 100) / 100,
+            currency: "USD",
+            score: lineBoost + 22,
+            sourceRaw: bareColon[1],
             line,
           });
         }
@@ -672,12 +948,20 @@ function extractAmountAndCurrency(
       .filter((n) => n > 0 && n < 50_000);
     if (decMatches.length > 0) {
       const maxDec = Math.round(Math.max(...decMatches) * 100) / 100;
+      const amb = decMatches.length > 1 || hasPartialDigits;
       return {
         amount: maxDec,
         currency: "USD",
-        ambiguous: decMatches.length > 1,
+        ambiguous: amb,
+        ambiguityReason: hasPartialDigits
+          ? "Partial or cut-off amount digits detected; verify total before saving."
+          : decMatches.length > 1
+            ? "Multiple unlabeled amounts found on receipt; verify total."
+            : "",
         mathVerified:
           lineItemSum !== null && Math.abs(maxDec - lineItemSum) <= 0.03,
+        lineItems,
+        lowConfidenceFields: Array.from(lowConf),
       };
     }
 
@@ -687,19 +971,32 @@ function extractAmountAndCurrency(
       .map((m) => parseNumberStr(m[1] || ""))
       .filter((n) => n >= 500 && n % 100 === 0 && n < 10_000_000);
     if (khrMatches.length > 0) {
+      const amb = khrMatches.length > 1 || hasPartialDigits;
       return {
         amount: Math.max(...khrMatches),
         currency: "KHR",
-        ambiguous: khrMatches.length > 1,
+        ambiguous: amb,
+        ambiguityReason: hasPartialDigits
+          ? "Partial or cut-off amount digits detected; verify total before saving."
+          : khrMatches.length > 1
+            ? "Multiple amounts found on receipt; verify total."
+            : "",
         mathVerified: false,
+        lineItems,
+        lowConfidenceFields: Array.from(lowConf),
       };
     }
 
     return {
       amount: 0,
       currency: "USD",
-      ambiguous: false,
+      ambiguous: hasPartialDigits,
+      ambiguityReason: hasPartialDigits
+        ? "Partial or cut-off amount digits detected; enter confirmed total manually."
+        : "No legible total amount detected.",
       mathVerified: false,
+      lineItems,
+      lowConfidenceFields: ["amount", ...Array.from(lowConf)],
     };
   }
 
@@ -798,31 +1095,59 @@ function extractAmountAndCurrency(
 
   if (bestUsd && (!bestKhr || bestUsd.finalScore >= bestKhr.finalScore - 5)) {
     const runnerUp = usdRanked[1];
-    const ambiguous = Boolean(
+    const competingTotals = Boolean(
       runnerUp &&
       runnerUp.directHits > 0 &&
       Math.abs(bestUsd.finalScore - runnerUp.finalScore) < 12,
     );
+    const ambiguous = competingTotals || hasPartialDigits;
+    const ambiguityReason = hasPartialDigits
+      ? "Partial or cut-off amount digits detected; verify total before saving."
+      : competingTotals
+        ? "Multiple competing totals found on slip; please confirm amount."
+        : "";
     return {
       amount: bestUsd.amount,
       currency: "USD",
       ambiguous,
+      ambiguityReason,
       mathVerified: verifiedUsdValues.has(bestUsd.amount),
+      lineItems,
+      lowConfidenceFields: Array.from(lowConf),
     };
   }
   if (bestKhr) {
     return {
       amount: bestKhr.amount,
       currency: "KHR",
-      ambiguous: false,
+      ambiguous: hasPartialDigits,
+      ambiguityReason: hasPartialDigits
+        ? "Partial or cut-off amount digits detected; verify total before saving."
+        : "",
       mathVerified: verifiedKhrValues.has(bestKhr.amount),
+      lineItems,
+      lowConfidenceFields: Array.from(lowConf),
     };
   }
-  return { amount: 0, currency: "USD", ambiguous: false, mathVerified: false };
+  return {
+    amount: 0,
+    currency: "USD",
+    ambiguous: hasPartialDigits,
+    ambiguityReason: hasPartialDigits
+      ? "Partial or cut-off amount digits detected; enter total manually."
+      : "No legible total amount detected.",
+    mathVerified: false,
+    lineItems,
+    lowConfidenceFields: ["amount", ...Array.from(lowConf)],
+  };
 }
+
+const STUDIO_WORKSPACE_CUES =
+  /\b(?:adobe|creative\s*cloud|figma|framer|canva|typekit|myfonts|monotype|font|fonts|license|shutterstock|envato|printing|print\s*shop|banner|signage|acrylic|vinyl|fabrication|pantone|subcontract|freelancer|vercel|hosting|domain|studio)\b|បោះពុម្ព|ផ្លាកយីហោ/i;
 
 function detectCategory(
   txType: "expense" | "income",
+  account: "Personal" | "Studio",
   text: string,
   fields: StructuredSlipFields,
 ): string {
@@ -832,6 +1157,13 @@ function detectCategory(
     `${fields.purpose ?? ""} ${fields.relationship ?? ""}`.toLowerCase();
 
   if (txType === "income") {
+    if (account === "Studio") {
+      if (/retainer|monthly/.test(lower)) return "Retainer";
+      if (/deposit|advance|booking/.test(lower)) return "Deposit";
+      if (/refund|cashback/.test(lower)) return "Refund";
+      if (/design|artwork|logo|brand/.test(lower)) return "Design Fee";
+      return "Client Payment";
+    }
     if (/salary|payroll|wage|monthly\s*pay|ប្រាក់ខែ|ប្រាក់បៀវត្ស/.test(lower)) {
       return "Salary";
     }
@@ -847,6 +1179,71 @@ function detectCategory(
       )
     ) {
       return "Gift & Refund";
+    }
+    return "Other";
+  }
+
+  if (account === "Studio") {
+    if (
+      /\b(?:adobe|creative\s*cloud|figma|framer|canva|notion|google\s*workspace|icloud|subscription|saas|cloud|vercel|domain|hosting)\b/.test(
+        lower,
+      )
+    ) {
+      return "Software and subscriptions";
+    }
+    if (
+      /\b(?:font|fonts|typeface|myfonts|monotype|license|shutterstock|envato)\b/.test(
+        lower,
+      )
+    ) {
+      return "Fonts and licenses";
+    }
+    if (
+      /\b(?:print|printing|brochure|flyer|paper|proofing|packaging)\b|បោះពុម្ព/.test(
+        lower,
+      )
+    ) {
+      return "Printing and production";
+    }
+    if (
+      /\b(?:fabricat|signage|acrylic|vinyl|banner|booth|vendor|installation)\b|ផ្លាកយីហោ/.test(
+        lower,
+      )
+    ) {
+      return "Fabrication and vendors";
+    }
+    if (
+      /\b(?:freelance|subcontract|illustrator|photographer|assistant)\b/.test(
+        lower,
+      )
+    ) {
+      return "Freelancers";
+    }
+    if (
+      /\b(?:grab|passapp|tada|taxi|delivery|courier|fuel|gas|transport)\b/.test(
+        lower,
+      )
+    ) {
+      return "Transport";
+    }
+    if (
+      /\b(?:meta|facebook|instagram|boost|ads|marketing|sponsor)\b/.test(lower)
+    ) {
+      return "Marketing";
+    }
+    if (
+      /\b(?:macbook|laptop|monitor|camera|lens|tablet|ipad|wacom|keyboard|mouse|ssd|equipment)\b/.test(
+        lower,
+      )
+    ) {
+      return "Equipment";
+    }
+    if (
+      /\b(?:rent|office|electric|edc|water|wifi|internet|utility|utilities)\b/.test(
+        lower,
+      )
+    ) {
+      return "Office and utilities";
     }
     return "Other";
   }
@@ -956,6 +1353,7 @@ function extractMerchantOrPayer(
       if (
         cleaned.length >= 2 &&
         !/^[\d\s\-*.]+$/.test(cleaned) &&
+        !looksLikeJunkMerchant(cleaned) &&
         !ownerMatchesParty(cleaned, ownerNames)
       ) {
         return smartTitleCase(cleaned).slice(0, 48);
@@ -963,9 +1361,17 @@ function extractMerchantOrPayer(
     }
   }
 
-  // 3. Pick the first clean descriptive line (supports English + Khmer script)
-  for (const line of lines.slice(0, 12)) {
+  // 3. Pick the first clean descriptive line (supports English + Khmer script, skips POS chrome/junk)
+  for (const line of lines.slice(0, 14)) {
     if (isGenericHeaderLine(line)) continue;
+    if (looksLikeJunkMerchant(line)) continue;
+    if (
+      /^(?:cashier|clerk|terminal|register|pos|station|date|time|tel|phone|vat|tin|ref|trx)\b/i.test(
+        line,
+      )
+    ) {
+      continue;
+    }
     if (/^[-+$៛\d.,\s:/០-៩|]+$/.test(line)) continue;
     if (/^\d{2,}/.test(line) && !hasReadableLetters(line)) continue;
     if (/^(?:USD|KHR)\s+\d{5,}$/i.test(line)) continue;
@@ -1139,16 +1545,37 @@ export function parseReceiptText(
       ? "Credit"
       : "Debit";
 
-  const { amount, currency, ambiguous, mathVerified } =
-    extractAmountAndCurrency(normalized, fields, context?.khrRate);
-  const date = extractDateFromText(normalized, fallbackDate);
+  const {
+    amount,
+    currency,
+    ambiguous,
+    ambiguityReason,
+    mathVerified,
+    lineItems,
+    lowConfidenceFields: parserLowFields,
+  } = extractAmountAndCurrency(normalized, fields, context?.khrRate);
+  const normLines = normalized
+    .split(/\r?\n/)
+    .map((l) => stripLogoGlyphNoise(l.trim()))
+    .filter(Boolean);
+  const breakdown = extractBreakdownFields(normLines, currency);
+  const { date, detected: dateDetected } = extractDateFromText(
+    normalized,
+    fallbackDate,
+  );
   const merchantOrPayer = extractMerchantOrPayer(
     cleaned,
     txType,
     fields,
     ownerNames,
   );
-  let category = detectCategory(txType, normalized, fields);
+  const account: "Personal" | "Studio" =
+    context?.defaultAccount === "Studio"
+      ? "Studio"
+      : STUDIO_WORKSPACE_CUES.test(normalized)
+        ? "Studio"
+        : "Personal";
+  let category = detectCategory(txType, account, normalized, fields);
   const reference = extractReference(normalized, fields);
 
   const matched = matchLearnedRule(
@@ -1178,19 +1605,38 @@ export function parseReceiptText(
     description = "Receipt scan";
   }
 
-  const confidence: ScannedReceiptResult["confidence"] =
+  const initialConfidence: ScannedReceiptResult["confidence"] =
     amount > 0 &&
-    (mathVerified ||
-      Boolean(matched) ||
-      (merchantOrPayer !== "Scanned Slip" && !ambiguous))
+    !ambiguous &&
+    (mathVerified || Boolean(matched) || merchantOrPayer !== "Scanned Slip")
       ? "high"
-      : amount > 0
+      : amount > 0 && !ambiguous
         ? "medium"
         : "low";
 
+  const validation = validateScannedReceipt(
+    {
+      amount,
+      currency,
+      date,
+      dateDetected,
+      merchantOrPayer,
+      method,
+      tax: breakdown.tax,
+      subtotal: breakdown.subtotal,
+      lineItems,
+      confidence: initialConfidence,
+      ambiguous,
+      ambiguityReason,
+      lowConfidenceFields: parserLowFields,
+      mathVerified,
+    },
+    fallbackDate,
+  );
+
   return {
     txType,
-    account: "Personal",
+    account,
     amount,
     currency,
     date,
@@ -1199,16 +1645,29 @@ export function parseReceiptText(
     method,
     category,
     reference,
-    confidence,
-    notes: cleaned ? "Scanned locally on device (no API)" : "",
+    confidence: validation.confidence,
+    notes: cleaned ? "Scanned locally on device (OCR fallback)" : "",
     matchedRule: matched?.displayPattern,
-    mathVerified,
+    mathVerified: validation.mathVerified,
+    ...(lineItems.length > 0 ? { lineItems } : {}),
+    ...(validation.lowConfidenceFields.length > 0
+      ? { lowConfidenceFields: validation.lowConfidenceFields }
+      : {}),
+    ...(validation.validationWarnings.length > 0
+      ? { validationWarnings: validation.validationWarnings }
+      : {}),
+    ...breakdown,
+    ...(validation.ambiguous ? { ambiguous: true } : {}),
+    ...(validation.ambiguityReason
+      ? { ambiguityReason: validation.ambiguityReason }
+      : {}),
+    engine: "local-ocr",
   };
 }
 
 /**
  * Classifies whether an image is a crisp digital app screenshot (e.g. ACLEDA/ABA/Wing)
- * vs an angled/shadowed paper camera photo so screenshots avoid destructive binarization.
+ * vs a POS monitor photo or angled/shadowed paper camera photo.
  */
 function classifyImageProfile(
   luma: Uint8ClampedArray,
@@ -1232,10 +1691,13 @@ function classifyImageProfile(
     }
   }
 
-  const avg = sum / Math.max(1, count);
-  const isDarkTheme = avg < 115;
-  const dominantBgRatio =
-    (isDarkTheme ? nearBlack : nearWhite) / Math.max(1, count);
+  const n = Math.max(1, count);
+  const avg = sum / n;
+  const whiteRatio = nearWhite / n;
+  const blackRatio = nearBlack / n;
+  // Only invert true dark-mode slips (dark background with white text), not mixed dark-bezel POS monitors
+  const isDarkTheme = avg < 92 && blackRatio >= 0.55 && whiteRatio < 0.16;
+  const dominantBgRatio = isDarkTheme ? blackRatio : whiteRatio;
 
   return {
     isDigitalScreenshot: dominantBgRatio >= 0.56,
@@ -1453,7 +1915,11 @@ async function renderLumaToPngBlob(
 
 async function preprocessImageForOcr(
   file: File,
-  options?: { rotationDeg?: number; mode?: ReceiptScanMode },
+  options?: {
+    rotationDeg?: number;
+    mode?: ReceiptScanMode;
+    allowBlurry?: boolean;
+  },
 ): Promise<{
   ocrBlob: Blob | File;
   altOcrBlob: Blob | File;
@@ -1461,6 +1927,7 @@ async function preprocessImageForOcr(
   thumbDataUrl: string;
   detectedAngleDeg: number;
   isDigitalScreenshot: boolean;
+  sharpness: ImageSharpnessReport;
 }> {
   const rotationDeg = (((options?.rotationDeg ?? 0) % 360) + 360) % 360;
   const mode: ReceiptScanMode = options?.mode ?? "auto";
@@ -1533,6 +2000,20 @@ async function preprocessImageForOcr(
       );
     }
 
+    // Measure blur/focus sharpness on raw grayscale luma BEFORE contrast boost
+    const sharpness = analyzeImageSharpness(luma, w, h);
+    if (sharpness.isBlurry && !options?.allowBlurry) {
+      return {
+        ocrBlob: file,
+        altOcrBlob: file,
+        previewDataUrl,
+        thumbDataUrl,
+        detectedAngleDeg: 0,
+        isDigitalScreenshot: false,
+        sharpness,
+      };
+    }
+
     const { isDigitalScreenshot, isDarkTheme } = classifyImageProfile(
       luma,
       w,
@@ -1591,6 +2072,7 @@ async function preprocessImageForOcr(
       thumbDataUrl,
       detectedAngleDeg,
       isDigitalScreenshot,
+      sharpness,
     };
   } finally {
     URL.revokeObjectURL(objectUrl);
@@ -1598,6 +2080,15 @@ async function preprocessImageForOcr(
 }
 
 const workerCache = new Map<string, Promise<import("tesseract.js").Worker>>();
+
+export function getReceiptOcrWorkerOptions(): Partial<
+  import("tesseract.js").WorkerOptions
+> {
+  return {
+    langPath: "/tessdata",
+    gzip: false,
+  };
+}
 
 async function getOcrWorker(langKey: "eng+khm" | "eng"): Promise<{
   worker: import("tesseract.js").Worker;
@@ -1608,7 +2099,7 @@ async function getOcrWorker(langKey: "eng+khm" | "eng"): Promise<{
     if (!p) {
       p = (async () => {
         const { createWorker } = await import("tesseract.js");
-        return createWorker(langs);
+        return createWorker(langs, undefined, getReceiptOcrWorkerOptions());
       })();
       workerCache.set(langs, p);
     }
@@ -1662,6 +2153,7 @@ export async function scanReceiptLocally(
   options?: {
     rotationDeg?: number;
     mode?: ReceiptScanMode;
+    allowBlurry?: boolean;
     context?: ReceiptParseContext;
   },
 ): Promise<{
@@ -1675,7 +2167,7 @@ export async function scanReceiptLocally(
   passes: 1 | 2;
 }> {
   const mode: ReceiptScanMode = options?.mode ?? "auto";
-  onProgress?.(14, "Preparing & enhancing slip…");
+  onProgress?.(14, "Preparing & checking image focus…");
   const {
     ocrBlob,
     altOcrBlob,
@@ -1683,7 +2175,46 @@ export async function scanReceiptLocally(
     thumbDataUrl,
     detectedAngleDeg,
     isDigitalScreenshot,
+    sharpness,
   } = await preprocessImageForOcr(file, options);
+
+  if (sharpness.isBlurry && !options?.allowBlurry) {
+    onProgress?.(100, "Image too blurry");
+    return {
+      result: {
+        txType: "expense",
+        account: options?.context?.defaultAccount ?? "Personal",
+        amount: 0,
+        currency: "USD",
+        date: fallbackDate,
+        merchantOrPayer: "Scanned Slip",
+        description: "Blurry image — retake requested",
+        method: "Debit",
+        category:
+          options?.context?.defaultAccount === "Studio" ? "Other" : "Food",
+        reference: "",
+        confidence: "low",
+        notes: "",
+        ambiguous: true,
+        ambiguityReason:
+          sharpness.reason ??
+          "Image is blurry — please retake instead of guessing.",
+        retakeRequired: true,
+        retakeReason:
+          sharpness.reason ??
+          "Image is blurry — please retake instead of guessing.",
+        lowConfidenceFields: ["amount", "merchant", "date"],
+        engine: "local-ocr",
+      },
+      previewDataUrl,
+      thumbDataUrl,
+      rawText: "",
+      detectedAngleDeg: 0,
+      engineLang: "eng",
+      ocrConfidence: 0,
+      passes: 1,
+    };
+  }
 
   onProgress?.(
     36,
@@ -1762,4 +2293,143 @@ export async function scanReceiptLocally(
     ocrConfidence,
     passes,
   };
+}
+
+/**
+ * Pre-processes an image before sending to Gemini Vision OR local OCR:
+ * resizes to <= 1280px, checks sharpness/blur, deskews tilted receipts,
+ * and enhances grayscale contrast for the upload payload while keeping a clean thumbnail.
+ */
+export async function prepareReceiptUploadPayload(
+  file: File,
+  rotationDeg = 0,
+  allowBlurry = false,
+): Promise<{
+  previewDataUrl: string;
+  thumbDataUrl: string;
+  imageBase64: string;
+  mimeType: "image/jpeg";
+  isBlurry?: boolean | undefined;
+  blurReason?: string | undefined;
+  detectedAngleDeg?: number | undefined;
+}> {
+  const rot = (((rotationDeg ?? 0) % 360) + 360) % 360;
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("Could not decode image."));
+      el.src = objectUrl;
+    });
+    const swapped = rot === 90 || rot === 270;
+    const baseW = swapped ? img.height : img.width;
+    const baseH = swapped ? img.width : img.height;
+    const maxDim = Math.max(baseW, baseH, 1);
+
+    const drawToCanvas = (
+      targetMax: number,
+      extraAngleDeg = 0,
+    ): HTMLCanvasElement => {
+      const scale = Math.min(1, targetMax / maxDim);
+      const cw = Math.max(1, Math.round(baseW * scale));
+      const ch = Math.max(1, Math.round(baseH * scale));
+      const c = document.createElement("canvas");
+      c.width = cw;
+      c.height = ch;
+      const ctx = c.getContext("2d");
+      if (ctx) {
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, cw, ch);
+        ctx.save();
+        ctx.translate(cw / 2, ch / 2);
+        ctx.rotate(((rot + extraAngleDeg) * Math.PI) / 180);
+        const dw = swapped ? ch : cw;
+        const dh = swapped ? cw : ch;
+        ctx.drawImage(img, -dw / 2, -dh / 2, dw, dh);
+        ctx.restore();
+      }
+      return c;
+    };
+
+    const previewCanvas = drawToCanvas(1280);
+    const previewDataUrl = previewCanvas.toDataURL("image/jpeg", 0.85);
+    const thumbDataUrl = drawToCanvas(320).toDataURL("image/jpeg", 0.72);
+
+    const pw = previewCanvas.width;
+    const ph = previewCanvas.height;
+    const pCtx = previewCanvas.getContext("2d");
+    let uploadDataUrl = previewDataUrl;
+    let detectedAngleDeg = 0;
+    let isBlurry = false;
+    let blurReason: string | undefined;
+
+    if (pCtx) {
+      let imgData = pCtx.getImageData(0, 0, pw, ph);
+      let d = imgData.data;
+      let luma = new Uint8ClampedArray(pw * ph);
+      for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+        luma[p] = Math.round(
+          0.299 * d[i]! + 0.587 * d[i + 1]! + 0.114 * d[i + 2]!,
+        );
+      }
+
+      const sharpness = analyzeImageSharpness(luma, pw, ph);
+      if (sharpness.isBlurry && !allowBlurry) {
+        isBlurry = true;
+        blurReason = sharpness.reason;
+      } else {
+        const { isDarkTheme } = classifyImageProfile(luma, pw, ph);
+        if (!isDarkTheme) {
+          detectedAngleDeg = estimateSkewAngleDeg(luma, pw, ph);
+        }
+        const workCanvas =
+          detectedAngleDeg !== 0
+            ? drawToCanvas(1280, -detectedAngleDeg)
+            : previewCanvas;
+        const wCtx = workCanvas.getContext("2d");
+        if (wCtx) {
+          imgData = wCtx.getImageData(
+            0,
+            0,
+            workCanvas.width,
+            workCanvas.height,
+          );
+          d = imgData.data;
+          luma = new Uint8ClampedArray(workCanvas.width * workCanvas.height);
+          for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+            luma[p] = Math.round(
+              0.299 * d[i]! + 0.587 * d[i + 1]! + 0.114 * d[i + 2]!,
+            );
+          }
+          // Grayscale + gentle contrast normalization for Vision upload (preserves greyscale detail)
+          const contrast = isDarkTheme
+            ? luma
+            : applyCleanScreenshotContrast(luma);
+          for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+            const v = contrast[p]!;
+            d[i] = v;
+            d[i + 1] = v;
+            d[i + 2] = v;
+            d[i + 3] = 255;
+          }
+          wCtx.putImageData(imgData, 0, 0);
+          uploadDataUrl = workCanvas.toDataURL("image/jpeg", 0.86);
+        }
+      }
+    }
+
+    const imageBase64 = uploadDataUrl.replace(/^data:[^;]+;base64,/, "");
+    return {
+      previewDataUrl,
+      thumbDataUrl,
+      imageBase64,
+      mimeType: "image/jpeg",
+      isBlurry,
+      ...(blurReason ? { blurReason } : {}),
+      detectedAngleDeg,
+    };
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
 }

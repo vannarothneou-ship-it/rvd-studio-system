@@ -1,6 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { showUndoToast } from "@/lib/undo";
 import {
   ChevronDown,
   ChevronUp,
@@ -24,19 +25,24 @@ import {
   EditableBentoGrid,
   type BentoWidgetDef,
 } from "@/components/rv/BentoGrid";
+import { StaggerItem } from "@/components/rv/MotionPrimitives";
+import { SwipeRow } from "@/components/rv/SwipeRow";
+import { VirtualList } from "@/components/rv/VirtualList";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import {
   CLIENT_SOURCES,
   CLIENT_STATUSES,
   CLIENT_TYPES,
+  clientBillingStats,
   clientDeleteBlocker,
   compactMoney,
-  invoiceView,
   money,
   setDB,
   uid,
   useDB,
   type Client,
 } from "@/lib/store";
+import { useRememberedFilter, useUIStore } from "@/lib/ui-store";
 
 export const Route = createFileRoute("/clients")({
   head: () => ({
@@ -58,7 +64,8 @@ export const Route = createFileRoute("/clients")({
   component: Page,
 });
 
-const INITIAL_LIMIT = 9;
+const INITIAL_LIMIT = 6;
+const CLI_VIEW_MODES: readonly ("grid" | "list")[] = ["grid", "list"];
 
 const fields: Field<Client>[] = [
   {
@@ -78,7 +85,6 @@ const fields: Field<Client>[] = [
   { k: "email", label: "Email" },
   { k: "telegram", label: "Telegram" },
   { k: "website", label: "Website" },
-  { k: "taxId", label: "Tax / registration ID" },
   { k: "address", label: "Billing address", wide: true },
   {
     k: "preferredContact",
@@ -91,41 +97,24 @@ const fields: Field<Client>[] = [
 
 function Page() {
   const db = useDB((d) => d);
+  const privacyHidden = useUIStore((s) => s.privacyHidden);
   const [q, setQ] = useState("");
-  const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
+  const debouncedQ = useDebouncedValue(q, 180);
+  const [viewMode, setViewMode] = useRememberedFilter<"grid" | "list">(
+    "cli.viewMode",
+    "grid",
+    CLI_VIEW_MODES,
+  );
   const [showAll, setShowAll] = useState(false);
   const [editingLayout, setEditingLayout] = useState(false);
   const [edit, setEdit] = useState<Client | null>(null);
 
-  const statsMap = useMemo(() => {
-    const map = new Map<
-      string,
-      { billed: number; owed: number; projects: number }
-    >();
-    const ensure = (id: string) => {
-      let cur = map.get(id);
-      if (!cur) {
-        cur = { billed: 0, owed: 0, projects: 0 };
-        map.set(id, cur);
-      }
-      return cur;
-    };
-    for (const i of db.invoices) {
-      if (!i.clientId) continue;
-      const v = invoiceView(i, db);
-      const cur = ensure(i.clientId);
-      cur.billed += v.totalUSD;
-      if (v.status !== "Draft") cur.owed += v.balanceUSD;
-    }
-    for (const p of db.projects) {
-      if (!p.clientId) continue;
-      ensure(p.clientId).projects += 1;
-    }
-    return map;
-  }, [db]);
+  const statsMap = useMemo(() => clientBillingStats(db), [db]);
 
-  const stats = (c: Client) =>
-    statsMap.get(c.id) ?? { billed: 0, owed: 0, projects: 0 };
+  const stats = useCallback(
+    (c: Client) => statsMap.get(c.id) ?? { billed: 0, owed: 0, projects: 0 },
+    [statsMap],
+  );
 
   const rows = useMemo(
     () =>
@@ -133,13 +122,38 @@ function Page() {
         [c.name, c.contact, c.code, c.position, c.email, c.phone, c.industry]
           .join(" ")
           .toLowerCase()
-          .includes(q.toLowerCase()),
+          .includes(debouncedQ.toLowerCase()),
       ),
-    [db.clients, q],
+    [db.clients, debouncedQ],
   );
 
   const visibleRows = showAll ? rows : rows.slice(0, INITIAL_LIMIT);
   const hasMore = rows.length > INITIAL_LIMIT;
+
+  const deleteClientWithUndo = useCallback(
+    (c: Client) => {
+      const blocker = clientDeleteBlocker(db, c.id);
+      if (blocker) {
+        toast.error(blocker);
+        return false;
+      }
+      const removed = db.clients.find((x) => x.id === c.id) ?? c;
+      setDB((d) => ({
+        ...d,
+        clients: d.clients.filter((x) => x.id !== removed.id),
+      }));
+      showUndoToast(
+        `Deleted client "${removed.name || removed.code || "client"}"`,
+        () =>
+          setDB((d) => ({
+            ...d,
+            clients: upsert(d.clients, removed),
+          })),
+      );
+      return true;
+    },
+    [db],
+  );
 
   const blank = (): Client => ({
     id: uid(),
@@ -241,137 +255,210 @@ function Page() {
                     {visibleRows.map((c) => {
                       const s = stats(c);
                       return (
-                        <button
-                          type="button"
+                        <div
                           key={c.id}
-                          onClick={() => setEdit(c)}
-                          className="block rounded-xl border border-border bg-muted/40 p-4 text-left transition-all hover:-translate-y-0.5 hover:border-primary/50 hover:bg-muted"
+                          className="flex flex-col justify-between rounded-xl border border-border bg-muted/40 p-4 transition-all hover:border-primary/50 hover:bg-muted"
                         >
-                          <div className="mb-3 flex items-center justify-between gap-2">
-                            {c.avatar ? (
-                              <img
-                                src={c.avatar}
-                                alt={c.name}
-                                className="h-12 w-12 rounded-lg object-cover"
-                              />
-                            ) : (
-                              <span className="grid h-12 w-12 place-items-center rounded-lg bg-primary/15 font-display text-lg text-primary">
-                                {c.name.slice(0, 2).toUpperCase()}
-                              </span>
-                            )}
-                            <Pill s={c.status} />
-                          </div>
-                          <div className="min-w-0">
-                            <p className="font-num text-xs text-muted-foreground">
-                              {c.code}
-                            </p>
-                            <p className="truncate font-display text-lg font-bold">
-                              {c.name || "Untitled"}
-                            </p>
-                            <p className="truncate text-xs text-muted-foreground">
-                              {c.contact || "—"}
-                              {c.position ? ` · ${c.position}` : ""}
-                            </p>
-                            <p className="mt-1 truncate text-xs text-muted-foreground">
-                              {c.email ||
-                                c.telegram ||
-                                c.phone ||
-                                c.industry ||
-                                c.type}
-                            </p>
-                          </div>
-                          <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
-                            <div>
-                              <p className="label-mono">Projects</p>
-                              <p className="font-num">{s.projects}</p>
-                            </div>
-                            <div title={money(s.billed)}>
-                              <p className="label-mono">Billed</p>
-                              <p className="font-num">
-                                {compactMoney(s.billed)}
-                              </p>
-                            </div>
-                            <div title={money(s.owed)}>
-                              <p className="label-mono">Owed</p>
-                              <p
-                                className={
-                                  s.owed > 0
-                                    ? "font-num text-destructive"
-                                    : "font-num"
-                                }
-                              >
-                                {compactMoney(s.owed)}
-                              </p>
-                            </div>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <ul className="divide-y divide-border">
-                    {visibleRows.map((c) => {
-                      const s = stats(c);
-                      return (
-                        <li key={c.id}>
                           <button
                             type="button"
                             onClick={() => setEdit(c)}
-                            className="flex w-full flex-wrap items-center justify-between gap-3 rounded-lg px-2 py-3 text-left transition-colors hover:bg-muted/60 sm:flex-nowrap"
+                            className="block w-full text-left"
                           >
-                            <div className="flex min-w-0 flex-1 items-center gap-3">
+                            <div className="mb-3 flex items-center justify-between gap-2">
                               {c.avatar ? (
                                 <img
                                   src={c.avatar}
                                   alt={c.name}
-                                  className="h-10 w-10 shrink-0 rounded-lg object-cover"
+                                  className="h-12 w-12 rounded-lg object-cover"
                                 />
                               ) : (
-                                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-primary/15 font-display text-sm font-bold text-primary">
+                                <span className="grid h-12 w-12 place-items-center rounded-lg bg-primary/15 font-display text-lg text-primary">
                                   {c.name.slice(0, 2).toUpperCase()}
                                 </span>
                               )}
-                              <div className="min-w-0 flex-1">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span className="font-num text-xs text-muted-foreground">
-                                    {c.code}
-                                  </span>
-                                  <span className="truncate text-sm font-semibold text-foreground">
-                                    {c.name || "Untitled"}
-                                  </span>
-                                </div>
-                                <p className="truncate text-xs text-muted-foreground">
-                                  {c.contact || "—"}
-                                  {c.position ? ` · ${c.position}` : ""}
-                                  {c.email || c.telegram || c.phone
-                                    ? ` · ${c.email || c.telegram || c.phone}`
-                                    : ""}
-                                </p>
-                              </div>
-                            </div>
-
-                            <div className="flex shrink-0 items-center gap-4 pl-13 sm:pl-0">
-                              <div className="text-right text-xs">
-                                <p className="font-num font-semibold text-foreground">
-                                  {compactMoney(s.billed)} billed
-                                </p>
-                                <p className="font-num text-muted-foreground">
-                                  {s.projects}{" "}
-                                  {s.projects === 1 ? "project" : "projects"}
-                                  {s.owed > 0 ? (
-                                    <span className="ml-1.5 text-destructive">
-                                      · {compactMoney(s.owed)} owed
-                                    </span>
-                                  ) : null}
-                                </p>
-                              </div>
                               <Pill s={c.status} />
                             </div>
+                            <div className="min-w-0">
+                              <p className="font-num text-xs text-muted-foreground">
+                                {c.code}
+                              </p>
+                              <p className="truncate font-display text-lg font-bold">
+                                {c.name || "Untitled"}
+                              </p>
+                              <p className="truncate text-xs text-muted-foreground">
+                                {c.contact || "—"}
+                                {c.position ? ` · ${c.position}` : ""}
+                              </p>
+                              <p className="mt-1 truncate text-xs text-muted-foreground">
+                                {c.email ||
+                                  c.telegram ||
+                                  c.phone ||
+                                  c.industry ||
+                                  c.type}
+                              </p>
+                            </div>
+                            <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
+                              <div>
+                                <p className="label-mono">Projects</p>
+                                <p className="font-num">{s.projects}</p>
+                              </div>
+                              <div
+                                title={
+                                  privacyHidden ? undefined : money(s.billed)
+                                }
+                              >
+                                <p className="label-mono">Billed</p>
+                                <p className="font-num">
+                                  {privacyHidden
+                                    ? "••••"
+                                    : compactMoney(s.billed)}
+                                </p>
+                              </div>
+                              <div
+                                title={
+                                  privacyHidden ? undefined : money(s.owed)
+                                }
+                              >
+                                <p className="label-mono">Owed</p>
+                                <p
+                                  className={
+                                    s.owed > 0
+                                      ? "font-num text-destructive"
+                                      : "font-num"
+                                  }
+                                >
+                                  {privacyHidden
+                                    ? "••••"
+                                    : compactMoney(s.owed)}
+                                </p>
+                              </div>
+                            </div>
                           </button>
-                        </li>
+
+                          <div className="mt-3 flex items-center gap-2 border-t border-border/60 pt-2.5">
+                            <Link
+                              to="/invoices/$id"
+                              params={{ id: "new" }}
+                              search={{ client: c.id, kind: "Quotation" }}
+                              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-border bg-secondary/80 px-2.5 text-xs font-medium text-foreground transition-colors hover:border-primary/45 hover:text-primary sm:min-h-[34px]"
+                            >
+                              <Plus className="h-3 w-3 shrink-0" />
+                              Quote
+                            </Link>
+                            <Link
+                              to="/invoices/$id"
+                              params={{ id: "new" }}
+                              search={{ client: c.id, kind: "Invoice" }}
+                              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-primary/35 bg-primary/12 px-2.5 text-xs font-semibold text-primary transition-colors hover:bg-primary hover:text-primary-foreground sm:min-h-[34px]"
+                            >
+                              <Plus className="h-3 w-3 shrink-0" />
+                              Invoice
+                            </Link>
+                          </div>
+                        </div>
                       );
                     })}
-                  </ul>
+                  </div>
+                ) : (
+                  <VirtualList
+                    items={visibleRows}
+                    getKey={(c) => c.id}
+                    estimateItemHeight={78}
+                    virtualizeThreshold={24}
+                    maxContainerHeight={580}
+                    className="space-y-1.5"
+                    renderItem={(c, idx) => {
+                      const s = stats(c);
+                      return (
+                        <StaggerItem index={idx}>
+                          <SwipeRow
+                            onEdit={() => setEdit(c)}
+                            onDelete={() => {
+                              deleteClientWithUndo(c);
+                            }}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-border/60 bg-card px-3 py-2.5 transition-colors hover:bg-muted/60 sm:flex-nowrap">
+                              <button
+                                type="button"
+                                onClick={() => setEdit(c)}
+                                className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                              >
+                                {c.avatar ? (
+                                  <img
+                                    src={c.avatar}
+                                    alt={c.name}
+                                    className="h-10 w-10 shrink-0 rounded-lg object-cover"
+                                  />
+                                ) : (
+                                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-primary/15 font-display text-sm font-bold text-primary">
+                                    {c.name.slice(0, 2).toUpperCase()}
+                                  </span>
+                                )}
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="font-num text-xs text-muted-foreground">
+                                      {c.code}
+                                    </span>
+                                    <span className="truncate text-sm font-semibold text-foreground">
+                                      {c.name || "Untitled"}
+                                    </span>
+                                  </div>
+                                  <p className="truncate text-xs text-muted-foreground">
+                                    {c.contact || "—"}
+                                    {c.position ? ` · ${c.position}` : ""}
+                                    {c.email || c.telegram || c.phone
+                                      ? ` · ${c.email || c.telegram || c.phone}`
+                                      : ""}
+                                  </p>
+                                </div>
+                              </button>
+
+                              <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 sm:gap-3">
+                                <div className="text-right text-xs">
+                                  <p className="font-num font-semibold text-foreground">
+                                    {privacyHidden
+                                      ? "••••"
+                                      : `${compactMoney(s.billed)} billed`}
+                                  </p>
+                                  <p className="font-num text-muted-foreground">
+                                    {s.projects}{" "}
+                                    {s.projects === 1 ? "project" : "projects"}
+                                    {s.owed > 0 ? (
+                                      <span className="ml-1.5 text-destructive">
+                                        ·{" "}
+                                        {privacyHidden
+                                          ? "••••"
+                                          : `${compactMoney(s.owed)} owed`}
+                                      </span>
+                                    ) : null}
+                                  </p>
+                                </div>
+                                <Pill s={c.status} />
+                                <Link
+                                  to="/invoices/$id"
+                                  params={{ id: "new" }}
+                                  search={{ client: c.id, kind: "Quotation" }}
+                                  className="inline-flex min-h-[44px] items-center gap-1 whitespace-nowrap rounded-lg border border-border bg-secondary px-2.5 text-xs font-medium text-foreground transition-colors hover:border-primary/45 hover:text-primary sm:min-h-[32px]"
+                                >
+                                  <Plus className="h-3 w-3 shrink-0" />
+                                  Quote
+                                </Link>
+                                <Link
+                                  to="/invoices/$id"
+                                  params={{ id: "new" }}
+                                  search={{ client: c.id, kind: "Invoice" }}
+                                  className="inline-flex min-h-[44px] items-center gap-1 whitespace-nowrap rounded-lg border border-primary/35 bg-primary/12 px-2.5 text-xs font-semibold text-primary transition-colors hover:bg-primary hover:text-primary-foreground sm:min-h-[32px]"
+                                >
+                                  <Plus className="h-3 w-3 shrink-0" />
+                                  Inv
+                                </Link>
+                              </div>
+                            </div>
+                          </SwipeRow>
+                        </StaggerItem>
+                      );
+                    }}
+                  />
                 )}
                 {hasMore && (
                   <div className="mt-4 flex items-center justify-between gap-3 border-t border-border/70 pt-3 text-xs text-muted-foreground">
@@ -403,7 +490,18 @@ function Page() {
         ),
       },
     ],
-    [db, q, viewMode, rows, visibleRows, hasMore, showAll],
+    [
+      db,
+      q,
+      viewMode,
+      rows,
+      visibleRows,
+      hasMore,
+      showAll,
+      stats,
+      privacyHidden,
+      deleteClientWithUndo,
+    ],
   );
 
   return (
@@ -429,6 +527,7 @@ function Page() {
         pageKey="clients"
         widgets={widgets}
         editing={editingLayout}
+        onToggleEditing={() => setEditingLayout((e) => !e)}
         onDoneEditing={() => setEditingLayout(false)}
       />
 
@@ -441,21 +540,36 @@ function Page() {
         title={edit?.name || edit?.code || "Client"}
         onClose={() => setEdit(null)}
         onSave={(v) => setDB((d) => ({ ...d, clients: upsert(d.clients, v) }))}
+        footerExtra={(client) =>
+          db.clients.some((c) => c.id === client.id) ? (
+            <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-muted/40 p-3">
+              <span className="label-mono mr-auto">Quick actions</span>
+              <Link
+                to="/invoices/$id"
+                params={{ id: "new" }}
+                search={{ client: client.id, kind: "Quotation" }}
+                onClick={() => setEdit(null)}
+                className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-border bg-secondary px-3 text-xs font-medium text-foreground hover:border-primary/45 hover:text-primary sm:min-h-[34px]"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Quote
+              </Link>
+              <Link
+                to="/invoices/$id"
+                params={{ id: "new" }}
+                search={{ client: client.id, kind: "Invoice" }}
+                onClick={() => setEdit(null)}
+                className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-primary/40 bg-primary/15 px-3 text-xs font-semibold text-primary hover:bg-primary hover:text-primary-foreground sm:min-h-[34px]"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Invoice
+              </Link>
+            </div>
+          ) : null
+        }
         onDelete={
           db.clients.some((c) => c.id === edit?.id)
-            ? (v) => {
-                const blocker = clientDeleteBlocker(db, v.id);
-                if (blocker) {
-                  toast.error(blocker);
-                  return false;
-                }
-                setDB((d) => ({
-                  ...d,
-                  clients: d.clients.filter((c) => c.id !== v.id),
-                }));
-                toast.success("Client deleted");
-                return true;
-              }
+            ? (v) => deleteClientWithUndo(v)
             : undefined
         }
       />

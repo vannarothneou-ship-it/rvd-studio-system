@@ -2,10 +2,14 @@ import {
   createFileRoute,
   Link,
   Outlet,
+  useNavigate,
   useRouterState,
 } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { toast } from "sonner";
+import { UNDO_DURATION_MS, showUndoToast } from "@/lib/undo";
 import {
+  Check,
   ChevronDown,
   ChevronUp,
   Columns3,
@@ -22,6 +26,10 @@ import {
   SlidingTabs,
   Stat,
 } from "@/components/rv/ui";
+import { StaggerItem } from "@/components/rv/MotionPrimitives";
+import { SwipeRow } from "@/components/rv/SwipeRow";
+import { VirtualList } from "@/components/rv/VirtualList";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import {
   EditLayoutButton,
   EditableBentoGrid,
@@ -30,14 +38,26 @@ import {
 import {
   DOCUMENT_TYPES,
   compactMoney,
+  convertDocument,
+  deletePayment,
   documentKind,
+  invoiceDeleteBlocker,
   invoiceView,
   isInvoice,
   money,
   needsFollowUp,
+  recordPayment,
+  reconcileProjects,
+  saveDocument,
+  setDB,
   shortDate,
+  today,
+  uid,
   useDB,
+  type DocumentType,
+  type Invoice,
 } from "@/lib/store";
+import { useRememberedFilter, useUIStore } from "@/lib/ui-store";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/invoices")({
@@ -61,15 +81,26 @@ export const Route = createFileRoute("/invoices")({
 });
 
 const FILTERS = ["All", "Draft", "Sent", "Partial", "Paid", "Overdue"];
-const INITIAL_LIMIT = 10;
+const INITIAL_LIMIT = 6;
+const INV_VIEW_MODES: readonly ("list" | "board")[] = ["list", "board"];
 
 function Invoices() {
   const path = useRouterState({ select: (r) => r.location.pathname });
+  const nav = useNavigate();
   const db = useDB((d) => d);
+  const privacyHidden = useUIStore((s) => s.privacyHidden);
   const [q, setQ] = useState("");
-  const [f, setF] = useState("All");
-  const [kind, setKind] = useState("All documents");
-  const [viewMode, setViewMode] = useState<"list" | "board">("list");
+  const debouncedQ = useDebouncedValue(q, 180);
+  const [f, setF] = useRememberedFilter<string>("inv.f", "All");
+  const [kind, setKind] = useRememberedFilter<string>(
+    "inv.kind",
+    "All documents",
+  );
+  const [viewMode, setViewMode] = useRememberedFilter<"list" | "board">(
+    "inv.viewMode",
+    "list",
+    INV_VIEW_MODES,
+  );
   const [showAll, setShowAll] = useState(false);
   const [editingLayout, setEditingLayout] = useState(false);
 
@@ -90,10 +121,10 @@ function Invoices() {
                 : r.v.status === f)) &&
             (r.i.no + " " + (r.c?.name ?? ""))
               .toLowerCase()
-              .includes(q.toLowerCase()),
+              .includes(debouncedQ.toLowerCase()),
         )
         .sort((a, b) => b.i.issue.localeCompare(a.i.issue)),
-    [db, kind, f, q],
+    [db, kind, f, debouncedQ],
   );
 
   const all = useMemo(
@@ -110,6 +141,168 @@ function Invoices() {
   const visibleRows = showAll ? rows : rows.slice(0, INITIAL_LIMIT);
   const hasMore = rows.length > INITIAL_LIMIT;
 
+  const convertedTargetsBySource = useMemo(() => {
+    const map = new Map<string, Set<DocumentType>>();
+    for (const inv of db.invoices) {
+      if (!inv.sourceId) continue;
+      const set = map.get(inv.sourceId) ?? new Set<DocumentType>();
+      set.add(documentKind(inv));
+      map.set(inv.sourceId, set);
+    }
+    return map;
+  }, [db.invoices]);
+
+  const handleQuickPayFull = useCallback(
+    (inv: Invoice, balance: number, clientName: string) => {
+      const payment = {
+        id: uid(),
+        invoiceId: inv.id,
+        date: today(),
+        amount:
+          inv.currency === "KHR"
+            ? Math.round(balance)
+            : Math.round(balance * 100) / 100,
+        currency: inv.currency,
+        method: "KHQR",
+        reference: "Swipe / quick settle",
+      };
+      try {
+        setDB((d) => recordPayment(d, payment));
+        showUndoToast(
+          `Paid ${inv.no}${clientName ? ` · ${clientName}` : ""}`,
+          () => setDB((d) => deletePayment(d, payment.id)),
+          { variant: "success" },
+        );
+      } catch (err) {
+        toast.error(
+          err instanceof Error ? err.message : "Could not record payment",
+        );
+      }
+    },
+    [],
+  );
+
+  const handleQuickConvert = useCallback(
+    (source: Invoice, targetKind: DocumentType) => {
+      const prevInvoices = db.invoices;
+      const prevProjects = db.projects;
+      const prevClients = db.clients;
+      const sourceKind = documentKind(source);
+      const updatedSource: Invoice =
+        sourceKind !== "Invoice" && source.response !== "Accepted"
+          ? {
+              ...source,
+              sent: true,
+              response: "Accepted",
+              confirmedOn: source.confirmedOn || today(),
+            }
+          : source;
+      const converted = convertDocument(
+        updatedSource,
+        targetKind,
+        db.invoices,
+        today(),
+        db.settings.dueDays || 28,
+      );
+      setDB((d) => {
+        const withAccepted =
+          updatedSource !== source ? saveDocument(d, updatedSource) : d;
+        return saveDocument(withAccepted, converted);
+      });
+      toast.success(
+        `Converted ${source.no} → ${converted.no} (${targetKind})`,
+        {
+          duration: UNDO_DURATION_MS,
+          action: {
+            label: "Open",
+            onClick: () =>
+              nav({ to: "/invoices/$id", params: { id: converted.id } }),
+          },
+          cancel: {
+            label: "Undo",
+            onClick: () =>
+              setDB((d) =>
+                reconcileProjects({
+                  ...d,
+                  invoices: prevInvoices,
+                  projects: prevProjects,
+                  clients: prevClients,
+                }),
+              ),
+          },
+        },
+      );
+    },
+    [db.invoices, db.projects, db.clients, db.settings.dueDays, nav],
+  );
+
+  const handleDeleteDocument = useCallback(
+    (inv: Invoice) => {
+      const blocker = invoiceDeleteBlocker(db, inv.id);
+      if (blocker) {
+        toast.error(blocker);
+        return;
+      }
+      const prevInvoices = db.invoices;
+      const prevProjects = db.projects;
+      const prevClients = db.clients;
+      setDB((d) =>
+        reconcileProjects({
+          ...d,
+          invoices: d.invoices.filter((x) => x.id !== inv.id),
+        }),
+      );
+      showUndoToast(`Deleted ${inv.no || "document"}`, () =>
+        setDB((d) =>
+          reconcileProjects({
+            ...d,
+            invoices: prevInvoices,
+            projects: prevProjects,
+            clients: prevClients,
+          }),
+        ),
+      );
+    },
+    [db],
+  );
+
+  const handleDuplicateDocument = useCallback(
+    (inv: Invoice) => {
+      const targetKind = documentKind(inv);
+      const converted = convertDocument(
+        inv,
+        targetKind,
+        db.invoices,
+        today(),
+        db.settings.dueDays || 28,
+      );
+      const {
+        sourceId: _sourceId,
+        response: _response,
+        confirmedOn: _confirmedOn,
+        ...convertedRest
+      } = converted;
+      const copy: Invoice = {
+        ...convertedRest,
+        id: uid(),
+        sent: false,
+      };
+      setDB((d) => saveDocument(d, copy));
+      showUndoToast(
+        `Duplicated ${inv.no} → ${copy.no}`,
+        () =>
+          setDB((d) =>
+            reconcileProjects({
+              ...d,
+              invoices: d.invoices.filter((x) => x.id !== copy.id),
+            }),
+          ),
+        { variant: "success" },
+      );
+    },
+    [db.invoices, db.settings.dueDays],
+  );
+
   const widgets = useMemo<BentoWidgetDef[]>(
     () => [
       {
@@ -120,8 +313,8 @@ function Invoices() {
           <Glass className="h-full">
             <Stat
               label="Outstanding"
-              value={compactMoney(outstandingUSD)}
-              fullValue={money(outstandingUSD)}
+              value={privacyHidden ? "••••" : compactMoney(outstandingUSD)}
+              fullValue={privacyHidden ? undefined : money(outstandingUSD)}
             />
           </Glass>
         ),
@@ -135,8 +328,8 @@ function Invoices() {
             <Stat
               label="Overdue"
               tone="neg"
-              value={compactMoney(overdueUSD)}
-              fullValue={money(overdueUSD)}
+              value={privacyHidden ? "••••" : compactMoney(overdueUSD)}
+              fullValue={privacyHidden ? undefined : money(overdueUSD)}
             />
           </Glass>
         ),
@@ -244,7 +437,7 @@ function Invoices() {
                             {col.title}
                           </p>
                           <p className="font-num text-[0.68rem] text-muted-foreground">
-                            {compactMoney(colTotalUSD)}
+                            {privacyHidden ? "••••" : compactMoney(colTotalUSD)}
                           </p>
                         </div>
                         <span className="font-num rounded-md bg-secondary px-1.5 py-0.5 text-[0.68rem] text-muted-foreground">
@@ -269,7 +462,24 @@ function Invoices() {
                                 <span className="font-num text-xs font-semibold text-foreground">
                                   {i.no}
                                 </span>
-                                <Pill s={v.status} />
+                                <div className="flex flex-wrap items-center justify-end gap-1">
+                                  <Pill
+                                    s={
+                                      isInvoice(i) &&
+                                      v.status !== "Draft" &&
+                                      v.status !== "Overdue"
+                                        ? v.paymentStatusLabel
+                                        : v.status
+                                    }
+                                  />
+                                  {isInvoice(i) &&
+                                    v.status === "Overdue" &&
+                                    (v.paidPct > 0 ||
+                                      v.paymentStatusLabel ===
+                                        "Pay Upon Completion") && (
+                                      <Pill s={v.paymentStatusLabel} />
+                                    )}
+                                </div>
                               </div>
                               <p className="mt-1 truncate text-xs text-muted-foreground">
                                 {documentKind(i)} · {c?.name ?? "No client"}
@@ -279,7 +489,9 @@ function Invoices() {
                                   {shortDate(i.due)}
                                 </span>
                                 <span className="font-num font-semibold text-foreground">
-                                  {money(v.total, i.currency)}
+                                  {privacyHidden
+                                    ? "••••"
+                                    : money(v.total, i.currency)}
                                 </span>
                               </div>
                             </Link>
@@ -292,46 +504,161 @@ function Invoices() {
               </div>
             ) : (
               <>
-                <ul className="divide-y divide-border">
-                  {visibleRows.map(({ i, v, c }) => (
-                    <li key={i.id}>
-                      <Link
-                        to="/invoices/$id"
-                        params={{ id: i.id }}
-                        className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-lg px-2 py-3 hover:bg-muted"
-                      >
-                        <div className="min-w-0">
-                          <p className="font-num truncate text-sm">{i.no}</p>
-                          <p className="text-xs text-muted-foreground">
-                            {documentKind(i)} · {c?.name ?? "No client"} ·{" "}
-                            {documentKind(i) === "Quotation"
-                              ? "valid until"
-                              : "due"}{" "}
-                            {shortDate(i.due)}
-                          </p>
-                          {needsFollowUp(i) && (
-                            <p className="text-xs text-primary">
-                              Follow-up due {shortDate(i.followUp ?? "")}
-                            </p>
-                          )}
-                        </div>
-                        <div className="flex flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-3">
-                          <div className="text-right">
-                            <p className="font-num text-sm">
-                              {money(v.total, i.currency)}
-                            </p>
-                            {v.balance > 0 && v.status !== "Draft" && (
-                              <p className="text-xs text-muted-foreground tabular-nums">
-                                {money(v.balance, i.currency)} due
+                <VirtualList
+                  items={visibleRows}
+                  getKey={({ i }) => i.id}
+                  estimateItemHeight={78}
+                  virtualizeThreshold={24}
+                  maxContainerHeight={580}
+                  className="space-y-1.5"
+                  renderItem={({ i, v, c }, idx) => {
+                    const kindName = documentKind(i);
+                    const canPayFull =
+                      isInvoice(i) && v.balance > 0.01 && v.status !== "Draft";
+                    const existingTargets = convertedTargetsBySource.get(i.id);
+                    const conversionTarget: DocumentType | null =
+                      kindName === "Quotation" &&
+                      !existingTargets?.has("Invoice")
+                        ? "Invoice"
+                        : kindName === "Agreement" &&
+                            !existingTargets?.has("Invoice")
+                          ? "Invoice"
+                          : kindName === "Invoice" &&
+                              !existingTargets?.has("Delivery note")
+                            ? "Delivery note"
+                            : null;
+                    const secondaryTarget: DocumentType | null =
+                      kindName === "Quotation" &&
+                      !existingTargets?.has("Agreement")
+                        ? "Agreement"
+                        : null;
+                    return (
+                      <StaggerItem index={idx}>
+                        <SwipeRow
+                          onPrimary={
+                            canPayFull
+                              ? () =>
+                                  handleQuickPayFull(
+                                    i,
+                                    v.balance,
+                                    c?.name ?? "",
+                                  )
+                              : undefined
+                          }
+                          primaryLabel="Pay"
+                          onEdit={() =>
+                            nav({ to: "/invoices/$id", params: { id: i.id } })
+                          }
+                          onDuplicate={() => handleDuplicateDocument(i)}
+                          onDelete={() => handleDeleteDocument(i)}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/60 bg-card px-3 py-3 transition-colors hover:bg-muted/70 sm:flex-nowrap">
+                            <Link
+                              to="/invoices/$id"
+                              params={{ id: i.id }}
+                              className="min-w-0 flex-1"
+                            >
+                              <p className="font-num truncate text-sm font-medium text-foreground">
+                                {i.no}
                               </p>
-                            )}
+                              <p className="truncate text-xs text-muted-foreground">
+                                {kindName} · {c?.name ?? "No client"} ·{" "}
+                                {kindName === "Quotation"
+                                  ? "valid until"
+                                  : "due"}{" "}
+                                {shortDate(i.due)}
+                              </p>
+                              {needsFollowUp(i) && (
+                                <p className="text-xs text-primary">
+                                  Follow-up due {shortDate(i.followUp ?? "")}
+                                </p>
+                              )}
+                            </Link>
+                            <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 sm:gap-2.5">
+                              <Link
+                                to="/invoices/$id"
+                                params={{ id: i.id }}
+                                className="text-right"
+                              >
+                                <p className="font-num text-sm">
+                                  {privacyHidden
+                                    ? "••••"
+                                    : money(v.total, i.currency)}
+                                </p>
+                                {v.balance > 0 && v.status !== "Draft" && (
+                                  <p className="text-xs text-muted-foreground tabular-nums">
+                                    {privacyHidden
+                                      ? "••••"
+                                      : `${money(v.balance, i.currency)} due`}
+                                  </p>
+                                )}
+                              </Link>
+                              <Pill
+                                s={
+                                  isInvoice(i) &&
+                                  v.status !== "Draft" &&
+                                  v.status !== "Overdue"
+                                    ? v.paymentStatusLabel
+                                    : v.status
+                                }
+                              />
+                              {isInvoice(i) &&
+                                v.status === "Overdue" &&
+                                (v.paidPct > 0 ||
+                                  v.paymentStatusLabel ===
+                                    "Pay Upon Completion") && (
+                                  <Pill s={v.paymentStatusLabel} />
+                                )}
+                              {canPayFull && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleQuickPayFull(
+                                      i,
+                                      v.balance,
+                                      c?.name ?? "",
+                                    )
+                                  }
+                                  className="inline-flex min-h-[44px] items-center gap-1 whitespace-nowrap rounded-lg border border-positive/45 bg-positive/15 px-3 text-xs font-semibold text-positive transition-colors hover:bg-positive hover:text-white active:scale-95 sm:min-h-[34px] sm:px-2.5"
+                                >
+                                  <Check className="h-3.5 w-3.5" />
+                                  <span>Pay</span>
+                                </button>
+                              )}
+                              {secondaryTarget && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleQuickConvert(i, secondaryTarget)
+                                  }
+                                  className="hidden min-h-[44px] items-center gap-1 whitespace-nowrap rounded-lg border border-border bg-secondary px-2.5 text-xs font-medium text-foreground transition-colors hover:border-primary/45 hover:text-primary active:scale-95 sm:inline-flex sm:min-h-[34px]"
+                                >
+                                  <span>→ Agreement</span>
+                                </button>
+                              )}
+                              {conversionTarget && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleQuickConvert(i, conversionTarget)
+                                  }
+                                  className="inline-flex min-h-[44px] items-center gap-1 whitespace-nowrap rounded-lg border border-primary/45 bg-primary/15 px-3 text-xs font-semibold text-primary transition-colors hover:bg-primary hover:text-primary-foreground active:scale-95 sm:min-h-[34px] sm:px-2.5"
+                                >
+                                  <span>
+                                    →{" "}
+                                    {conversionTarget === "Delivery note"
+                                      ? "Delivery"
+                                      : conversionTarget}
+                                  </span>
+                                </button>
+                              )}
+                            </div>
                           </div>
-                          <Pill s={v.status} />
-                        </div>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
+                        </SwipeRow>
+                      </StaggerItem>
+                    );
+                  }}
+                />
                 {hasMore && (
                   <div className="mt-4 flex items-center justify-between gap-3 border-t border-border/70 pt-3 text-xs text-muted-foreground">
                     <span>
@@ -373,6 +700,13 @@ function Invoices() {
       visibleRows,
       hasMore,
       showAll,
+      convertedTargetsBySource,
+      handleQuickPayFull,
+      handleQuickConvert,
+      handleDuplicateDocument,
+      handleDeleteDocument,
+      privacyHidden,
+      nav,
     ],
   );
 
@@ -427,6 +761,7 @@ function Invoices() {
         pageKey="invoices"
         widgets={widgets}
         editing={editingLayout}
+        onToggleEditing={() => setEditingLayout((e) => !e)}
         onDoneEditing={() => setEditingLayout(false)}
       />
     </>

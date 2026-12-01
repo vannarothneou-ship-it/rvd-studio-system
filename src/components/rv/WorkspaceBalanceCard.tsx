@@ -1,6 +1,6 @@
 import { Briefcase, Eye, EyeOff, Layers, Wallet } from "lucide-react";
 import { Glass, Stat } from "@/components/rv/ui";
-import { AnimatedNumber } from "@/components/rv/FinanceVisuals";
+import { AnimatedNumber } from "@/components/rv/FinanceIcons";
 import {
   compactMoney,
   designOutputSummary,
@@ -8,8 +8,8 @@ import {
   useDB,
   workspaceBalances,
 } from "@/lib/store";
-import { useState } from "react";
 import { cn } from "@/lib/utils";
+import { useUIStore } from "@/lib/ui-store";
 import type { WorkspaceMode } from "@/components/rv/WorkspaceSwitcher";
 
 export function WorkspaceBalanceCard({
@@ -18,7 +18,9 @@ export function WorkspaceBalanceCard({
   workspace: WorkspaceMode | "studio";
 }) {
   const db = useDB((d) => d);
-  const [showAmounts, setShowAmounts] = useState(true);
+  const privacyHidden = useUIStore((s) => s.privacyHidden);
+  const togglePrivacyHidden = useUIStore((s) => s.togglePrivacyHidden);
+  const showAmounts = !privacyHidden;
   const displayMoney = (value: number, compact = false) =>
     showAmounts ? (compact ? compactMoney(value) : money(value)) : "••••";
   const bal = workspaceBalances(db);
@@ -92,13 +94,13 @@ export function WorkspaceBalanceCard({
             </span>
             <button
               type="button"
-              onClick={() => setShowAmounts((value) => !value)}
+              onClick={togglePrivacyHidden}
               aria-label={
                 showAmounts ? "Hide balance amounts" : "Show balance amounts"
               }
               aria-pressed={!showAmounts}
               title={showAmounts ? "Hide amounts" : "Show amounts"}
-              className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-border bg-secondary text-muted-foreground transition-colors hover:text-foreground"
             >
               {showAmounts ? (
                 <Eye className="h-3.5 w-3.5" />
@@ -168,13 +170,13 @@ export function WorkspaceBalanceCard({
           </span>
           <button
             type="button"
-            onClick={() => setShowAmounts((value) => !value)}
+            onClick={togglePrivacyHidden}
             aria-label={
               showAmounts ? "Hide balance amounts" : "Show balance amounts"
             }
             aria-pressed={!showAmounts}
             title={showAmounts ? "Hide amounts" : "Show amounts"}
-            className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-border bg-secondary text-muted-foreground transition-colors hover:text-foreground"
           >
             {showAmounts ? (
               <Eye className="h-3.5 w-3.5" />

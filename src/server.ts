@@ -2,7 +2,13 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
+import { handleAiRequest } from "./ai/server";
+import { handleBakongRequest } from "./lib/bakong-server";
+import { handleCalendarIcsRequest } from "./lib/ics-endpoint";
 import { handleScanReceiptRequest } from "./lib/receipt-scanner";
+import { handleSupabaseRequest } from "./lib/supabase-server";
+import { handleTelegramNotifyRequest } from "./lib/telegram-notify";
+import { handleWebPushRequest } from "./lib/web-push-server";
 
 type ServerEntry = {
   fetch: (
@@ -63,8 +69,26 @@ export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
       const url = new URL(request.url);
+      if (url.pathname === "/api/ai") {
+        return await handleAiRequest(request, env);
+      }
       if (url.pathname === "/api/scan-receipt") {
         return await handleScanReceiptRequest(request, env);
+      }
+      if (url.pathname === "/api/calendar.ics") {
+        return handleCalendarIcsRequest(request);
+      }
+      if (url.pathname === "/api/telegram-notify") {
+        return await handleTelegramNotifyRequest(request, env);
+      }
+      if (url.pathname === "/api/web-push") {
+        return await handleWebPushRequest(request, env);
+      }
+      if (url.pathname === "/api/supabase") {
+        return await handleSupabaseRequest(request, env);
+      }
+      if (url.pathname === "/api/bakong") {
+        return await handleBakongRequest(request, env);
       }
 
       const handler = await getServerEntry();

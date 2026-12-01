@@ -28,7 +28,6 @@ import {
   Heading2,
   Image as ImageIcon,
   LayoutGrid,
-  Loader2,
   Minus,
   Quote,
   Sparkles,
@@ -809,12 +808,8 @@ export function CaseStudyBuilder({
               disabled={exporting !== null}
               className="min-h-[34px] px-2.5 py-1 text-xs"
             >
-              {exporting === "png" ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Download className="h-3.5 w-3.5" />
-              )}
-              PNG
+              <Download className="h-3.5 w-3.5" />
+              {exporting === "png" ? "Exporting…" : "PNG"}
             </Btn>
             <Btn
               type="button"
@@ -822,12 +817,8 @@ export function CaseStudyBuilder({
               disabled={exporting !== null}
               className="min-h-[34px] px-2.5 py-1 text-xs"
             >
-              {exporting === "jpeg" ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Download className="h-3.5 w-3.5" />
-              )}
-              JPEG
+              <Download className="h-3.5 w-3.5" />
+              {exporting === "jpeg" ? "Exporting…" : "JPEG"}
             </Btn>
             <Btn
               type="button"
@@ -836,12 +827,8 @@ export function CaseStudyBuilder({
               disabled={exporting !== null}
               className="min-h-[34px] px-3 py-1 text-xs"
             >
-              {exporting === "pdf" ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <FileText className="h-3.5 w-3.5" />
-              )}
-              Export PDF
+              <FileText className="h-3.5 w-3.5" />
+              {exporting === "pdf" ? "Exporting…" : "Export PDF"}
             </Btn>
             <Btn
               type="button"
@@ -858,7 +845,7 @@ export function CaseStudyBuilder({
               type="button"
               onClick={onClose}
               aria-label="Close Case Study Studio"
-              className="grid h-9 w-9 place-items-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"
+              className="grid h-9 w-9 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
             >
               <X className="h-4 w-4" />
             </button>
@@ -889,7 +876,7 @@ export function CaseStudyBuilder({
                 <div className="grid grid-cols-2 gap-2.5">
                   <F label="Case Study Title" className="col-span-2">
                     <input
-                      className="field text-xs font-semibold"
+                      className="field text-base font-semibold sm:text-xs"
                       value={doc.title}
                       onChange={(e) =>
                         setDoc({ ...doc, title: e.target.value })
@@ -898,7 +885,7 @@ export function CaseStudyBuilder({
                   </F>
                   <F label="Subtitle / Client & Scope" className="col-span-2">
                     <input
-                      className="field text-xs"
+                      className="field text-base sm:text-xs"
                       value={doc.subtitle}
                       onChange={(e) =>
                         setDoc({ ...doc, subtitle: e.target.value })
@@ -923,7 +910,7 @@ export function CaseStudyBuilder({
                           type="button"
                           onClick={() => setDoc({ ...doc, theme: id })}
                           className={cn(
-                            "rounded-full border px-2.5 py-1 text-[0.7rem] font-medium transition-colors",
+                            "rounded-lg border px-2.5 py-1 text-[0.7rem] font-medium transition-colors",
                             doc.theme === id
                               ? "border-primary bg-primary text-primary-foreground"
                               : "border-border text-muted-foreground hover:text-foreground",
@@ -951,7 +938,7 @@ export function CaseStudyBuilder({
                           type="button"
                           onClick={() => setDoc({ ...doc, aspect: id })}
                           className={cn(
-                            "font-num rounded-full border px-2.5 py-1 text-[0.7rem] font-medium transition-colors",
+                            "font-num rounded-lg border px-2.5 py-1 text-[0.7rem] font-medium transition-colors",
                             doc.aspect === id
                               ? "border-primary bg-primary text-primary-foreground"
                               : "border-border text-muted-foreground hover:text-foreground",
@@ -973,7 +960,7 @@ export function CaseStudyBuilder({
                     <button
                       type="button"
                       onClick={handleAutoArrange}
-                      className="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/12 px-2.5 py-1 text-[0.7rem] font-semibold text-primary hover:bg-primary hover:text-primary-foreground"
+                      className="inline-flex items-center gap-1 rounded-lg border border-primary/40 bg-primary/12 px-2.5 py-1 text-[0.7rem] font-semibold text-primary hover:bg-primary hover:text-primary-foreground"
                     >
                       <Sparkles className="h-3 w-3" />
                       Auto-Build Template
@@ -1026,7 +1013,7 @@ export function CaseStudyBuilder({
                         <div className="space-y-2">
                           <div className="flex items-center gap-1.5">
                             <input
-                              className="field flex-1 text-xs font-semibold"
+                              className="field flex-1 text-base font-semibold sm:text-xs"
                               placeholder={
                                 block.type === "header"
                                   ? "Header title"
@@ -1073,7 +1060,7 @@ export function CaseStudyBuilder({
                             )}
                           </div>
                           <input
-                            className="field text-xs"
+                            className="field text-base sm:text-xs"
                             placeholder={
                               block.type === "header"
                                 ? "Subheadline / scope"
@@ -1089,7 +1076,7 @@ export function CaseStudyBuilder({
 
                       {block.type === "paragraph" && (
                         <textarea
-                          className="field min-h-20 text-xs"
+                          className="field min-h-20 text-base sm:text-xs"
                           value={block.text ?? ""}
                           onChange={(e) =>
                             updateBlock(block.id, { text: e.target.value })
@@ -1100,7 +1087,7 @@ export function CaseStudyBuilder({
                       {block.type === "quote" && (
                         <div className="space-y-2">
                           <input
-                            className="field text-xs font-semibold"
+                            className="field text-base font-semibold sm:text-xs"
                             placeholder="Callout label"
                             value={block.title ?? ""}
                             onChange={(e) =>
@@ -1108,7 +1095,7 @@ export function CaseStudyBuilder({
                             }
                           />
                           <textarea
-                            className="field min-h-16 text-xs"
+                            className="field min-h-16 text-base sm:text-xs"
                             value={block.text ?? ""}
                             onChange={(e) =>
                               updateBlock(block.id, { text: e.target.value })
@@ -1122,7 +1109,7 @@ export function CaseStudyBuilder({
                           {(block.stats ?? []).map((st, sIdx) => (
                             <div key={sIdx} className="space-y-1">
                               <input
-                                className="field h-7 text-[0.68rem] uppercase text-muted-foreground"
+                                className="field h-9 text-base uppercase text-muted-foreground sm:h-7 sm:text-[0.68rem]"
                                 value={st.label}
                                 onChange={(e) => {
                                   const next = [...(block.stats ?? [])];
@@ -1131,7 +1118,7 @@ export function CaseStudyBuilder({
                                 }}
                               />
                               <input
-                                className="field h-8 text-xs font-semibold"
+                                className="field h-9 text-base font-semibold sm:h-8 sm:text-xs"
                                 value={st.value}
                                 onChange={(e) => {
                                   const next = [...(block.stats ?? [])];
@@ -1179,7 +1166,7 @@ export function CaseStudyBuilder({
                             </div>
                           )}
                           <input
-                            className="field text-xs"
+                            className="field text-base sm:text-xs"
                             placeholder="Image caption"
                             value={block.caption ?? ""}
                             onChange={(e) =>
@@ -1355,22 +1342,14 @@ export function CaseStudyBuilder({
                       return wrap(
                         <div
                           className={cn(
-                            "rounded-2xl border-l-4 border border-current/15 p-4",
+                            "rounded-2xl border border-current/15 p-4",
                             cardSurface,
                           )}
-                          style={{
-                            borderLeftColor:
-                              doc.theme === "paper"
-                                ? "#b57c16"
-                                : doc.theme === "slate"
-                                  ? "#59c19c"
-                                  : "#e2b857",
-                          }}
                         >
                           {block.title && (
                             <p
                               className={cn(
-                                "font-num mb-1 text-[0.68rem] font-bold uppercase tracking-wider",
+                                "font-num mb-1.5 text-[0.68rem] font-bold uppercase tracking-wider",
                                 accentText,
                               )}
                             >
@@ -1378,6 +1357,15 @@ export function CaseStudyBuilder({
                             </p>
                           )}
                           <p className="font-display text-sm italic leading-relaxed opacity-90">
+                            <span
+                              aria-hidden="true"
+                              className={cn(
+                                "mr-1.5 font-serif text-base not-italic",
+                                accentText,
+                              )}
+                            >
+                              “
+                            </span>
                             {block.text}
                           </p>
                         </div>,
@@ -1476,7 +1464,7 @@ export function CaseStudyBuilder({
 
           <DragOverlay>
             {activeDrag ? (
-              <div className="rounded-xl border border-primary bg-background/95 px-3 py-1.5 text-xs font-semibold text-foreground shadow-2xl backdrop-blur-md">
+              <div className="rounded-xl border border-primary bg-popover px-3 py-1.5 text-xs font-semibold text-foreground shadow-2xl">
                 {activeDrag.kind === "block"
                   ? `Moving ${activeDrag.type.toUpperCase()} block`
                   : activeDrag.kind === "palette"

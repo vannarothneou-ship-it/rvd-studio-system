@@ -1,0 +1,145 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  handleSupabaseRequest,
+  resetSupabaseRateLimitsForTest,
+  sanitizeAttachmentObjectPath,
+} from "./supabase-server";
+
+describe("supabase-server proxy", () => {
+  afterEach(() => {
+    resetSupabaseRateLimitsForTest();
+    vi.restoreAllMocks();
+  });
+
+  it("returns unconfigured status cleanly on GET without exposing secrets", async () => {
+    const res = await handleSupabaseRequest(
+      new Request("https://rvd-studio-system.vercel.app/api/supabase", {
+        method: "GET",
+      }),
+      {},
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      ok: boolean;
+      configured: boolean;
+      storageBucket: string;
+    };
+    expect(body.ok).toBe(true);
+    expect(body.configured).toBe(false);
+    expect(body.storageBucket).toBe("rothvan-attachments");
+    const rawText = JSON.stringify(body);
+    expect(rawText).not.toContain("SUPABASE_ANON_KEY");
+    expect(rawText).not.toContain("SUPABASE_SERVICE_ROLE_KEY");
+  });
+
+  it("rejects mismatched CORS origin requests with 403", async () => {
+    const res = await handleSupabaseRequest(
+      new Request("https://rvd-studio-system.vercel.app/api/supabase", {
+        method: "POST",
+        headers: {
+          host: "rvd-studio-system.vercel.app",
+          origin: "https://evil.example.com",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ action: "pullSnapshot" }),
+      }),
+      {
+        SUPABASE_URL: "https://demo.supabase.co",
+        SUPABASE_ANON_KEY: "anon-demo-key",
+        APP_URL: "https://rvd-studio-system.vercel.app",
+      },
+    );
+    expect(res.status).toBe(403);
+  });
+
+  it("requires a Bearer token for pushSnapshot / pullSnapshot", async () => {
+    const res = await handleSupabaseRequest(
+      new Request("https://rvd-studio-system.vercel.app/api/supabase", {
+        method: "POST",
+        headers: {
+          host: "rvd-studio-system.vercel.app",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ action: "pullSnapshot" }),
+      }),
+      {
+        SUPABASE_URL: "https://demo.supabase.co",
+        SUPABASE_ANON_KEY: "anon-demo-key",
+      },
+    );
+    expect(res.status).toBe(401);
+  });
+
+  it("sanitizes storage object paths and rejects traversal attempts", () => {
+    const valid = sanitizeAttachmentObjectPath(
+      "550e8400-e29b-41d4-a716-446655440000",
+      "receipt-001.jpg",
+    );
+    expect(valid).toBe("550e8400-e29b-41d4-a716-446655440000/receipt-001.jpg");
+
+    expect(
+      sanitizeAttachmentObjectPath(
+        "550e8400-e29b-41d4-a716-446655440000",
+        "../secret.json",
+      ),
+    ).toBeNull();
+    expect(
+      sanitizeAttachmentObjectPath(
+        "550e8400-e29b-41d4-a716-446655440000",
+        "folder/file.png",
+      ),
+    ).toBeNull();
+    expect(sanitizeAttachmentObjectPath("bad-user", "ok.png")).toBeNull();
+  });
+
+  it("verifies authenticated user via Supabase Auth and enforces RLS Bearer forwarding on pushSnapshot", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: "550e8400-e29b-41d4-a716-446655440000",
+            email: "roth@rothvan.studio",
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify([{ updated_at: "2026-11-28T10:00:00Z" }]), {
+          status: 201,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+
+    const res = await handleSupabaseRequest(
+      new Request("https://rvd-studio-system.vercel.app/api/supabase", {
+        method: "POST",
+        headers: {
+          host: "rvd-studio-system.vercel.app",
+          authorization: "Bearer user-jwt-token-xyz",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          action: "pushSnapshot",
+          schemaVersion: 5,
+          snapshot: { clients: [], expenses: [] },
+        }),
+      }),
+      {
+        SUPABASE_URL: "https://demo.supabase.co",
+        SUPABASE_ANON_KEY: "anon-demo-key",
+      },
+    );
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { ok: boolean; userId: string };
+    expect(body.ok).toBe(true);
+    expect(body.userId).toBe("550e8400-e29b-41d4-a716-446655440000");
+
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    const secondCallInit = fetchSpy.mock.calls[1]?.[1];
+    expect(
+      (secondCallInit?.headers as Record<string, string>)?.["authorization"],
+    ).toBe("Bearer user-jwt-token-xyz");
+  });
+});
