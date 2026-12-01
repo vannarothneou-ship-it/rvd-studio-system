@@ -14,9 +14,6 @@ import {
 } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
 import {
-  ArrowDown,
-  ArrowUp,
-  Briefcase,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -26,17 +23,14 @@ import {
   EyeOff,
   FilePlus2,
   FileText,
-  FolderKanban,
   GripVertical,
   ImagePlus,
-  Layers,
   Maximize2,
   Pencil,
   Plus,
   Share2,
   Trash2,
   Upload,
-  Users,
   Wallet,
   Wand2,
 } from "lucide-react";
@@ -1906,43 +1900,7 @@ function Editor() {
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Link
-              to="/invoices"
-              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 py-1 text-xs font-medium text-muted-foreground whitespace-nowrap shrink-0 transition-colors hover:border-primary/50 hover:text-foreground"
-            >
-              <FileText className="h-3 w-3" />
-              Documents
-            </Link>
-            <Link
-              to="/projects"
-              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 py-1 text-xs font-medium text-muted-foreground whitespace-nowrap shrink-0 transition-colors hover:border-primary/50 hover:text-foreground"
-            >
-              <FolderKanban className="h-3 w-3" />
-              Projects
-            </Link>
-            <Link
-              to="/clients"
-              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 py-1 text-xs font-medium text-muted-foreground whitespace-nowrap shrink-0 transition-colors hover:border-primary/50 hover:text-foreground"
-            >
-              <Users className="h-3 w-3" />
-              Clients
-            </Link>
-            <Link
-              to="/services"
-              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 py-1 text-xs font-medium text-muted-foreground whitespace-nowrap shrink-0 transition-colors hover:border-primary/50 hover:text-foreground"
-            >
-              <Layers className="h-3 w-3" />
-              Services
-            </Link>
-            <Link
-              to="/finance"
-              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 py-1 text-xs font-medium text-muted-foreground whitespace-nowrap shrink-0 transition-colors hover:border-primary/50 hover:text-foreground"
-            >
-              <Briefcase className="h-3 w-3" />
-              Finance
-            </Link>
-          </div>
+
         </div>
       </Glass>
 
@@ -2278,34 +2236,14 @@ function DraggableLineItemRow({
           </button>
           <span className="label-mono">Item {index + 1}</span>
         </div>
-        <div className="flex gap-1">
-          <button
-            type="button"
-            disabled={index === 0}
-            onClick={() => onMove(-1)}
-            className="rounded-lg p-1.5 hover:bg-accent disabled:opacity-35"
-            aria-label="Move up"
-          >
-            <ArrowUp className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            disabled={index === totalItems - 1}
-            onClick={() => onMove(1)}
-            className="rounded-lg p-1.5 hover:bg-accent disabled:opacity-35"
-            aria-label="Move down"
-          >
-            <ArrowDown className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={onRemove}
-            className="rounded-lg p-1.5 text-destructive hover:bg-destructive/10"
-            aria-label="Remove"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={onRemove}
+          className="rounded-lg p-1.5 text-destructive hover:bg-destructive/10"
+          aria-label="Remove item"
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+        </button>
       </div>
       <div className="grid gap-2">
         <input
