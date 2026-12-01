@@ -1,0 +1,403 @@
+From 3cfce43702e4942c2b293a4656ec06a5ab66524e Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 1 Dec 2026 09:55:39 +0000
+Subject: [PATCH] Fix invoice editor crash and make invoice money exact
+
+- invoices.$id: import ArrowUp (ReferenceError whenever an invoice has images; tsc error on main)
+- store: invoiceTotals/lineTotal round per line and total to the currency's minor unit (cents / whole riel); invoicePaid rounds cross-currency payments
+- docs: InvoiceDoc, AgreementDoc and the editor print lineTotal() so lines sum to the total
+- Bakong: read fresh balance, dedupe by reference, convert currency instead of assuming a full-balance payment, surface ledger rejections instead of 'network error'
+- package.json: declare @testing-library/dom (peer of RTL 16)
+- tests: invoice-money.test.ts (8 cases)
+---
+ package.json                       |   1 +
+ src/components/rv/AgreementDoc.tsx |   5 +-
+ src/components/rv/InvoiceDoc.tsx   |   3 +-
+ src/lib/invoice-money.test.ts      | 133 +++++++++++++++++++++++++++++
+ src/lib/store.ts                   |  43 ++++++++--
+ src/routes/invoices.$id.tsx        |  60 ++++++++++---
+ 6 files changed, 223 insertions(+), 22 deletions(-)
+ create mode 100644 src/lib/invoice-money.test.ts
+
+diff --git a/package.json b/package.json
+index e277763..3ae6043 100644
+--- a/package.json
++++ b/package.json
+@@ -86,6 +86,7 @@
+   "devDependencies": {
+     "@eslint/js": "^9.32.0",
+     "@lovable.dev/vite-tanstack-config": "2.27.1",
++    "@testing-library/dom": "^10.4.0",
+     "@testing-library/jest-dom": "^6.6.0",
+     "@testing-library/react": "^16.0.0",
+     "@types/node": "^22.16.5",
+diff --git a/src/components/rv/AgreementDoc.tsx b/src/components/rv/AgreementDoc.tsx
+index b3e2017..a76d1ec 100644
+--- a/src/components/rv/AgreementDoc.tsx
++++ b/src/components/rv/AgreementDoc.tsx
+@@ -1,5 +1,6 @@
+ import {
+   invoiceTotals,
++  lineTotal,
+   longDate,
+   money,
+   type DB,
+@@ -46,7 +47,7 @@ export function buildAgreementClauses(inv: Invoice, db: DB): Clause[] {
+   const scopeLines = inv.items
+     .map((item, idx) => {
+       const unitPrice = money(item.price, inv.currency);
+-      const lineTotal = money(item.qty * item.price, inv.currency);
++      const lineAmount = money(lineTotal(item, inv.currency), inv.currency);
+       const scopeDetail = item.scope?.trim()
+         ? item.scope
+             .split("\n")
+@@ -54,7 +55,7 @@ export function buildAgreementClauses(inv: Invoice, db: DB): Clause[] {
+             .filter(Boolean)
+             .join(" · ")
+         : "Deliverables and specifications as confirmed in writing.";
+-      return `${idx + 1}. ${item.description || "Design deliverable"} (Qty: ${item.qty} × ${unitPrice} = ${lineTotal} · Est. timeline: ${item.timeline || "As agreed"})\n   Scope & Deliverables: ${scopeDetail}`;
++      return `${idx + 1}. ${item.description || "Design deliverable"} (Qty: ${item.qty} × ${unitPrice} = ${lineAmount} · Est. timeline: ${item.timeline || "As agreed"})\n   Scope & Deliverables: ${scopeDetail}`;
+     })
+     .join("\n\n");
+ 
+diff --git a/src/components/rv/InvoiceDoc.tsx b/src/components/rv/InvoiceDoc.tsx
+index 767806b..cc6d88d 100644
+--- a/src/components/rv/InvoiceDoc.tsx
++++ b/src/components/rv/InvoiceDoc.tsx
+@@ -1,6 +1,7 @@
+ import {
+   documentKind,
+   invoiceTotals,
++  lineTotal,
+   invoiceView,
+   longDate,
+   money,
+@@ -156,7 +157,7 @@ export function InvoiceDoc({ inv, db }: { inv: Invoice; db: DB }) {
+                       {money(it.price, cur)}
+                     </td>
+                     <td className="py-2.5 text-right font-semibold">
+-                      {money(it.qty * it.price, cur)}
++                      {money(lineTotal(it, cur), cur)}
+                     </td>
+                   </>
+                 )}
+diff --git a/src/lib/invoice-money.test.ts b/src/lib/invoice-money.test.ts
+new file mode 100644
+index 0000000..476c3e6
+--- /dev/null
++++ b/src/lib/invoice-money.test.ts
+@@ -0,0 +1,133 @@
++import { describe, expect, it } from "vitest";
++import {
++  invoicePaid,
++  invoiceStatus,
++  invoiceTotals,
++  lineTotal,
++  type Invoice,
++  type Payment,
++} from "./store";
++
++const inv = (over: Partial<Invoice>): Invoice =>
++  ({
++    id: "inv-1",
++    kind: "Invoice",
++    currency: "USD",
++    items: [],
++    discount: 0,
++    sent: true,
++    due: "2099-01-01",
++    exchangeRate: 4100,
++    ...over,
++  }) as unknown as Invoice;
++
++const pay = (over: Partial<Payment>): Payment =>
++  ({
++    id: "p",
++    invoiceId: "inv-1",
++    amount: 0,
++    currency: "USD",
++    ...over,
++  }) as Payment;
++
++describe("invoice money is exact to the currency's smallest unit", () => {
++  it("never produces float artefacts (3 x $0.10)", () => {
++    const t = invoiceTotals(
++      inv({ items: [{ qty: 3, price: 0.1 }] as Invoice["items"] }),
++    );
++    expect(t.total).toBe(0.3);
++    expect(t.subtotal).toBe(0.3);
++  });
++
++  it("rounds to whole cents instead of leaving sub-cent totals", () => {
++    const t = invoiceTotals(
++      inv({
++        items: [
++          { qty: 3, price: 0.1 },
++          { qty: 1.1, price: 19.99 },
++        ] as Invoice["items"],
++        discount: 7.5,
++      }),
++    );
++    // 0.30 + 21.99 = 22.29; 7.5% = 1.67175 -> 1.67; total 20.62
++    expect(t).toEqual({ subtotal: 22.29, discountAmt: 1.67, total: 20.62 });
++  });
++
++  it("keeps KHR invoices in whole riel (no ៛617.25)", () => {
++    const t = invoiceTotals(
++      inv({
++        currency: "KHR",
++        items: [{ qty: 1, price: 12345 }] as Invoice["items"],
++        discount: 5,
++      }),
++    );
++    expect(Number.isInteger(t.total)).toBe(true);
++    expect(Number.isInteger(t.discountAmt)).toBe(true);
++    expect(t.subtotal - t.discountAmt).toBe(t.total);
++  });
++
++  it("printed lines always add up to the printed subtotal", () => {
++    const items = [
++      { qty: 1.1, price: 19.99 },
++      { qty: 2.5, price: 3.33 },
++      { qty: 3, price: 0.1 },
++    ] as Invoice["items"];
++    const sumOfLines = Math.round(
++      items.reduce((s, it) => s + lineTotal(it, "USD") * 100, 0),
++    );
++    expect(invoiceTotals(inv({ items })).subtotal * 100).toBeCloseTo(
++      sumOfLines,
++      6,
++    );
++  });
++
++  it("clamps negative qty/price and absurd discounts", () => {
++    const t = invoiceTotals(
++      inv({
++        items: [
++          { qty: -2, price: 50 },
++          { qty: 1, price: 10 },
++        ] as Invoice["items"],
++        discount: 250,
++      }),
++    );
++    expect(t.subtotal).toBe(10);
++    expect(t.total).toBe(0);
++  });
++});
++
++describe("paid status on KHR invoices", () => {
++  it("is Paid when the customer pays the whole-riel total shown on the invoice", () => {
++    const i = inv({
++      currency: "KHR",
++      items: [{ qty: 1, price: 12345 }] as Invoice["items"],
++      discount: 5,
++    });
++    const { total } = invoiceTotals(i);
++    expect(invoiceStatus(i, total)).toBe("Paid");
++  });
++
++  it("rounds a USD payment applied to a KHR invoice to whole riel", () => {
++    const i = inv({
++      currency: "KHR",
++      items: [{ qty: 1, price: 100000 }] as Invoice["items"],
++    });
++    const paid = invoicePaid(
++      i,
++      [pay({ amount: 7.77, currency: "USD", exchangeRate: 4123 })],
++      4100,
++    );
++    expect(Number.isInteger(paid)).toBe(true);
++  });
++
++  it("sums split USD payments without drift (3 x 33.33 = 99.99)", () => {
++    const i = inv({ items: [{ qty: 1, price: 99.99 }] as Invoice["items"] });
++    const paid = invoicePaid(
++      i,
++      [1, 2, 3].map(() => pay({ amount: 33.33 })),
++      4100,
++    );
++    expect(paid).toBe(99.99);
++    expect(invoiceStatus(i, paid)).toBe("Paid");
++  });
++});
+diff --git a/src/lib/store.ts b/src/lib/store.ts
+index e660aa0..df6b8ba 100644
+--- a/src/lib/store.ts
++++ b/src/lib/store.ts
+@@ -1,8 +1,12 @@
+ import { useSyncExternalStore } from "react";
+ import {
++  applyDiscountMinor,
+   buildMinorFxSnapshot,
+   formatCompactMinorMoney,
+   formatMinorMoney,
++  fromMinorUnits,
++  normalizeMajorAmount,
++  sumMinor,
+   toMinorUnits,
+ } from "./money";
+ import type {
+@@ -1556,15 +1560,34 @@ export function nextInvoiceNo(
+     ) + 1;
+   return prefix + String(n).padStart(2, "0");
+ }
+-export function invoiceTotals(inv: Pick<Invoice, "items" | "discount">) {
+-  const subtotal = inv.items.reduce(
+-    (s, it) =>
+-      s + Math.max(0, Number(it.qty) || 0) * Math.max(0, Number(it.price) || 0),
+-    0,
++/**
++ * One line item's amount, rounded to the currency's smallest unit (cents for
++ * USD, whole riel for KHR). Printed line amounts and the invoice total must
++ * both come from this so the lines on the page always add up to the total.
++ */
++export function lineTotal(
++  item: { qty: number; price: number },
++  currency: Currency = "USD",
++): number {
++  const qty = Math.max(0, Number(item.qty) || 0);
++  const price = Math.max(0, Number(item.price) || 0);
++  return fromMinorUnits(toMinorUnits(qty * price, currency), currency);
++}
++
++export function invoiceTotals(
++  inv: Pick<Invoice, "items" | "discount"> & { currency?: Currency },
++) {
++  const currency: Currency = inv.currency ?? "USD";
++  const subtotalMinor = sumMinor(
++    inv.items.map((it) => toMinorUnits(lineTotal(it, currency), currency)),
+   );
+   const pct = Math.min(100, Math.max(0, Number(inv.discount) || 0));
+-  const discountAmt = subtotal * (pct / 100);
+-  return { subtotal, discountAmt, total: subtotal - discountAmt };
++  const { discountMinor, totalMinor } = applyDiscountMinor(subtotalMinor, pct);
++  return {
++    subtotal: fromMinorUnits(subtotalMinor, currency),
++    discountAmt: fromMinorUnits(discountMinor, currency),
++    total: fromMinorUnits(totalMinor, currency),
++  };
+ }
+ export function safeKhrRate(rate?: number | null): number {
+   return typeof rate === "number" && Number.isFinite(rate) && rate > 0
+@@ -1787,9 +1810,11 @@ export function invoicePaid(inv: Invoice, payments: Payment[], rate: number) {
+         ? p.amount
+         : inv.currency === "USD"
+           ? recordToUSD(p, payRate)
+-          : p.amount * payRate;
++          : Math.round(p.amount * payRate);
+   }
+-  return sum;
++  return inv.currency === "KHR"
++    ? Math.round(sum)
++    : normalizeMajorAmount(sum, "USD");
+ }
+ export const documentKind = (inv: Invoice): DocumentType =>
+   inv.kind ?? "Invoice";
+diff --git a/src/routes/invoices.$id.tsx b/src/routes/invoices.$id.tsx
+index d79d2e0..8c3fc59 100644
+--- a/src/routes/invoices.$id.tsx
++++ b/src/routes/invoices.$id.tsx
+@@ -14,6 +14,7 @@ import {
+ } from "@dnd-kit/core";
+ import { CSS } from "@dnd-kit/utilities";
+ import {
++  ArrowUp,
+   CheckCircle2,
+   ChevronDown,
+   ChevronUp,
+@@ -86,6 +87,7 @@ import {
+   type Payment,
+   type PaymentMode,
+   type PaymentStatusOverride,
++  lineTotal,
+ } from "@/lib/store";
+ import { showUndoToast } from "@/lib/undo";
+ import { cn } from "@/lib/utils";
+@@ -1614,12 +1616,39 @@ function Editor() {
+                 billNumber={draft.no}
+                 isPaidInFull={v.balance <= 0.005}
+                 onPaymentDetected={(tx) => {
+-                  if (v.balance <= 0.005) return;
+-                  if (!draft.sent) save({ sent: true });
+-                  const amt = Math.min(
+-                    v.balance,
+-                    tx.currency === draft.currency ? tx.amount : v.balance,
++                  // Read fresh state: `v` can be stale if the bank check took a
++                  // few seconds and another payment was recorded meanwhile.
++                  const fresh = getDB();
++                  const freshInv = fresh.invoices.find(
++                    (i) => i.id === draft.id,
+                   );
++                  if (!freshInv) return;
++                  const balance = invoiceView(freshInv, fresh).balance;
++                  if (balance <= 0.005) return;
++                  // Never record the same bank confirmation twice.
++                  if (
++                    fresh.payments.some(
++                      (p) =>
++                        p.invoiceId === draft.id &&
++                        p.reference === tx.reference,
++                    )
++                  ) {
++                    toast.message("This KHQR payment is already recorded.");
++                    return;
++                  }
++                  const rate = safeKhrRate(
++                    draft.exchangeRate ?? db.settings.khrRate,
++                  );
++                  // Convert what the bank actually received into the invoice
++                  // currency instead of assuming it paid the full balance.
++                  const received =
++                    tx.currency === draft.currency
++                      ? tx.amount
++                      : draft.currency === "KHR"
++                        ? Math.round(tx.amount * rate)
++                        : Math.round((tx.amount / rate) * 100) / 100;
++                  const amt = Math.min(balance, received);
++                  if (!(amt > 0)) return;
+                   const paymentId = uid();
+                   const nextPayment: Payment = {
+                     id: paymentId,
+@@ -1630,15 +1659,26 @@ function Editor() {
+                         ? Math.round(amt)
+                         : Math.round(amt * 100) / 100,
+                     currency: draft.currency,
+-                    exchangeRate: safeKhrRate(
+-                      draft.exchangeRate ?? db.settings.khrRate,
+-                    ),
++                    exchangeRate: rate,
+                     method: "KHQR",
+                     reference: tx.reference,
+                     status: "Completed",
+                     note: "KHQR verified",
+                   };
+-                  setDB((d) => recordPayment(d, nextPayment));
++                  try {
++                    if (!draft.sent) save({ sent: true });
++                    setDB((d) => recordPayment(d, nextPayment));
++                  } catch (err) {
++                    // The bank confirmed money, but the ledger refused it. Say so
++                    // plainly (with the reference) so it can be reconciled by hand.
++                    toast.error(
++                      `Bank confirmed ${tx.reference}, but it could not be recorded: ${
++                        err instanceof Error ? err.message : "unknown error"
++                      }. Add it manually under Payments.`,
++                      { duration: 12000 },
++                    );
++                    return;
++                  }
+                   showUndoToast(
+                     `KHQR payment verified & recorded (${money(nextPayment.amount, nextPayment.currency)})`,
+                     () => setDB((d) => deletePayment(d, paymentId)),
+@@ -2266,7 +2306,7 @@ function DraggableLineItemRow({
+           />
+         </div>
+         <p className="font-num text-right text-sm font-semibold">
+-          {money(item.qty * item.price, currency)}
++          {money(lineTotal(item, currency), currency)}
+         </p>
+       </div>
+     </div>
+-- 
+2.43.0
+
