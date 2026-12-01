@@ -1061,11 +1061,7 @@ function Editor() {
                         key={it.id}
                         item={it}
                         index={i}
-                        totalItems={draft.items.length}
                         currency={draft.currency}
-                        onMove={(delta) =>
-                          up({ items: move(draft.items, i, delta) })
-                        }
                         onRemove={() =>
                           up({
                             items: draft.items.filter((x) => x.id !== it.id),
@@ -1982,7 +1978,6 @@ function Editor() {
             {v.balance <= 0.005 ? "Paid in full" : "Record payment"}
           </Btn>
         )}
-
         {!isNew && (
           <Btn
             type="button"
@@ -2175,17 +2170,13 @@ function DraggableSectionChip({
 function DraggableLineItemRow({
   item,
   index,
-  totalItems,
   currency,
-  onMove,
   onRemove,
   onChange,
 }: {
   item: Item;
   index: number;
-  totalItems: number;
   currency: "USD" | "KHR";
-  onMove: (delta: -1 | 1) => void;
   onRemove: () => void;
   onChange: (patch: Partial<Item>) => void;
 }) {
