@@ -59,6 +59,38 @@ export const serviceSchema = z.object({
   tags: z.array(z.string()).optional(),
 });
 
+export const projectWorkflowStepKeySchema = z.enum([
+  "inquiry",
+  "quotation",
+  "agreement",
+  "deposit",
+  "design-iterations",
+  "client-approve",
+  "invoice",
+  "delivery-note",
+  "final-payment",
+  "deliver-file",
+  "done",
+]);
+
+export const projectWorkflowStepStatusSchema = z.enum([
+  "pending",
+  "active",
+  "completed",
+  "skipped",
+]);
+
+export const projectWorkflowSchema = z.object({
+  stepStates: z
+    .record(projectWorkflowStepKeySchema, projectWorkflowStepStatusSchema)
+    .optional(),
+  revisionCount: z.number().int().nonnegative().optional(),
+  maxIncludedRevisions: z.number().int().positive().optional(),
+  payAfterCompletion: z.boolean().optional(),
+  deliveredFileLink: z.string().optional(),
+  deliveredFileDate: z.string().optional(),
+});
+
 export const projectSchema = z.object({
   id: z.string().min(1),
   code: z.string(),
@@ -74,6 +106,7 @@ export const projectSchema = z.object({
   notes: z.string().optional(),
   media: z.array(designMediaSchema).optional(),
   featured: z.boolean().optional(),
+  workflow: projectWorkflowSchema.optional(),
 });
 
 export const taskSchema = z.object({
@@ -222,6 +255,20 @@ export const documentImageSchema = z.object({
   caption: z.string(),
 });
 
+export const paymentModeSchema = z.enum([
+  "standard",
+  "deposit",
+  "pay-upon-completion",
+]);
+
+export const paymentStatusOverrideSchema = z.enum([
+  "Auto",
+  "Unpaid",
+  "Pay Upon Completion",
+  "Partially Paid",
+  "Paid",
+]);
+
 export const documentSchema = z.object({
   id: z.string().min(1),
   no: z.string(),
@@ -252,6 +299,9 @@ export const documentSchema = z.object({
   clientSignature: z.string().optional(),
   deliveryMethod: z.string().optional(),
   deliveryLink: z.string().optional(),
+  paymentMode: paymentModeSchema.optional(),
+  paymentStatusOverride: paymentStatusOverrideSchema.optional(),
+  sectionOrder: z.array(z.string()).optional(),
 });
 
 export const fileRecordSchema = z.object({
@@ -376,6 +426,14 @@ export const activityLogSchema = z.object({
   summary: z.string(),
 });
 
+export const paymentStatusSchema = z.enum([
+  "Completed",
+  "Pending",
+  "Deposit",
+  "Final Balance",
+  "Partial",
+]);
+
 export const paymentRecordSchema = z.object({
   id: z.string().min(1),
   invoiceId: z.string().min(1),
@@ -388,6 +446,8 @@ export const paymentRecordSchema = z.object({
   usdMinor: z.number().int().nonnegative(),
   method: z.string(),
   reference: z.string().default(""),
+  status: paymentStatusSchema.optional(),
+  note: z.string().optional(),
 });
 
 export const attachmentSchema = fileRecordSchema;

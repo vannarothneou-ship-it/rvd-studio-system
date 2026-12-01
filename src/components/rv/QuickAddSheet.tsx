@@ -727,30 +727,38 @@ export function QuickAddSheet() {
                 className="field h-11 text-base sm:text-sm"
               />
               <div className="grid grid-cols-2 gap-2.5">
-                <div className="relative min-w-0">
-                  <select
-                    value={cardMethod}
-                    onChange={(e) => setCardMethod(e.target.value)}
-                    aria-label="Payment method"
-                    className="field h-11 w-full cursor-pointer appearance-none pr-9 text-base sm:text-sm"
-                  >
-                    <option value="Debit">Debit</option>
-                    <option value="Credit">Credit</option>
-                    <option value="ABA">ABA</option>
-                    <option value="Cash">Cash</option>
-                  </select>
-                  <ChevronDown
-                    aria-hidden="true"
-                    className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                <label className="block space-y-1">
+                  <span className="label-mono block text-[0.65rem]">
+                    Method
+                  </span>
+                  <div className="relative min-w-0">
+                    <select
+                      value={cardMethod}
+                      onChange={(e) => setCardMethod(e.target.value)}
+                      aria-label="Payment method"
+                      className="field h-11 w-full cursor-pointer appearance-none pr-9 text-base sm:text-sm"
+                    >
+                      <option value="Debit">Debit</option>
+                      <option value="Credit">Credit</option>
+                      <option value="ABA">ABA</option>
+                      <option value="Cash">Cash</option>
+                    </select>
+                    <ChevronDown
+                      aria-hidden="true"
+                      className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                    />
+                  </div>
+                </label>
+                <label className="block space-y-1">
+                  <span className="label-mono block text-[0.65rem]">Date</span>
+                  <input
+                    type="date"
+                    aria-label="Transaction date"
+                    value={date}
+                    onChange={(e) => setDate(e.target.value)}
+                    className="field font-num h-11 w-full min-w-0 text-base sm:text-sm [&::-webkit-calendar-picker-indicator]:ml-1 [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-65 [&::-webkit-calendar-picker-indicator]:hover:opacity-100"
                   />
-                </div>
-                <input
-                  type="date"
-                  aria-label="Transaction date"
-                  value={date}
-                  onChange={(e) => setDate(e.target.value)}
-                  className="field font-num h-11 min-w-0 text-base sm:text-sm [&::-webkit-calendar-picker-indicator]:ml-1 [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-65 [&::-webkit-calendar-picker-indicator]:hover:opacity-100"
-                />
+                </label>
               </div>
             </div>
 

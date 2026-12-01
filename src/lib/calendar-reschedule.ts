@@ -174,8 +174,7 @@ export function buildCalendarReschedulePatch(
     if (!task) return null;
     const prev = { ...task };
     const span = spanDaysBetween(task.startDate, task.dueDate);
-    const due =
-      newEnd && newEnd >= newStart ? newEnd : addDays(newStart, span);
+    const due = newEnd && newEnd >= newStart ? newEnd : addDays(newStart, span);
     const nextTask = {
       ...task,
       startDate: newStart,
@@ -183,7 +182,9 @@ export function buildCalendarReschedulePatch(
       completedDate: task.status === "Completed" ? due : task.completedDate,
     };
     return {
-      changed: prev.startDate !== nextTask.startDate || prev.dueDate !== nextTask.dueDate,
+      changed:
+        prev.startDate !== nextTask.startDate ||
+        prev.dueDate !== nextTask.dueDate,
       message: `Moved "${task.title || task.code}" to ${shortDate(newStart)}.`,
       apply: (cur) => ({
         ...cur,
@@ -201,8 +202,7 @@ export function buildCalendarReschedulePatch(
     if (!proj) return null;
     const prev = { ...proj };
     const span = spanDaysBetween(proj.start, proj.due);
-    const due =
-      newEnd && newEnd >= newStart ? newEnd : addDays(newStart, span);
+    const due = newEnd && newEnd >= newStart ? newEnd : addDays(newStart, span);
     const nextProj = { ...proj, start: newStart, due };
     return {
       changed: prev.start !== nextProj.start || prev.due !== nextProj.due,

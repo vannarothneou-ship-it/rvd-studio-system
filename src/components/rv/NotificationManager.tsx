@@ -16,7 +16,9 @@ const DAILY_BRIEF_LOCAL_KEY = "rv-daily-brief-dispatched-v1";
 function getDispatchedBriefDate(kind: "push" | "tg"): string {
   if (typeof window === "undefined") return "";
   try {
-    return window.localStorage.getItem(`${DAILY_BRIEF_LOCAL_KEY}:${kind}`) ?? "";
+    return (
+      window.localStorage.getItem(`${DAILY_BRIEF_LOCAL_KEY}:${kind}`) ?? ""
+    );
   } catch {
     return "";
   }

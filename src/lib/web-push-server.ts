@@ -302,7 +302,10 @@ export async function encryptWebPushPayload(
     uaPublicBytes,
     asPublicRaw,
   );
-  const ikm = await hmacSha256(prkKey, concatBytes(keyInfo, new Uint8Array([1])));
+  const ikm = await hmacSha256(
+    prkKey,
+    concatBytes(keyInfo, new Uint8Array([1])),
+  );
 
   const prk = await hmacSha256(salt, ikm);
   const cekInfo = enc.encode("Content-Encoding: aes128gcm\0\x01");
@@ -357,7 +360,8 @@ export async function handleWebPushRequest(
   const vapidPublicKey = resolveEnvValue("VAPID_PUBLIC_KEY", envObj);
   const vapidPrivateKey = resolveEnvValue("VAPID_PRIVATE_KEY", envObj);
   const vapidSubject =
-    resolveEnvValue("VAPID_SUBJECT", envObj) || "mailto:rothvandesign@gmail.com";
+    resolveEnvValue("VAPID_SUBJECT", envObj) ||
+    "mailto:rothvandesign@gmail.com";
   const configured = Boolean(vapidPublicKey && vapidPrivateKey);
 
   if (request.method === "GET") {

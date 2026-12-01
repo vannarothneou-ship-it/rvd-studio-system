@@ -462,7 +462,24 @@ function Invoices() {
                                 <span className="font-num text-xs font-semibold text-foreground">
                                   {i.no}
                                 </span>
-                                <Pill s={v.status} />
+                                <div className="flex flex-wrap items-center justify-end gap-1">
+                                  <Pill
+                                    s={
+                                      isInvoice(i) &&
+                                      v.status !== "Draft" &&
+                                      v.status !== "Overdue"
+                                        ? v.paymentStatusLabel
+                                        : v.status
+                                    }
+                                  />
+                                  {isInvoice(i) &&
+                                    v.status === "Overdue" &&
+                                    (v.paidPct > 0 ||
+                                      v.paymentStatusLabel ===
+                                        "Pay Upon Completion") && (
+                                      <Pill s={v.paymentStatusLabel} />
+                                    )}
+                                </div>
                               </div>
                               <p className="mt-1 truncate text-xs text-muted-foreground">
                                 {documentKind(i)} · {c?.name ?? "No client"}
@@ -576,7 +593,22 @@ function Invoices() {
                                   </p>
                                 )}
                               </Link>
-                              <Pill s={v.status} />
+                              <Pill
+                                s={
+                                  isInvoice(i) &&
+                                  v.status !== "Draft" &&
+                                  v.status !== "Overdue"
+                                    ? v.paymentStatusLabel
+                                    : v.status
+                                }
+                              />
+                              {isInvoice(i) &&
+                                v.status === "Overdue" &&
+                                (v.paidPct > 0 ||
+                                  v.paymentStatusLabel ===
+                                    "Pay Upon Completion") && (
+                                  <Pill s={v.paymentStatusLabel} />
+                                )}
                               {canPayFull && (
                                 <button
                                   type="button"

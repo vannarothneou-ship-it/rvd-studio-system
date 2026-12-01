@@ -237,12 +237,43 @@ export function InvoiceDoc({ inv, db }: { inv: Invoice; db: DB }) {
                 </span>
               </div>
               <div className="border-t border-[#bbb] pt-2">
-                <div className="text-[9pt] font-semibold">Grand Total</div>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-[9pt] font-semibold">Grand Total</div>
+                  {kind === "Invoice" && (
+                    <span className="rounded border border-[#bbb] px-1.5 py-0.5 text-[7pt] font-semibold uppercase tracking-wide text-[#444]">
+                      {v.paymentStatusLabel}
+                    </span>
+                  )}
+                </div>
                 <div className="text-[20pt] font-extrabold leading-tight">
                   {money(t.total, cur)}
                 </div>
               </div>
-              {inv.showSchedule && (
+              {kind === "Invoice" &&
+                (v.totalPaid > 0.005 ||
+                  inv.paymentMode === "pay-upon-completion") && (
+                  <div className="mt-1 space-y-0.5 border-t border-[#ddd] pt-1.5 text-[8pt]">
+                    {v.totalPaid > 0.005 && (
+                      <>
+                        <div className="flex justify-between text-[#1f6b47]">
+                          <span>Paid ({v.paidPct}%)</span>
+                          <b>−{money(v.totalPaid, cur)}</b>
+                        </div>
+                        <div className="flex justify-between font-semibold">
+                          <span>Remaining balance</span>
+                          <span>{money(v.remainingBalance, cur)}</span>
+                        </div>
+                      </>
+                    )}
+                    {inv.paymentMode === "pay-upon-completion" &&
+                      v.remainingBalance > 0.005 && (
+                        <div className="text-[7.5pt] italic grey">
+                          Payment due upon completion &amp; client approval.
+                        </div>
+                      )}
+                  </div>
+                )}
+              {inv.showSchedule && v.totalPaid <= 0.005 && (
                 <div className="text-[8pt] grey">
                   <div className="flex justify-between">
                     <span>50% deposit</span>

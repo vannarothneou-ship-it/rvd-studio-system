@@ -50,6 +50,7 @@ import {
 import { WorkspaceBalanceCard } from "@/components/rv/WorkspaceBalanceCard";
 import { useReceiptScanner } from "@/components/rv/ReceiptScannerContext";
 import { QuickStudioIncomeDrawer } from "@/components/rv/QuickTxDrawer";
+import { PaymentEditorDrawer } from "@/components/rv/PaymentEditorDrawer";
 import {
   EXPENSE_CATEGORIES,
   PROJECT_STATUSES,
@@ -69,6 +70,7 @@ import {
   needsFollowUp,
   recordPayment,
   recordToUSD,
+  restorePayment,
   safeKhrRate,
   setDB,
   shortDate,
@@ -76,11 +78,14 @@ import {
   studioFinancialSummary,
   today,
   uid,
+  updatePayment,
+  updateStudioIncome,
   useDB,
   type CashRange,
   type DB,
   type Expense,
   type Goal,
+  type Payment,
   type StudioIncome,
 } from "@/lib/store";
 import { useRememberedFilter, useUIStore } from "@/lib/ui-store";
@@ -212,6 +217,7 @@ function StudioDashboard() {
   const [expenseDraft, setExpenseDraft] = useState<Expense | null>(null);
   const [studioIncomeDraft, setStudioIncomeDraft] =
     useState<StudioIncome | null>(null);
+  const [paymentDraft, setPaymentDraft] = useState<Payment | null>(null);
   const [goalDraft, setGoalDraft] = useState<Goal | null>(null);
   const [editingLayout, setEditingLayout] = useState(false);
   const [activeTab, setActiveTab] = useRememberedFilter<string>(
@@ -372,12 +378,13 @@ function StudioDashboard() {
           const c = db.clients.find((c) => c.id === inv?.clientId);
           return {
             date: p.date,
-            title: `${c?.name ?? "Client"} · ${p.reference || "payment"}`,
-            sub: `Client payment · ${p.method}`,
+            title: `${c?.name ?? "Client"} · ${p.reference || inv?.no || "payment"}`,
+            sub: `Client payment · ${p.method}${p.status && p.status !== "Completed" ? ` · ${p.status}` : ""}`,
             amt: recordToUSD(p, r),
             kind: "in" as const,
             expense: null as DB["expenses"][number] | null,
             studioIncome: null as StudioIncome | null,
+            payment: p as Payment | null,
             invoiceId: p.invoiceId,
           };
         }),
@@ -397,6 +404,7 @@ function StudioDashboard() {
             kind: "in" as const,
             expense: null as DB["expenses"][number] | null,
             studioIncome: si,
+            payment: null as Payment | null,
             invoiceId: null as string | null,
           })),
         ...db.expenses
@@ -409,6 +417,7 @@ function StudioDashboard() {
             kind: "out" as const,
             expense: e,
             studioIncome: null as StudioIncome | null,
+            payment: null as Payment | null,
             invoiceId: null as string | null,
           })),
         ...db.invoices.filter(isInvoice).map((i) => ({
@@ -419,6 +428,7 @@ function StudioDashboard() {
           kind: "inv" as const,
           expense: null as DB["expenses"][number] | null,
           studioIncome: null as StudioIncome | null,
+          payment: null as Payment | null,
           invoiceId: i.id,
         })),
       ]
@@ -1000,7 +1010,15 @@ function StudioDashboard() {
                       )}
                     </span>
                     <div className="min-w-0 flex-1">
-                      {a.studioIncome ? (
+                      {a.payment ? (
+                        <button
+                          type="button"
+                          onClick={() => setPaymentDraft(a.payment)}
+                          className="block w-full truncate text-left text-sm font-medium hover:text-primary"
+                        >
+                          {a.title}
+                        </button>
+                      ) : a.studioIncome ? (
                         <button
                           type="button"
                           onClick={() => setStudioIncomeDraft(a.studioIncome)}
@@ -1425,10 +1443,7 @@ function StudioDashboard() {
         item={studioIncomeDraft}
         onClose={() => setStudioIncomeDraft(null)}
         onSave={(v) => {
-          setDB((d) => ({
-            ...d,
-            studioIncome: upsert(d.studioIncome ?? [], v),
-          }));
+          setDB((d) => updateStudioIncome(d, v));
           toast.success("Studio income saved.");
         }}
         onDelete={
@@ -1453,6 +1468,54 @@ function StudioDashboard() {
             : undefined
         }
       />
+
+      {paymentDraft
+        ? (() => {
+            const inv = db.invoices.find(
+              (i) => i.id === paymentDraft.invoiceId,
+            );
+            const client = db.clients.find((c) => c.id === inv?.clientId);
+            const invTotal = inv ? invoiceView(inv, db).total : 0;
+            const otherPaid = inv
+              ? db.payments
+                  .filter(
+                    (p) => p.invoiceId === inv.id && p.id !== paymentDraft.id,
+                  )
+                  .reduce((s, p) => s + p.amount, 0)
+              : 0;
+            return (
+              <PaymentEditorDrawer
+                payment={paymentDraft}
+                invoice={inv}
+                clientName={client?.name}
+                invoiceTotal={invTotal}
+                remainingWithoutSelf={
+                  inv ? Math.max(0, invTotal - otherPaid) : 0
+                }
+                isExisting
+                onClose={() => setPaymentDraft(null)}
+                onSave={(nextPay) => {
+                  try {
+                    setDB((d) => updatePayment(d, nextPay));
+                    toast.success("Payment & Studio Income updated");
+                  } catch (err) {
+                    toast.error(
+                      err instanceof Error
+                        ? err.message
+                        : "Unable to update payment",
+                    );
+                  }
+                }}
+                onDelete={(removed) => {
+                  setDB((d) => deletePayment(d, removed.id));
+                  showUndoToast("Payment deleted", () =>
+                    setDB((d) => restorePayment(d, removed)),
+                  );
+                }}
+              />
+            );
+          })()
+        : null}
 
       <GoalPlannerDrawer
         goal={goalDraft}

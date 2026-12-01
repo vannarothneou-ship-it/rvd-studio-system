@@ -1003,38 +1003,46 @@ export function QuickStudioIncomeDrawer({
           </div>
         </div>
 
-        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
-          <div className="grid grid-cols-2 gap-1 rounded-2xl border border-border bg-muted/50 p-1">
-            {["Bank Transfer", "ABA", "ACLEDA", "Cash"].map((m) => {
-              const active =
-                (draft.accountMethod || draft.method || "Bank Transfer") === m;
-              return (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() =>
-                    setDraft({ ...draft, accountMethod: m, method: m })
-                  }
-                  className={cn(
-                    "inline-flex min-h-[36px] items-center justify-center rounded-xl px-2 text-xs font-semibold transition-all active:scale-95",
-                    active
-                      ? "bg-positive text-primary-foreground shadow-xs"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  {m}
-                </button>
-              );
-            })}
+        <div className="space-y-3">
+          <div>
+            <span className="label-mono mb-1.5 block">Payment Method</span>
+            <div className="grid grid-cols-4 gap-1.5 rounded-2xl border border-border bg-muted/50 p-1">
+              {["Bank Transfer", "ABA", "ACLEDA", "Cash"].map((m) => {
+                const active =
+                  (draft.accountMethod || draft.method || "Bank Transfer") ===
+                  m;
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() =>
+                      setDraft({ ...draft, accountMethod: m, method: m })
+                    }
+                    className={cn(
+                      "inline-flex min-h-[38px] items-center justify-center rounded-xl px-2 text-xs font-semibold transition-all active:scale-95",
+                      active
+                        ? "bg-positive text-primary-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {m}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          <label className="relative inline-flex min-h-[52px] cursor-pointer items-center gap-1.5 rounded-2xl border border-border bg-muted/50 px-3.5 text-xs font-medium text-foreground">
-            <Calendar className="h-4 w-4 shrink-0 text-positive" />
+          <label className="block space-y-1.5">
+            <span className="label-mono flex items-center gap-1.5">
+              <Calendar className="h-3.5 w-3.5 text-positive" />
+              Income Date
+            </span>
             <input
               type="date"
+              aria-label="Studio income date"
               value={draft.date}
               onChange={(e) => setDraft({ ...draft, date: e.target.value })}
-              className="font-num w-[7.8rem] bg-transparent text-base outline-none sm:text-xs"
+              className="field font-num h-12 w-full rounded-2xl text-base sm:text-sm"
             />
           </label>
         </div>

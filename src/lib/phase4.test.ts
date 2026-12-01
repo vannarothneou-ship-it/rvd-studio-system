@@ -144,7 +144,7 @@ describe("Phase 4 — Auto-created payment ledger & zero double-counting", () =>
     const prof = buildProjectProfitability(db);
     expect(prof[0]?.collectedUSD).toBe(600);
 
-    const flow = buildMoneyFlowData(db, "1m", "Studio", "2026-11-30");
+    const flow = buildMoneyFlowData(db, "1m", "Studio", "2026-11");
     expect(flow.totalIncome).toBe(600);
 
     const central = computeCentralIntelligence(db, "2026-11-30");

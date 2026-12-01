@@ -300,6 +300,8 @@ function ShellInner({ children }: { children: ReactNode }) {
     }
   };
 
+  const isWideWorkspace = /^\/invoices\/[^/]+$/.test(path);
+
   return (
     <div
       onTouchStart={handleTouchStart}
@@ -378,7 +380,12 @@ function ShellInner({ children }: { children: ReactNode }) {
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Global Sticky Top Header (Mobile + Desktop) */}
         <header className="no-print sticky top-0 z-40 w-full border-b border-border bg-background/95 px-2 pt-[max(0.25rem,env(safe-area-inset-top))] backdrop-blur-md min-[375px]:px-3 sm:px-5 sm:py-2">
-          <div className="mx-auto flex h-11 max-w-6xl items-center justify-between gap-1 min-[375px]:gap-2 sm:h-10">
+          <div
+            className={cn(
+              "mx-auto flex h-11 items-center justify-between gap-1 min-[375px]:gap-2 sm:h-10",
+              isWideWorkspace ? "max-w-[1680px]" : "max-w-6xl",
+            )}
+          >
             {/* Mobile Brand + Title */}
             <Link
               to="/"
@@ -488,7 +495,8 @@ function ShellInner({ children }: { children: ReactNode }) {
         <main
           key={path}
           className={cn(
-            "mx-auto w-full max-w-6xl flex-1 px-3 pt-2.5 sm:px-5 sm:py-5",
+            "mx-auto w-full flex-1 px-3 pt-2.5 sm:px-5 sm:py-5",
+            isWideWorkspace ? "max-w-[1680px]" : "max-w-6xl",
             swipeDir > 0
               ? "page-enter-next"
               : swipeDir < 0

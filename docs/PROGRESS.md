@@ -251,3 +251,76 @@
 
 - **Phase 5 — Calendar and reminders:** Reminders with pop-up N days before (car ODO mileage, birthdays, special days), bundled editable Cambodian holiday JSON, mobile agenda view, drag to reschedule, ICS feed, and optional Telegram bot / Web Push notifications.
 
+---
+
+## Phase 5 — Calendar, Reminders, Editable Cambodia Holidays, ICS & Push Briefs (2026-12-01)
+
+### What Changed
+
+- **Bundled Editable Cambodia Holidays (`src/data/kh-holidays.json`, `kh-holidays.ts`, `HolidayEditorModal.tsx`, `schemas.ts`, `store.ts`):**
+  - Bundled fixed and movable Cambodia holidays (`2025–2028`) into typed `kh-holidays.json` with Khmer titles, descriptions, leap-day (`02-29` → `02-28`) handling, lunar ថ្ងៃសីល phases, and persisted `settings.holidayOverrides` (`hiddenIds` + `custom` overrides supporting `repeatYearly`).
+  - Built `HolidayEditorModal.tsx` supporting adding/editing/hiding/unhiding holidays, resetting to bundled defaults, and JSON import/export with validation and Undo toasts.
+  - Wired `holidayOverrides` through `DashboardCalendar.tsx`, `WorkTasksCalendar.tsx`, `calendar.tsx`, and `ics.ts`.
+- **N-Day Advance Reminders, Overdue Alerts, Car ODO Service & Deduplicated Pop-ups (`reminders.ts`, `NotificationManager.tsx`, `DashboardCalendar.tsx`, `calendar.tsx`):**
+  - Added overdue severity (`Xd late`), snooze (`+1d` via `snoozeReminder` / `snoozeCalendarEvent`), Car ODO `Service Done` advance (`recordCarOdoService`), dismiss + Undo, and window deduplication in `NotificationManager.tsx` (removing duplicate toast firing in `DashboardCalendar.tsx`).
+- **Unified Drag-to-Reschedule & Mobile Agenda Ergonomics (`calendar-reschedule.ts`, `DashboardCalendar.tsx`, `calendar.tsx`):**
+  - Extracted shared `applyCalendarReschedule` / `revertCalendarReschedule` supporting drag/resize and mobile long-press / `<CalendarClock>` BottomSheet across all 6 entity kinds (`work`, `studio`, `event`, `reminder`, `invoice`, `follow-up`) with full Undo restoration.
+  - Persisted calendar view selection via `useRememberedFilter("cal.viewMode")` and enforced `>=44px` mobile touch targets across calendar controls and header quick actions.
+- **RFC 5545 ICS Feed & Export (`ics.ts`, `ics-endpoint.ts`, `api/calendar.ics.ts`):**
+  - Added UTF-8-safe 75-octet Khmer line folding (`foldIcsLine`), `VALARM` reminder triggers, `holidayOverrides` support, dynamic `X-WR-CALNAME` honoring `?sel=0`, and `/api/calendar.ics` (`GET`/`HEAD`, `405` on unsupported methods).
+- **Web Push (RFC 8291 + VAPID ES256), Service Worker & Daily Brief Dispatch (`web-push-server.ts`, `api/web-push.ts`, `notifications.ts`, `public/sw.js`, `settings.tsx`, `CentralAiBrief.tsx`, `calendar.tsx`):**
+  - Implemented pure Web Crypto `aes128gcm` payload encryption and P-256 ECDSA VAPID JWT signing in `web-push-server.ts` + `/api/web-push` with SSRF endpoint validation, origin checks, and rate limiting.
+  - Added `dailyBriefWebPush` / `dailyBriefTelegram` toggles, `dailyBriefTime`, and server status badges in `settings.tsx`, plus 1-tap `Push Brief` and `Telegram` dispatch buttons in `calendar.tsx` and `CentralAiBrief.tsx`.
+- **Dev Server `/api/*` Routing & Date-Boundary Stability (`vite.config.ts`, `phase4.test.ts`):**
+  - Added serve-only Vite middleware (`devApiRoutesPlugin`) dispatching `/api/*` requests directly to `src/server.ts` so extensionless `api/*.ts` endpoints execute as real API handlers during `vite dev` preview instead of returning transformed ESM source.
+  - Updated `phase4.test.ts` `buildMoneyFlowData` assertion to pass explicit `"2026-11"` (`YYYY-MM`) so assertions stay deterministic across calendar month rollovers.
+
+### Files Touched
+
+- `src/data/kh-holidays.json` _(new)_
+- `src/lib/calendar-reschedule.ts` _(new)_
+- `src/lib/ics-endpoint.ts` _(new)_
+- `src/lib/web-push-server.ts` _(new)_
+- `src/lib/phase5.test.ts` _(new)_
+- `api/calendar.ics.ts` _(new)_
+- `api/web-push.ts` _(new)_
+- `src/components/rv/HolidayEditorModal.tsx` _(new)_
+- `src/lib/schemas.ts`
+- `src/lib/store.ts`
+- `src/lib/kh-holidays.ts`
+- `src/lib/reminders.ts`
+- `src/lib/calendar-derived.ts`
+- `src/lib/ics.ts`
+- `src/lib/notifications.ts`
+- `src/lib/phase4.test.ts`
+- `src/components/rv/NotificationManager.tsx`
+- `src/components/rv/DashboardCalendar.tsx`
+- `src/components/rv/WorkTasksCalendar.tsx`
+- `src/components/rv/CentralAiBrief.tsx`
+- `src/routes/calendar.tsx`
+- `src/routes/settings.tsx`
+- `src/server.ts`
+- `vite.config.ts`
+- `public/sw.js`
+- `.env.example`
+- `docs/PROGRESS.md`
+- `docs/QA.md`
+
+### Tests Run
+
+- `npx prettier --write` on all touched files — PASS
+- `npx tsc --noEmit` — PASS (`0` errors)
+- `lint_applet` (`eslint .`) — PASS (`0` errors)
+- `npx vitest run` — PASS (`30` test files, `210` tests)
+- `compile_applet` (`vite build`) — PASS (`0` secrets in `.output/public`)
+- Live dev server HTTP smoke check (`/`, `/calendar`, `/settings`, `/api/calendar.ics`, `/api/telegram-notify`, `/api/web-push`) — PASS (all HTTP `200`)
+
+### Known Issues
+
+- Live Telegram and Web Push delivery require setting `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `VAPID_PUBLIC_KEY`, and `VAPID_PRIVATE_KEY` in server environment variables; when unset, endpoints safely return `configured: false` / `503`.
+- Scheduled background delivery of Daily Briefs while the browser is completely closed requires an external cron trigger (e.g. Vercel Cron) calling a configured server push/Telegram job; in-app notifications & manual 1-tap `Push Brief` / `Telegram` triggers work immediately.
+- Physical iPhone 13 Safari mobile agenda, drag-to-reschedule touch feel, `.ics` import, and Home Screen PWA push prompt await device verification against the live preview URL.
+
+### Next Phase
+
+- **Phase 6 — Performance and polish:** Route-level code splitting, lazy-loading calendar/charts/OCR/PDF chunks, virtualized long lists, upload image compression, PWA install prompt polish, mobile Lighthouse targets (`LCP < 2.5s`, `INP < 200ms`, `CLS < 0.1`), empty/error states, accessibility pass, and final full QA run.

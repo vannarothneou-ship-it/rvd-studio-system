@@ -164,9 +164,7 @@ function clampCustomDateForYear(baseDate: string, year: number): string {
   return `${year}-${mmdd}`;
 }
 
-export function getBundledCambodiaHolidays(
-  year: number,
-): CalendarSpecialDay[] {
+export function getBundledCambodiaHolidays(year: number): CalendarSpecialDay[] {
   const out: CalendarSpecialDay[] = BUNDLED_HOLIDAYS.fixed.map((h) => ({
     id: `kh-${year}-${h.mmdd}-${h.title.slice(0, 6)}`,
     date: `${year}-${h.mmdd}`,
@@ -228,7 +226,11 @@ export function applyHolidayOverrides(
   days: CalendarSpecialDay[],
   years: number[],
   overrides?: HolidayOverrides,
-  enabledKinds: { khHolidays: boolean; thngaiSel: boolean; popular: boolean } = {
+  enabledKinds: {
+    khHolidays: boolean;
+    thngaiSel: boolean;
+    popular: boolean;
+  } = {
     khHolidays: true,
     thngaiSel: true,
     popular: true,
@@ -308,9 +310,7 @@ export function applyHolidayOverrides(
     }
   }
 
-  return Array.from(byId.values()).sort((a, b) =>
-    a.date.localeCompare(b.date),
-  );
+  return Array.from(byId.values()).sort((a, b) => a.date.localeCompare(b.date));
 }
 
 export function getCambodiaHolidays(
@@ -404,7 +404,9 @@ export function parseCustomHolidayImportJson(
   // Support either { hiddenIds, custom } overrides format or { fixed, movable } export
   const custom: HolidayOverrideEntry[] = [];
   const hiddenIds = Array.isArray(obj["hiddenIds"])
-    ? obj["hiddenIds"].filter((x): x is string => typeof x === "string" && x.length > 0)
+    ? obj["hiddenIds"].filter(
+        (x): x is string => typeof x === "string" && x.length > 0,
+      )
     : [];
 
   if (Array.isArray(obj["custom"])) {

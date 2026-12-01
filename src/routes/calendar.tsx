@@ -92,7 +92,9 @@ function CalendarPage() {
             : "Displayed Daily Brief notification.",
         );
       } else {
-        toast.error(res.error || "Enable browser notifications in Settings first.");
+        toast.error(
+          res.error || "Enable browser notifications in Settings first.",
+        );
       }
     } finally {
       setSendingBrief(null);

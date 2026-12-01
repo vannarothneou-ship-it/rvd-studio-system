@@ -72,6 +72,7 @@ import {
   MonthlyLedgerToolbar,
   MonthlyGroupHeader,
 } from "@/components/rv/MonthlyLedgerControls";
+import { PaymentEditorDrawer } from "@/components/rv/PaymentEditorDrawer";
 import {
   QuickExpenseDrawer,
   QuickIncomeDrawer,
@@ -97,6 +98,7 @@ import {
   collectLedgerMonths,
   combinedCashFlowSeries,
   compactMoney,
+  deletePayment,
   expenseAccount,
   expenseTotal,
   formatMonthShort,
@@ -110,6 +112,7 @@ import {
   periodBreakdownBars,
   recordToUSD,
   resolveExpenseSubCategory,
+  restorePayment,
   safeKhrRate,
   setDB,
   shortDate,
@@ -118,6 +121,8 @@ import {
   subCategoriesFor,
   today,
   uid,
+  updatePayment,
+  updateStudioIncome,
   useDB,
   workspaceBalances,
   type Account,
@@ -125,6 +130,7 @@ import {
   type CashRange,
   type Expense,
   type Goal,
+  type Payment,
   type PersonalIncome,
   type StudioIncome,
 } from "@/lib/store";
@@ -321,6 +327,7 @@ function Page() {
   const [studioIncomeEdit, setStudioIncomeEdit] = useState<StudioIncome | null>(
     null,
   );
+  const [paymentEdit, setPaymentEdit] = useState<Payment | null>(null);
   const [transferEdit, setTransferEdit] = useState<AccountTransfer | null>(
     null,
   );
@@ -1410,29 +1417,42 @@ function Page() {
             const client = db.clients.find((c) => c.id === inv?.clientId);
             return (
               <li key={row.id}>
-                <Link
-                  to="/invoices/$id"
-                  params={{ id: p.invoiceId }}
-                  className="flex items-center justify-between gap-3 rounded-xl px-2 py-2.5 hover:bg-muted"
+                <SwipeRow
+                  onEdit={() => setPaymentEdit(p)}
+                  onDelete={() => {
+                    setDB((d) => deletePayment(d, p.id));
+                    showUndoToast("Payment deleted", () =>
+                      setDB((d) => restorePayment(d, p)),
+                    );
+                  }}
                 >
-                  <div className="flex min-w-0 items-center gap-3">
-                    <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-border bg-muted text-positive">
-                      <ArrowDownLeft className="h-4 w-4" />
-                    </span>
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium">
-                        {client?.name ?? "Client"} · {inv?.no ?? "Invoice"}
-                      </p>
-                      <p className="truncate text-xs text-muted-foreground">
-                        {shortDate(p.date)} · {p.method}
-                        {p.reference ? ` · ${p.reference}` : ""}
-                      </p>
+                  <button
+                    type="button"
+                    onClick={() => setPaymentEdit(p)}
+                    className="flex w-full items-center justify-between gap-3 rounded-xl px-2 py-2.5 text-left hover:bg-muted"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-border bg-muted text-positive">
+                        <ArrowDownLeft className="h-4 w-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium">
+                          {client?.name ?? "Client"} · {inv?.no ?? "Invoice"}
+                        </p>
+                        <p className="truncate text-xs text-muted-foreground">
+                          {shortDate(p.date)} · {p.method}
+                          {p.status && p.status !== "Completed"
+                            ? ` · ${p.status}`
+                            : ""}
+                          {p.reference ? ` · ${p.reference}` : ""}
+                        </p>
+                      </div>
                     </div>
-                  </div>
-                  <span className="font-num shrink-0 text-sm font-semibold text-positive">
-                    {privacyHidden ? "••••" : `+${money(row.usd)}`}
-                  </span>
-                </Link>
+                    <span className="font-num shrink-0 text-sm font-semibold text-positive">
+                      {privacyHidden ? "••••" : `+${money(row.usd)}`}
+                    </span>
+                  </button>
+                </SwipeRow>
               </li>
             );
           };
@@ -2480,6 +2500,9 @@ function Page() {
                           (x) => `sinc-${x.id}` === row.id,
                         )
                       : undefined;
+                    const payMatch = row.id.startsWith("pay-")
+                      ? db.payments.find((x) => `pay-${x.id}` === row.id)
+                      : undefined;
                     const trMatch = row.id.startsWith("tr-")
                       ? (db.transfers ?? []).find(
                           (x) => `tr-${x.id}` === row.id,
@@ -2498,9 +2521,11 @@ function Page() {
                                 ? () => setPersonalIncomeEdit(pincMatch)
                                 : sincMatch
                                   ? () => setStudioIncomeEdit(sincMatch)
-                                  : trMatch
-                                    ? () => setTransferEdit(trMatch)
-                                    : undefined
+                                  : payMatch
+                                    ? () => setPaymentEdit(payMatch)
+                                    : trMatch
+                                      ? () => setTransferEdit(trMatch)
+                                      : undefined
                           }
                           onDuplicate={
                             row.id.startsWith("pay-")
@@ -2508,12 +2533,63 @@ function Page() {
                               : () => duplicateCombinedRow(row.id)
                           }
                           onDelete={
-                            row.id.startsWith("pay-")
-                              ? undefined
+                            payMatch
+                              ? () => {
+                                  setDB((d) => deletePayment(d, payMatch.id));
+                                  showUndoToast("Payment deleted", () =>
+                                    setDB((d) => restorePayment(d, payMatch)),
+                                  );
+                                }
                               : () => deleteCombinedRow(row.id)
                           }
                         >
-                          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-2 py-2.5">
+                          <div
+                            role={
+                              expMatch ||
+                              pincMatch ||
+                              sincMatch ||
+                              payMatch ||
+                              trMatch
+                                ? "button"
+                                : undefined
+                            }
+                            tabIndex={
+                              expMatch ||
+                              pincMatch ||
+                              sincMatch ||
+                              payMatch ||
+                              trMatch
+                                ? 0
+                                : undefined
+                            }
+                            onClick={() => {
+                              if (expMatch) {
+                                if (expenseAccount(expMatch) === "Personal")
+                                  setPersonalEdit(expMatch);
+                                else setEdit(expMatch);
+                              } else if (pincMatch)
+                                setPersonalIncomeEdit(pincMatch);
+                              else if (sincMatch)
+                                setStudioIncomeEdit(sincMatch);
+                              else if (payMatch) setPaymentEdit(payMatch);
+                              else if (trMatch) setTransferEdit(trMatch);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key !== "Enter" && e.key !== " ") return;
+                              e.preventDefault();
+                              if (expMatch) {
+                                if (expenseAccount(expMatch) === "Personal")
+                                  setPersonalEdit(expMatch);
+                                else setEdit(expMatch);
+                              } else if (pincMatch)
+                                setPersonalIncomeEdit(pincMatch);
+                              else if (sincMatch)
+                                setStudioIncomeEdit(sincMatch);
+                              else if (payMatch) setPaymentEdit(payMatch);
+                              else if (trMatch) setTransferEdit(trMatch);
+                            }}
+                            className="grid cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-xl px-2 py-2.5 transition-colors hover:bg-muted/70"
+                          >
                             <div className="flex min-w-0 items-center gap-3">
                               <span
                                 className={cn(
@@ -2845,10 +2921,7 @@ function Page() {
         item={studioIncomeEdit}
         onClose={() => setStudioIncomeEdit(null)}
         onSave={(v) => {
-          setDB((d) => ({
-            ...d,
-            studioIncome: upsert(d.studioIncome ?? [], v),
-          }));
+          setDB((d) => updateStudioIncome(d, v));
           toast.success("Studio income saved.");
         }}
         onDelete={
@@ -2872,6 +2945,68 @@ function Page() {
               }
             : undefined
         }
+      />
+
+      {/* Invoice-Linked Client Payment Editor Drawer */}
+      <PaymentEditorDrawer
+        payment={paymentEdit}
+        isExisting
+        invoice={
+          paymentEdit
+            ? db.invoices.find((i) => i.id === paymentEdit.invoiceId)
+            : undefined
+        }
+        clientName={
+          paymentEdit
+            ? db.clients.find(
+                (c) =>
+                  c.id ===
+                  db.invoices.find((i) => i.id === paymentEdit.invoiceId)
+                    ?.clientId,
+              )?.name
+            : undefined
+        }
+        invoiceTotal={
+          paymentEdit
+            ? (() => {
+                const inv = db.invoices.find(
+                  (i) => i.id === paymentEdit.invoiceId,
+                );
+                return inv ? invoiceView(inv, db).total : 0;
+              })()
+            : 0
+        }
+        remainingWithoutSelf={
+          paymentEdit
+            ? (() => {
+                const inv = db.invoices.find(
+                  (i) => i.id === paymentEdit.invoiceId,
+                );
+                if (!inv) return 0;
+                return invoiceView(inv, {
+                  ...db,
+                  payments: db.payments.filter((x) => x.id !== paymentEdit.id),
+                }).balance;
+              })()
+            : 0
+        }
+        onClose={() => setPaymentEdit(null)}
+        onSave={(next) => {
+          try {
+            setDB((d) => updatePayment(d, next));
+            toast.success("Payment date & details updated.");
+          } catch (err) {
+            toast.error(
+              err instanceof Error ? err.message : "Unable to update payment",
+            );
+          }
+        }}
+        onDelete={(removed) => {
+          setDB((d) => deletePayment(d, removed.id));
+          showUndoToast("Payment deleted", () =>
+            setDB((d) => restorePayment(d, removed)),
+          );
+        }}
       />
 
       {/* Right-Side Goal Planner Drawer for Studio Goals */}

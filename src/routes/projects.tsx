@@ -83,6 +83,8 @@ import {
   MediaCountBadge,
   MediaLightboxViewer,
 } from "@/components/rv/DesignMediaTools";
+import { ProjectWorkflowPipeline } from "@/components/rv/ProjectWorkflowPipeline";
+import { resolveProjectWorkflow } from "@/lib/project-workflow";
 import {
   DOCUMENT_TYPES,
   PROJECT_STATUSES,
@@ -1309,6 +1311,7 @@ function Page() {
                                 const health =
                                   projectHealthMap.get(p.id) ??
                                   getProjectHealth(p, t);
+                                const wf = resolveProjectWorkflow(p, db);
                                 return (
                                   <BoardCard
                                     key={p.id}
@@ -1321,6 +1324,10 @@ function Page() {
                                     docsCount={billing.docs.length}
                                     paidUSD={billing.paid}
                                     health={health}
+                                    workflowLabel={`${wf.completedCount}/${wf.activeTotalCount} · ${wf.currentStep.shortLabel}`}
+                                    revisionLabel={wf.revisionLabel}
+                                    extraRevisions={wf.extraRevisions}
+                                    payAfterCompletion={wf.payAfterCompletion}
                                     privacyHidden={privacyHidden}
                                     isInlineEditing={inlineEditId === p.id}
                                     onToggleInlineEdit={() =>
@@ -1642,6 +1649,7 @@ function Page() {
                         const billing = projectBilling(p);
                         const health =
                           projectHealthMap.get(p.id) ?? getProjectHealth(p, t);
+                        const wf = resolveProjectWorkflow(p, db);
                         const nextStage = nextProjectStage(p.status);
                         return (
                           <StaggerItem index={k}>
@@ -1691,6 +1699,34 @@ function Page() {
                                         {p.notes}
                                       </p>
                                     )}
+                                    <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[0.68rem] text-muted-foreground">
+                                      <span className="font-num rounded border border-border bg-secondary px-1.5 py-0.5 text-foreground">
+                                        {wf.completedCount}/
+                                        {wf.activeTotalCount} ·{" "}
+                                        {wf.currentStep.shortLabel}
+                                      </span>
+                                      <span
+                                        className={cn(
+                                          "font-num rounded border px-1.5 py-0.5",
+                                          wf.extraRevisions > 0
+                                            ? "border-warning/40 bg-warning/15 text-warning"
+                                            : "border-border bg-muted/50",
+                                        )}
+                                      >
+                                        Rev {wf.revisionLabel}
+                                      </span>
+                                      {wf.payAfterCompletion && (
+                                        <span className="rounded border border-primary/40 bg-primary/12 px-1.5 py-0.5 font-medium text-primary">
+                                          Pay After Completion
+                                        </span>
+                                      )}
+                                      {wf.paymentSummaryLabel !==
+                                        "No Invoice" && (
+                                        <span className="font-num rounded border border-border bg-muted/50 px-1.5 py-0.5">
+                                          {wf.paymentSummaryLabel}
+                                        </span>
+                                      )}
+                                    </p>
                                     {(p.media?.length ?? 0) > 0 && (
                                       <div className="mt-1">
                                         <MediaCountBadge media={p.media} />
@@ -1926,6 +1962,43 @@ function Page() {
             : [];
           return (
             <div className="space-y-3">
+              <ProjectWorkflowPipeline
+                project={proj}
+                db={db}
+                onChangeWorkflow={(nextWorkflow, msg) => {
+                  patchProj({ workflow: nextWorkflow });
+                  if (msg) toast.success(msg);
+                }}
+                onNavigateDoc={(docId) => {
+                  setEdit(null);
+                  nav({ to: "/invoices/$id", params: { id: docId } });
+                }}
+                onCreateDoc={(docKind) => {
+                  const savedProj = { ...proj };
+                  if (!savedProj.name.trim()) {
+                    savedProj.name =
+                      db.services.find((s) => s.id === savedProj.serviceId)
+                        ?.name || "Design project";
+                  }
+                  setDB((d) => updateProject(d, savedProj));
+                  setEdit(null);
+                  nav({
+                    to: "/invoices/$id",
+                    params: { id: "new" },
+                    search: {
+                      kind: docKind,
+                      project: savedProj.id,
+                      ...(savedProj.clientId
+                        ? { client: savedProj.clientId }
+                        : {}),
+                      ...(savedProj.serviceId
+                        ? { service: savedProj.serviceId }
+                        : {}),
+                    },
+                  });
+                }}
+              />
+
               <div className="rounded-2xl border border-border bg-muted/40 p-3">
                 <span className="label-mono mb-2 block">
                   Quick service package picker
@@ -2324,6 +2397,10 @@ function BoardCard({
   docsCount,
   paidUSD,
   health,
+  workflowLabel,
+  revisionLabel,
+  extraRevisions = 0,
+  payAfterCompletion = false,
   privacyHidden = false,
   isInlineEditing,
   onToggleInlineEdit,
@@ -2337,6 +2414,10 @@ function BoardCard({
   docsCount: number;
   paidUSD: number;
   health: ProjectHealth;
+  workflowLabel?: string | undefined;
+  revisionLabel?: string | undefined;
+  extraRevisions?: number | undefined;
+  payAfterCompletion?: boolean | undefined;
   privacyHidden?: boolean;
   isInlineEditing: boolean;
   onToggleInlineEdit: () => void;
@@ -2439,15 +2520,37 @@ function BoardCard({
           ) : null}
         </span>
       </div>
-      {(docsCount > 0 || (project.media?.length ?? 0) > 0) && (
+      {(docsCount > 0 || (project.media?.length ?? 0) > 0 || workflowLabel) && (
         <div
-          className="mt-1 flex flex-wrap items-center gap-2"
+          className="mt-1.5 flex flex-wrap items-center gap-1.5"
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
         >
+          {workflowLabel && (
+            <span className="font-num rounded border border-border bg-background/60 px-1.5 py-0.5 text-[0.65rem] text-foreground">
+              {workflowLabel}
+            </span>
+          )}
+          {revisionLabel && (
+            <span
+              className={cn(
+                "font-num rounded border px-1.5 py-0.5 text-[0.65rem]",
+                extraRevisions > 0
+                  ? "border-warning/40 bg-warning/15 text-warning"
+                  : "border-border bg-background/60 text-muted-foreground",
+              )}
+            >
+              Rev {revisionLabel}
+            </span>
+          )}
+          {payAfterCompletion && (
+            <span className="rounded border border-primary/40 bg-primary/12 px-1.5 py-0.5 text-[0.65rem] font-medium text-primary">
+              Pay After Completion
+            </span>
+          )}
           {docsCount > 0 && (
             <span className="font-num text-[0.65rem] text-muted-foreground">
-              {docsCount} linked doc{docsCount > 1 ? "s" : ""}
+              {docsCount} doc{docsCount > 1 ? "s" : ""}
             </span>
           )}
           {(project.media?.length ?? 0) > 0 && (

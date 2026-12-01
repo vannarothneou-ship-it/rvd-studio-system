@@ -864,13 +864,21 @@ const tone: Record<string, string> = {
   "In review": "border-warning/35 bg-warning/15 text-warning",
   Completed: "border-positive/30 bg-positive/15 text-positive",
   Backlog: "border-border bg-muted text-muted-foreground",
+  Unpaid: "border-border bg-muted text-muted-foreground",
+  "Pay Upon Completion": "border-primary/40 bg-primary/15 text-primary",
+  "Pay After Completion": "border-primary/40 bg-primary/15 text-primary",
 };
 export function Pill({ s }: { s: string }) {
+  const resolvedTone =
+    tone[s] ??
+    (s.startsWith("Partially Paid")
+      ? "border-primary/40 bg-primary/15 text-primary"
+      : "border-border bg-secondary text-muted-foreground");
   return (
     <span
       className={cn(
         "font-num inline-flex shrink-0 items-center whitespace-nowrap rounded-md border px-2 py-0.5 text-[0.68rem] font-semibold tracking-wide",
-        tone[s] ?? "border-border bg-secondary text-muted-foreground",
+        resolvedTone,
       )}
     >
       {s}

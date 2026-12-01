@@ -91,11 +91,7 @@ export function collectDueNotificationAlerts(
             ? "Scheduled today"
             : `In ${hit.daysUntil}d (${shortDate(hit.occurrenceDate)})`,
       severity:
-        hit.daysUntil < 0
-          ? "urgent"
-          : hit.daysUntil === 0
-            ? "warning"
-            : "info",
+        hit.daysUntil < 0 ? "urgent" : hit.daysUntil === 0 ? "warning" : "info",
       route: "/calendar",
     });
   }

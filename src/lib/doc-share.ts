@@ -8,6 +8,19 @@ import {
 } from "@/lib/store";
 
 export type InvoiceView = ReturnType<typeof invoiceView>;
+export type ShareableInvoiceView = Pick<
+  InvoiceView,
+  | "subtotal"
+  | "discountAmt"
+  | "total"
+  | "paid"
+  | "balance"
+  | "totalUSD"
+  | "paidUSD"
+  | "balanceUSD"
+  | "status"
+> &
+  Partial<InvoiceView>;
 
 export interface ShareDocumentResult {
   method: "web-share" | "clipboard" | "cancelled";
@@ -16,7 +29,7 @@ export interface ShareDocumentResult {
 export function buildDocumentShareSummary(
   inv: Invoice,
   clientName: string,
-  view: InvoiceView,
+  view: ShareableInvoiceView,
 ): string {
   const kind = documentKind(inv);
   const lines = [
@@ -44,7 +57,7 @@ export function buildDocumentShareSummary(
 export async function shareDocument(
   inv: Invoice,
   clientName: string,
-  view: InvoiceView,
+  view: ShareableInvoiceView,
 ): Promise<ShareDocumentResult> {
   const kind = documentKind(inv);
   const title = `${inv.no} · ${kind} — RothVan Design`;

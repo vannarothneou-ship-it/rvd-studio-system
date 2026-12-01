@@ -329,8 +329,7 @@ export function getDueReminders(
     const dueByKm = Boolean(
       odoStatus && (odoStatus.isDueByKm || odoStatus.isApproachingByKm),
     );
-    const inDateWindow =
-      days >= -OVERDUE_LOOKBACK_DAYS && days <= windowDays;
+    const inDateWindow = days >= -OVERDUE_LOOKBACK_DAYS && days <= windowDays;
     if (inDateWindow || dueByKm) {
       out.push({ reminder: rm, occurrenceDate: occ, daysUntil: days });
     }

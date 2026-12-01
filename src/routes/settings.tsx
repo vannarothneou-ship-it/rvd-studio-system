@@ -1112,9 +1112,7 @@ function Page() {
                 className="min-h-[44px] px-3 text-xs"
               >
                 <Send className="h-3.5 w-3.5" />
-                {briefSending === "telegram"
-                  ? "Sending…"
-                  : "Send Daily Brief"}
+                {briefSending === "telegram" ? "Sending…" : "Send Daily Brief"}
               </Btn>
             </div>
           </div>

@@ -5,10 +5,7 @@ import {
   isCalendarIdReschedulable,
   resolveRescheduleTargetById,
 } from "@/lib/calendar-reschedule";
-import {
-  buildIcsFromDB,
-  buildKhHolidaysSubscriptionIcs,
-} from "@/lib/ics";
+import { buildIcsFromDB, buildKhHolidaysSubscriptionIcs } from "@/lib/ics";
 import { handleCalendarIcsRequest } from "@/lib/ics-endpoint";
 import {
   buildSpecialDaysForYears,
@@ -23,7 +20,12 @@ import {
   getDueReminders,
   snoozeReminder,
 } from "@/lib/reminders";
-import { getDB, type CalendarEventRecord, type CalendarReminder, type DB } from "@/lib/store";
+import {
+  getDB,
+  type CalendarEventRecord,
+  type CalendarReminder,
+  type DB,
+} from "@/lib/store";
 import {
   base64UrlEncode,
   createVapidAuthorizationHeader,
@@ -223,18 +225,22 @@ describe("Phase 5 — Bundled & editable Cambodian Holiday JSON", () => {
       { khHolidays: false, thngaiSel: false, popular: true },
       overrides,
     );
-    expect(leap2025.some((d) => d.date === "2025-02-28" && d.title === "Studio Anniversary")).toBe(
-      true,
-    );
+    expect(
+      leap2025.some(
+        (d) => d.date === "2025-02-28" && d.title === "Studio Anniversary",
+      ),
+    ).toBe(true);
 
     const leap2028 = buildSpecialDaysForYears(
       [2028],
       { khHolidays: false, thngaiSel: false, popular: true },
       overrides,
     );
-    expect(leap2028.some((d) => d.date === "2028-02-29" && d.title === "Studio Anniversary")).toBe(
-      true,
-    );
+    expect(
+      leap2028.some(
+        (d) => d.date === "2028-02-29" && d.title === "Studio Anniversary",
+      ),
+    ).toBe(true);
 
     const parsed = parseCustomHolidayImportJson(
       JSON.stringify({
@@ -334,26 +340,56 @@ describe("Phase 5 — Drag & mobile reschedule engine with Undo", () => {
       const revertedDb = patch!.revert(nextDb);
 
       if (id.startsWith("wt:")) {
-        expect(nextDb.workTasks?.find((w) => w.id === "wt-p5")?.startDate).toBe("2026-12-12");
-        expect(nextDb.workTasks?.find((w) => w.id === "wt-p5")?.dueDate).toBe("2026-12-14");
-        expect(revertedDb.workTasks?.find((w) => w.id === "wt-p5")?.startDate).toBe("2026-11-20");
+        expect(nextDb.workTasks?.find((w) => w.id === "wt-p5")?.startDate).toBe(
+          "2026-12-12",
+        );
+        expect(nextDb.workTasks?.find((w) => w.id === "wt-p5")?.dueDate).toBe(
+          "2026-12-14",
+        );
+        expect(
+          revertedDb.workTasks?.find((w) => w.id === "wt-p5")?.startDate,
+        ).toBe("2026-11-20");
       } else if (id.startsWith("prj:")) {
-        expect(nextDb.projects.find((p) => p.id === "prj-p5")?.start).toBe("2026-12-12");
-        expect(nextDb.projects.find((p) => p.id === "prj-p5")?.due).toBe("2026-12-19");
-        expect(revertedDb.projects.find((p) => p.id === "prj-p5")?.due).toBe("2026-11-25");
+        expect(nextDb.projects.find((p) => p.id === "prj-p5")?.start).toBe(
+          "2026-12-12",
+        );
+        expect(nextDb.projects.find((p) => p.id === "prj-p5")?.due).toBe(
+          "2026-12-19",
+        );
+        expect(revertedDb.projects.find((p) => p.id === "prj-p5")?.due).toBe(
+          "2026-11-25",
+        );
       } else if (id.startsWith("ev:")) {
-        expect(nextDb.events?.find((e) => e.id === "ev-p5")?.date).toBe("2026-12-12");
-        expect(nextDb.events?.find((e) => e.id === "ev-p5")?.endDate).toBe("2026-12-13");
-        expect(revertedDb.events?.find((e) => e.id === "ev-p5")?.date).toBe("2026-11-28");
+        expect(nextDb.events?.find((e) => e.id === "ev-p5")?.date).toBe(
+          "2026-12-12",
+        );
+        expect(nextDb.events?.find((e) => e.id === "ev-p5")?.endDate).toBe(
+          "2026-12-13",
+        );
+        expect(revertedDb.events?.find((e) => e.id === "ev-p5")?.date).toBe(
+          "2026-11-28",
+        );
       } else if (id.startsWith("rm:")) {
-        expect(nextDb.reminders?.find((r) => r.id === "rm-p5-odo")?.date).toBe("2026-12-12");
-        expect(revertedDb.reminders?.find((r) => r.id === "rm-p5-odo")?.date).toBe("2026-11-25");
+        expect(nextDb.reminders?.find((r) => r.id === "rm-p5-odo")?.date).toBe(
+          "2026-12-12",
+        );
+        expect(
+          revertedDb.reminders?.find((r) => r.id === "rm-p5-odo")?.date,
+        ).toBe("2026-11-25");
       } else if (id === "inv:inv-p5-1") {
-        expect(nextDb.invoices.find((i) => i.id === "inv-p5-1")?.due).toBe("2026-12-12");
-        expect(revertedDb.invoices.find((i) => i.id === "inv-p5-1")?.due).toBe("2026-11-29");
+        expect(nextDb.invoices.find((i) => i.id === "inv-p5-1")?.due).toBe(
+          "2026-12-12",
+        );
+        expect(revertedDb.invoices.find((i) => i.id === "inv-p5-1")?.due).toBe(
+          "2026-11-29",
+        );
       } else if (id === "inv:quo-p5-1") {
-        expect(nextDb.invoices.find((i) => i.id === "quo-p5-1")?.followUp).toBe("2026-12-12");
-        expect(revertedDb.invoices.find((i) => i.id === "quo-p5-1")?.followUp).toBe("2026-11-30");
+        expect(nextDb.invoices.find((i) => i.id === "quo-p5-1")?.followUp).toBe(
+          "2026-12-12",
+        );
+        expect(
+          revertedDb.invoices.find((i) => i.id === "quo-p5-1")?.followUp,
+        ).toBe("2026-11-30");
       }
     }
   });
@@ -426,12 +462,12 @@ describe("Phase 5 — Daily Brief notification payload & Web Push RFC 8291 / VAP
   it("validates origins, SSRF endpoints, and performs RFC 8291 AES-128-GCM + VAPID ES256 signing", async () => {
     resetWebPushRateLimitsForTest();
 
-    expect(isSafePushEndpointUrl("https://fcm.googleapis.com/fcm/send/abc")).toBe(
-      true,
-    );
-    expect(isSafePushEndpointUrl("http://fcm.googleapis.com/fcm/send/abc")).toBe(
-      false,
-    );
+    expect(
+      isSafePushEndpointUrl("https://fcm.googleapis.com/fcm/send/abc"),
+    ).toBe(true);
+    expect(
+      isSafePushEndpointUrl("http://fcm.googleapis.com/fcm/send/abc"),
+    ).toBe(false);
     expect(isSafePushEndpointUrl("https://localhost/push")).toBe(false);
     expect(isSafePushEndpointUrl("https://192.168.1.5/push")).toBe(false);
 

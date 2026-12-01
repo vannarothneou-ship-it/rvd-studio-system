@@ -119,7 +119,11 @@ export function HolidayEditorModal({
   };
 
   const saveEdit = () => {
-    if (!editing || !editing.title.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(editing.date)) {
+    if (
+      !editing ||
+      !editing.title.trim() ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(editing.date)
+    ) {
       toast.error("Enter a valid date and holiday title.");
       return;
     }
@@ -192,9 +196,7 @@ export function HolidayEditorModal({
         merged,
         `Imported ${parsed.custom.length} holiday customization(s).`,
       );
-      toast.success(
-        `Imported ${parsed.custom.length} custom holiday rule(s).`,
-      );
+      toast.success(`Imported ${parsed.custom.length} custom holiday rule(s).`);
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "Could not import holiday JSON.",
@@ -219,7 +221,7 @@ export function HolidayEditorModal({
       open={open}
       onClose={onClose}
       title={`Cambodia Holidays · ${year}`}
-      maxWidth="max-w-2xl"
+      wide
     >
       <div className="space-y-4 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -365,8 +367,8 @@ export function HolidayEditorModal({
 
         <div className="flex items-center justify-between text-[0.7rem] text-muted-foreground">
           <span>
-            Showing {displayList.length} holidays ·{" "}
-            {overrides.hiddenIds.length} hidden · {customOnlyDays.length} custom
+            Showing {displayList.length} holidays · {overrides.hiddenIds.length}{" "}
+            hidden · {customOnlyDays.length} custom
           </span>
           <button
             type="button"
@@ -383,9 +385,7 @@ export function HolidayEditorModal({
             const isEditedBundled = overrides.custom.some(
               (c) => c.id === day.id,
             );
-            const rawId = day.id.includes(":")
-              ? day.id.split(":")[0]!
-              : day.id;
+            const rawId = day.id.includes(":") ? day.id.split(":")[0]! : day.id;
             const customSource = overrides.custom.find(
               (c) => c.id === day.id || c.id === rawId,
             );
@@ -454,7 +454,9 @@ export function HolidayEditorModal({
                   )}
                   <button
                     type="button"
-                    aria-label={isHidden ? `Show ${day.title}` : `Hide ${day.title}`}
+                    aria-label={
+                      isHidden ? `Show ${day.title}` : `Hide ${day.title}`
+                    }
                     onClick={() => toggleHidden(day.id, day.title)}
                     className="grid h-9 w-9 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
                   >

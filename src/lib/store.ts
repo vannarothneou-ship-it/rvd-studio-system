@@ -334,6 +334,33 @@ export function getProjectHealth(
   };
 }
 
+export type ProjectWorkflowStepKey =
+  | "inquiry"
+  | "quotation"
+  | "agreement"
+  | "deposit"
+  | "design-iterations"
+  | "client-approve"
+  | "invoice"
+  | "delivery-note"
+  | "final-payment"
+  | "deliver-file"
+  | "done";
+
+export type ProjectWorkflowStepStatus =
+  "pending" | "active" | "completed" | "skipped";
+
+export interface ProjectWorkflowState {
+  stepStates?:
+    | Partial<Record<ProjectWorkflowStepKey, ProjectWorkflowStepStatus>>
+    | undefined;
+  revisionCount?: number | undefined;
+  maxIncludedRevisions?: number | undefined;
+  payAfterCompletion?: boolean | undefined;
+  deliveredFileLink?: string | undefined;
+  deliveredFileDate?: string | undefined;
+}
+
 export interface Project {
   id: string;
   code: string;
@@ -349,6 +376,7 @@ export interface Project {
   notes?: string;
   media?: DesignMedia[];
   featured?: boolean;
+  workflow?: ProjectWorkflowState | undefined;
 }
 export interface Item {
   id: string;
@@ -371,6 +399,28 @@ export const DOCUMENT_TYPES = [
   "Delivery note",
 ] as const;
 export type DocumentType = (typeof DOCUMENT_TYPES)[number];
+export const PAYMENT_MODES = [
+  "standard",
+  "deposit",
+  "pay-upon-completion",
+] as const;
+export type PaymentMode = (typeof PAYMENT_MODES)[number];
+export const PAYMENT_STATUS_OVERRIDES = [
+  "Auto",
+  "Unpaid",
+  "Pay Upon Completion",
+  "Partially Paid",
+  "Paid",
+] as const;
+export type PaymentStatusOverride = (typeof PAYMENT_STATUS_OVERRIDES)[number];
+export const PAYMENT_STATUSES = [
+  "Completed",
+  "Deposit",
+  "Partial",
+  "Final Balance",
+  "Pending",
+] as const;
+export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 export interface Invoice {
   id: string;
   no: string;
@@ -399,6 +449,9 @@ export interface Invoice {
   clientSignature?: string;
   deliveryMethod?: string;
   deliveryLink?: string;
+  paymentMode?: PaymentMode | undefined;
+  paymentStatusOverride?: PaymentStatusOverride | undefined;
+  sectionOrder?: string[] | undefined;
 }
 export interface Payment {
   id: string;
@@ -410,6 +463,8 @@ export interface Payment {
   usdAmount?: number;
   method: string;
   reference: string;
+  status?: PaymentStatus | undefined;
+  note?: string | undefined;
 }
 export interface Expense {
   id: string;
@@ -1043,6 +1098,22 @@ export function migrateAndValidateDB(raw: unknown, fallbackSeed?: DB): DB {
     ).map((proj) => ({
       ...proj,
       ...(typeof proj.notes === "string" ? { notes: proj.notes } : {}),
+      ...(proj.workflow && typeof proj.workflow === "object"
+        ? {
+            workflow: {
+              ...proj.workflow,
+              revisionCount: Math.max(
+                0,
+                Number(proj.workflow.revisionCount) || 0,
+              ),
+              maxIncludedRevisions: Math.max(
+                1,
+                Number(proj.workflow.maxIncludedRevisions) || 3,
+              ),
+              payAfterCompletion: Boolean(proj.workflow.payAfterCompletion),
+            },
+          }
+        : {}),
     })),
     invoices: Array.isArray(p["invoices"])
       ? (p["invoices"] as Invoice[]).map((inv) => ({
@@ -1056,6 +1127,13 @@ export function migrateAndValidateDB(raw: unknown, fallbackSeed?: DB): DB {
               : khrRate,
           items: Array.isArray(inv.items) ? inv.items : [],
           images: Array.isArray(inv.images) ? inv.images : [],
+          ...(inv.paymentMode ? { paymentMode: inv.paymentMode } : {}),
+          ...(inv.paymentStatusOverride
+            ? { paymentStatusOverride: inv.paymentStatusOverride }
+            : {}),
+          ...(Array.isArray(inv.sectionOrder)
+            ? { sectionOrder: inv.sectionOrder }
+            : {}),
         }))
       : seeded.invoices,
     payments: Array.isArray(p["payments"])
@@ -1063,6 +1141,8 @@ export function migrateAndValidateDB(raw: unknown, fallbackSeed?: DB): DB {
           stampMissingFx({
             ...pay,
             date: sanitizeIsoDate(pay.date),
+            ...(pay.status ? { status: pay.status } : {}),
+            ...(typeof pay.note === "string" ? { note: pay.note } : {}),
           }),
         )
       : seeded.payments,
@@ -1793,17 +1873,42 @@ export function invoiceView(inv: Invoice, db: DB) {
   const paidUSD = isInvoice(inv)
     ? invPayments.reduce((s, p) => s + recordToUSD(p, r), 0)
     : 0;
+  const balance = isInvoice(inv) ? Math.max(0, t.total - paid) : 0;
   const status = invoiceStatus(inv, paid);
+  const paidPct =
+    isInvoice(inv) && t.total > 0.005
+      ? Math.min(100, Math.round((paid / t.total) * 100))
+      : 0;
+  let paymentStatusLabel: string = status;
+  if (isInvoice(inv)) {
+    const override = inv.paymentStatusOverride;
+    if (override && override !== "Auto") {
+      paymentStatusLabel =
+        override === "Partially Paid" && paidPct > 0
+          ? `Partially Paid (${paidPct}%)`
+          : override;
+    } else if (t.total > 0 && balance <= 0.005) {
+      paymentStatusLabel = "Paid";
+    } else if (paid > 0.005) {
+      paymentStatusLabel = `Partially Paid (${paidPct}%)`;
+    } else if (inv.paymentMode === "pay-upon-completion") {
+      paymentStatusLabel = "Pay Upon Completion";
+    } else {
+      paymentStatusLabel = "Unpaid";
+    }
+  }
   return {
     ...t,
     paid,
+    totalPaid: paid,
     paidUSD,
-    balance: isInvoice(inv) ? Math.max(0, t.total - paid) : 0,
+    paidPct,
+    balance,
+    remainingBalance: balance,
     status,
+    paymentStatusLabel,
     totalUSD: isInvoice(inv) ? toUSD(t.total, inv.currency, r) : 0,
-    balanceUSD: isInvoice(inv)
-      ? toUSD(Math.max(0, t.total - paid), inv.currency, r)
-      : 0,
+    balanceUSD: isInvoice(inv) ? toUSD(balance, inv.currency, r) : 0,
   };
 }
 
@@ -3992,16 +4097,20 @@ function buildLinkedStudioIncomeForPayment(
   );
   const client = db.clients.find((c) => c.id === inv.clientId);
   const method = payment.method?.trim() || "Bank transfer";
+  const suffix =
+    payment.reference ||
+    payment.note ||
+    (payment.status !== "Completed" ? payment.status : "");
   return stampFxSnapshot(
     {
       id: `sinc-pay-${payment.id}`,
       linkedPaymentId: payment.id,
       invoiceId: inv.id,
-      date: payment.date,
-      source: "Client work",
+      date: sanitizeIsoDate(payment.date),
+      source: payment.status === "Deposit" ? "Deposit" : "Client work",
       accountMethod: method,
       method,
-      description: `${client?.name ? `${client.name} · ` : ""}${inv.no}${payment.reference ? ` (${payment.reference})` : ""}`,
+      description: `${client?.name ? `${client.name} · ` : ""}${inv.no}${suffix ? ` (${suffix})` : ""}`,
       amount: payment.amount,
       currency: payment.currency,
       reference: payment.reference ?? "",
@@ -4031,7 +4140,14 @@ export function recordPayment(db: DB, payment: Payment): DB {
     amount > invoiceView(inv, db).balance + 0.005
   )
     throw new Error("Enter a payment within the outstanding balance.");
-  const stampedPayment = stampFxSnapshot(payment, rate, true);
+  const stampedPayment = stampFxSnapshot(
+    {
+      ...payment,
+      date: sanitizeIsoDate(payment.date),
+    },
+    rate,
+    true,
+  );
   const linkedEntry = buildLinkedStudioIncomeForPayment(
     db,
     inv,
@@ -4060,6 +4176,142 @@ export function recordPayment(db: DB, payment: Payment): DB {
     studioIncome,
   });
 }
+
+export function updatePayment(db: DB, updatedPayment: Payment): DB {
+  const existing = db.payments.find((p) => p.id === updatedPayment.id);
+  if (!existing) {
+    return recordPayment(db, updatedPayment);
+  }
+  const inv = db.invoices.find((i) => i.id === updatedPayment.invoiceId);
+  if (!inv || !isInvoice(inv)) {
+    throw new Error("Payments must belong to an invoice.");
+  }
+  const rate = safeKhrRate(
+    updatedPayment.exchangeRate ??
+      existing.exchangeRate ??
+      inv.exchangeRate ??
+      db.settings.khrRate,
+  );
+  const withoutExisting: DB = {
+    ...db,
+    payments: db.payments.filter((p) => p.id !== updatedPayment.id),
+  };
+  const availableBalance = invoiceView(inv, withoutExisting).balance;
+  const convertedAmt =
+    updatedPayment.currency === inv.currency
+      ? updatedPayment.amount
+      : inv.currency === "USD"
+        ? toUSD(updatedPayment.amount, updatedPayment.currency, rate)
+        : Math.round(updatedPayment.amount * rate);
+  if (
+    !(convertedAmt > 0) ||
+    !Number.isFinite(convertedAmt) ||
+    convertedAmt > availableBalance + 0.005
+  ) {
+    throw new Error("Enter a payment within the invoice total.");
+  }
+  const preserveRate =
+    existing.currency === updatedPayment.currency &&
+    existing.amount === updatedPayment.amount &&
+    updatedPayment.exchangeRate === undefined;
+  const stampedPayment = stampFxSnapshot(
+    {
+      ...existing,
+      ...updatedPayment,
+      date: sanitizeIsoDate(updatedPayment.date, existing.date),
+      method: updatedPayment.method.trim() || existing.method || "KHQR",
+      reference: updatedPayment.reference ?? "",
+    },
+    rate,
+    preserveRate,
+  );
+  const linkedEntry = buildLinkedStudioIncomeForPayment(
+    db,
+    inv,
+    stampedPayment,
+  );
+  const payments = db.payments.map((p) =>
+    p.id === stampedPayment.id ? stampedPayment : p,
+  );
+  const hasLinked = (db.studioIncome ?? []).some(
+    (si) =>
+      si.id === linkedEntry.id || si.linkedPaymentId === stampedPayment.id,
+  );
+  const studioIncome = hasLinked
+    ? (db.studioIncome ?? []).map((si) =>
+        si.id === linkedEntry.id || si.linkedPaymentId === stampedPayment.id
+          ? linkedEntry
+          : si,
+      )
+    : [...(db.studioIncome ?? []), linkedEntry];
+  return reconcileProjects({
+    ...db,
+    payments,
+    studioIncome,
+  });
+}
+
+export function updateStudioIncome(db: DB, studioIncomeItem: StudioIncome): DB {
+  const existing = (db.studioIncome ?? []).find(
+    (si) => si.id === studioIncomeItem.id,
+  );
+  const rate = safeKhrRate(
+    studioIncomeItem.exchangeRate ??
+      existing?.exchangeRate ??
+      db.settings.khrRate,
+  );
+  const preserveRate =
+    existing !== undefined &&
+    existing.currency === studioIncomeItem.currency &&
+    existing.amount === studioIncomeItem.amount;
+  const clean = stampFxSnapshot(
+    {
+      ...studioIncomeItem,
+      date: sanitizeIsoDate(studioIncomeItem.date, existing?.date ?? today()),
+      accountMethod:
+        studioIncomeItem.accountMethod ||
+        studioIncomeItem.method ||
+        "Bank transfer",
+      method:
+        studioIncomeItem.method ||
+        studioIncomeItem.accountMethod ||
+        "Bank transfer",
+    },
+    rate,
+    preserveRate,
+  );
+
+  const linkedId =
+    clean.linkedPaymentId ??
+    (clean.id.startsWith("sinc-pay-")
+      ? clean.id.slice("sinc-pay-".length)
+      : undefined);
+  if (linkedId) {
+    const linkedPay = db.payments.find((p) => p.id === linkedId);
+    if (linkedPay) {
+      return updatePayment(db, {
+        ...linkedPay,
+        date: clean.date,
+        amount: clean.amount,
+        currency: clean.currency,
+        method: clean.method || clean.accountMethod || linkedPay.method,
+        reference: clean.reference ?? linkedPay.reference,
+      });
+    }
+  }
+
+  const nextStudioIncome = (db.studioIncome ?? []).some(
+    (si) => si.id === clean.id,
+  )
+    ? (db.studioIncome ?? []).map((si) => (si.id === clean.id ? clean : si))
+    : [...(db.studioIncome ?? []), clean];
+
+  return {
+    ...db,
+    studioIncome: nextStudioIncome,
+  };
+}
+
 export function deletePayment(db: DB, paymentId: string): DB {
   return reconcileProjects({
     ...db,

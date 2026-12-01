@@ -110,6 +110,12 @@ const LazyQuickStudioIncomeDrawer = lazy(() =>
   })),
 );
 
+const LazyPaymentEditorDrawer = lazy(() =>
+  import("@/components/rv/PaymentEditorDrawer").then((m) => ({
+    default: m.PaymentEditorDrawer,
+  })),
+);
+
 import { workProjectMeta } from "@/components/rv/workProjectColors";
 import {
   EditableBentoGrid,
@@ -131,6 +137,7 @@ import {
   WORK_PIPELINE_STAGES,
   addDays,
   compactMoney,
+  deletePayment,
   designOutputSummary,
   expenseAccount,
   getProjectHealth,
@@ -142,16 +149,20 @@ import {
   periodBreakdownBars,
   personalSeries,
   recordToUSD,
+  restorePayment,
   safeKhrRate,
   setDB,
   shortDate,
   today,
   uid,
+  updatePayment,
+  updateStudioIncome,
   useDB,
   workspaceBalances,
   type Account,
   type CashRange,
   type Expense,
+  type Payment,
   type PersonalIncome,
   type ProjectHealthStatus,
   type StudioIncome,
@@ -259,6 +270,7 @@ function CommandDashboard() {
   const [incomeDraft, setIncomeDraft] = useState<PersonalIncome | null>(null);
   const [studioIncomeDraft, setStudioIncomeDraft] =
     useState<StudioIncome | null>(null);
+  const [paymentDraft, setPaymentDraft] = useState<Payment | null>(null);
   const [workTaskDraft, setWorkTaskDraft] = useState<WorkTask | null>(null);
   const [inspectedCategory, setInspectedCategory] = useState<{
     account: Account;
@@ -460,6 +472,7 @@ function CommandDashboard() {
       expense?: Expense;
       income?: PersonalIncome;
       studioIncome?: StudioIncome;
+      payment?: Payment;
       workTask?: WorkTask;
       invoiceId?: string;
     };
@@ -474,9 +487,10 @@ function CommandDashboard() {
         date: p.date,
         scope: "Studio",
         title: `${client?.name ?? "Client"} · ${inv?.no ?? "Payment"}`,
-        sub: `${p.method}${p.reference ? ` · ${p.reference}` : ""}`,
+        sub: `${p.method}${p.status && p.status !== "Completed" ? ` · ${p.status}` : ""}${p.reference ? ` · ${p.reference}` : ""}`,
         amount: recordToUSD(p, r),
         direction: "in",
+        payment: p,
         invoiceId: p.invoiceId,
       });
     }
@@ -659,6 +673,7 @@ function CommandDashboard() {
     if (item.expense) setExpenseDraft(item.expense);
     else if (item.income) setIncomeDraft(item.income);
     else if (item.studioIncome) setStudioIncomeDraft(item.studioIncome);
+    else if (item.payment) setPaymentDraft(item.payment);
     else if (item.workTask) setWorkTaskDraft(item.workTask);
     else if (item.invoiceId) {
       navigate({
@@ -703,6 +718,12 @@ function CommandDashboard() {
           ...d,
           studioIncome: upsert(d.studioIncome ?? [], removed),
         })),
+      );
+    } else if (item.payment) {
+      const removed = item.payment;
+      setDB((d) => deletePayment(d, removed.id));
+      showUndoToast("Client payment deleted", () =>
+        setDB((d) => restorePayment(d, removed)),
       );
     } else if (item.workTask) {
       const removed = item.workTask;
@@ -1950,10 +1971,7 @@ function CommandDashboard() {
             item={studioIncomeDraft}
             onClose={() => setStudioIncomeDraft(null)}
             onSave={(v) => {
-              setDB((d) => ({
-                ...d,
-                studioIncome: upsert(d.studioIncome ?? [], v),
-              }));
+              setDB((d) => updateStudioIncome(d, v));
               toast.success("Studio income recorded.");
             }}
             onDelete={
@@ -1979,6 +1997,57 @@ function CommandDashboard() {
           />
         </Suspense>
       ) : null}
+
+      {/* Client Payment Editor Drawer */}
+      {paymentDraft
+        ? (() => {
+            const inv = db.invoices.find(
+              (i) => i.id === paymentDraft.invoiceId,
+            );
+            const client = db.clients.find((c) => c.id === inv?.clientId);
+            const invTotal = inv ? invoiceView(inv, db).total : 0;
+            const otherPaid = inv
+              ? db.payments
+                  .filter(
+                    (p) => p.invoiceId === inv.id && p.id !== paymentDraft.id,
+                  )
+                  .reduce((s, p) => s + p.amount, 0)
+              : 0;
+            return (
+              <Suspense fallback={null}>
+                <LazyPaymentEditorDrawer
+                  payment={paymentDraft}
+                  invoice={inv}
+                  clientName={client?.name}
+                  invoiceTotal={invTotal}
+                  remainingWithoutSelf={
+                    inv ? Math.max(0, invTotal - otherPaid) : 0
+                  }
+                  isExisting
+                  onClose={() => setPaymentDraft(null)}
+                  onSave={(nextPay) => {
+                    try {
+                      setDB((d) => updatePayment(d, nextPay));
+                      toast.success("Payment & Studio Income updated.");
+                    } catch (err) {
+                      toast.error(
+                        err instanceof Error
+                          ? err.message
+                          : "Unable to update payment.",
+                      );
+                    }
+                  }}
+                  onDelete={(removed) => {
+                    setDB((d) => deletePayment(d, removed.id));
+                    showUndoToast("Client payment deleted", () =>
+                      setDB((d) => restorePayment(d, removed)),
+                    );
+                  }}
+                />
+              </Suspense>
+            );
+          })()
+        : null}
 
       {/* Work Task & Portfolio Drawer */}
       <SlideDrawer

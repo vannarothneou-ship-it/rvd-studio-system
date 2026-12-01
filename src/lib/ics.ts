@@ -473,13 +473,18 @@ export function buildKhHolidaysSubscriptionIcs(
 
   const bodyLines = specials.flatMap((sp) => specialDayToVEvent(sp, dtstamp));
 
+  const includeSel = opts.includeThngaiSel ?? true;
+  const calTitle = includeSel
+    ? "RothVan Cambodia Holidays & ថ្ងៃសីល"
+    : "RothVan Cambodia Holidays";
+
   return [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
     "PRODID:-//RothVan Design//Cambodia Holidays & Thngai Sel//EN",
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
-    "X-WR-CALNAME:RothVan Cambodia Holidays & ថ្ងៃសីល",
+    foldIcsLine(`X-WR-CALNAME:${calTitle}`),
     "X-WR-TIMEZONE:Asia/Phnom_Penh",
     "REFRESH-INTERVAL;VALUE=DURATION:P1D",
     "X-PUBLISHED-TTL:P1D",

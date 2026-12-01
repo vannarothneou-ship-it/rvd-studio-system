@@ -82,6 +82,7 @@ const LazyMoneyFlowSankeyCard = lazy(() =>
     default: m.MoneyFlowSankeyCard,
   })),
 );
+import { PaymentEditorDrawer } from "@/components/rv/PaymentEditorDrawer";
 import {
   QuickExpenseDrawer,
   QuickIncomeDrawer,
@@ -101,10 +102,12 @@ import {
   categoryTotals,
   collectLedgerMonths,
   compactMoney,
+  deletePayment,
   expenseAccount,
   formatMonthShort,
   goalAccount,
   groupLedgerRowsByMonth,
+  invoiceView,
   isInvoice,
   isLinkedPaymentStudioIncome,
   money,
@@ -115,12 +118,15 @@ import {
   personalSeries,
   recordToUSD,
   resolveExpenseSubCategory,
+  restorePayment,
   safeKhrRate,
   setDB,
   shortDate,
   stampFxSnapshot,
   today,
   uid,
+  updatePayment,
+  updateStudioIncome,
   useDB,
   workspaceBalances,
   type Account,
@@ -129,6 +135,7 @@ import {
   type Currency,
   type Expense,
   type Goal,
+  type Payment,
   type PersonalIncome,
   type PersonalRange,
   type StudioIncome,
@@ -302,6 +309,7 @@ function PersonalPage() {
   const [incomeDraft, setIncomeDraft] = useState<PersonalIncome | null>(null);
   const [studioIncomeDraft, setStudioIncomeDraft] =
     useState<StudioIncome | null>(null);
+  const [paymentDraft, setPaymentDraft] = useState<Payment | null>(null);
   const [goalDraft, setGoalDraft] = useState<Goal | null>(null);
   const [transferDraft, setTransferDraft] = useState<AccountTransfer | null>(
     null,
@@ -569,6 +577,7 @@ function PersonalPage() {
           sub: string;
           usd: number;
           invoiceId: string;
+          payment: Payment;
         }
       | {
           kind: "studioIncome";
@@ -607,6 +616,7 @@ function PersonalPage() {
             sub: `${p.method}${p.reference ? ` · ${p.reference}` : ""}`,
             usd: recordToUSD(p, r),
             invoiceId: p.invoiceId,
+            payment: p,
           };
         }),
       ...(db.studioIncome ?? [])
@@ -679,6 +689,7 @@ function PersonalPage() {
       expense?: Expense;
       personalIncome?: PersonalIncome;
       studioIncome?: StudioIncome;
+      payment?: Payment;
       transfer?: AccountTransfer;
     }[] = [
       ...db.payments
@@ -694,8 +705,9 @@ function PersonalPage() {
             scope: "Studio" as const,
             direction: "income" as const,
             title: `${(inv ? clientMap.get(inv.clientId) : undefined) ?? "Client"} · ${inv?.no ?? "Invoice"}`,
-            sub: p.method,
+            sub: `${p.method}${p.reference ? ` · ${p.reference}` : ""}`,
             usd: recordToUSD(p, r),
+            payment: p,
           };
         }),
       ...(db.studioIncome ?? [])
@@ -2118,29 +2130,40 @@ function PersonalPage() {
                   className="divide-y divide-border/75"
                   renderItem={(row) => {
                     if (row.kind === "payment") {
+                      const pay = row.payment;
                       return (
-                        <Link
-                          to="/invoices/$id"
-                          params={{ id: row.invoiceId }}
-                          className="flex min-h-[48px] items-center justify-between gap-3 rounded-xl px-2 py-2.5 hover:bg-muted"
+                        <SwipeRow
+                          onEdit={() => setPaymentDraft(pay)}
+                          onDelete={() => {
+                            setDB((d) => deletePayment(d, pay.id));
+                            showUndoToast("Payment deleted", () =>
+                              setDB((d) => restorePayment(d, pay)),
+                            );
+                          }}
                         >
-                          <div className="flex min-w-0 items-center gap-3">
-                            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-border bg-muted text-positive">
-                              <ArrowDownLeft className="h-4 w-4" />
-                            </span>
-                            <div className="min-w-0">
-                              <p className="truncate text-sm font-medium text-foreground">
-                                {row.title}
-                              </p>
-                              <p className="truncate text-xs text-muted-foreground">
-                                {shortDate(row.date)} · {row.sub}
-                              </p>
+                          <button
+                            type="button"
+                            onClick={() => setPaymentDraft(pay)}
+                            className="flex min-h-[48px] w-full items-center justify-between gap-3 rounded-xl px-2 py-2.5 text-left hover:bg-muted"
+                          >
+                            <div className="flex min-w-0 items-center gap-3">
+                              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-border bg-muted text-positive">
+                                <ArrowDownLeft className="h-4 w-4" />
+                              </span>
+                              <div className="min-w-0">
+                                <p className="truncate text-sm font-medium text-foreground">
+                                  {row.title}
+                                </p>
+                                <p className="truncate text-xs text-muted-foreground">
+                                  {shortDate(row.date)} · {row.sub}
+                                </p>
+                              </div>
                             </div>
-                          </div>
-                          <span className="font-num shrink-0 text-sm font-semibold text-positive">
-                            {privacyHidden ? "••••" : `+${money(row.usd)}`}
-                          </span>
-                        </Link>
+                            <span className="font-num shrink-0 text-sm font-semibold text-positive">
+                              {privacyHidden ? "••••" : `+${money(row.usd)}`}
+                            </span>
+                          </button>
+                        </SwipeRow>
                       );
                     }
                     if (row.kind === "studioIncome") {
@@ -2559,9 +2582,11 @@ function PersonalPage() {
                             ? () => setIncomeDraft(row.personalIncome!)
                             : row.studioIncome
                               ? () => setStudioIncomeDraft(row.studioIncome!)
-                              : row.transfer
-                                ? () => setTransferDraft(row.transfer!)
-                                : undefined
+                              : row.payment
+                                ? () => setPaymentDraft(row.payment!)
+                                : row.transfer
+                                  ? () => setTransferDraft(row.transfer!)
+                                  : undefined
                       }
                       onDuplicate={
                         row.expense
@@ -2734,29 +2759,77 @@ function PersonalPage() {
                                     })),
                                   );
                                 }
-                              : row.transfer
+                              : row.payment
                                 ? () => {
-                                    const tr = row.transfer!;
-                                    setDB((d) => ({
-                                      ...d,
-                                      transfers: (d.transfers ?? []).filter(
-                                        (x) => x.id !== tr.id,
-                                      ),
-                                    }));
-                                    showUndoToast("Transfer deleted", () =>
-                                      setDB((d) => ({
-                                        ...d,
-                                        transfers: upsert(
-                                          d.transfers ?? [],
-                                          tr,
-                                        ),
-                                      })),
+                                    const pay = row.payment!;
+                                    setDB((d) => deletePayment(d, pay.id));
+                                    showUndoToast("Payment deleted", () =>
+                                      setDB((d) => restorePayment(d, pay)),
                                     );
                                   }
-                                : undefined
+                                : row.transfer
+                                  ? () => {
+                                      const tr = row.transfer!;
+                                      setDB((d) => ({
+                                        ...d,
+                                        transfers: (d.transfers ?? []).filter(
+                                          (x) => x.id !== tr.id,
+                                        ),
+                                      }));
+                                      showUndoToast("Transfer deleted", () =>
+                                        setDB((d) => ({
+                                          ...d,
+                                          transfers: upsert(
+                                            d.transfers ?? [],
+                                            tr,
+                                          ),
+                                        })),
+                                      );
+                                    }
+                                  : undefined
                       }
                     >
-                      <div className="flex min-h-[48px] items-center justify-between gap-3 px-2 py-2.5">
+                      <div
+                        role={
+                          row.expense ||
+                          row.personalIncome ||
+                          row.studioIncome ||
+                          row.payment ||
+                          row.transfer
+                            ? "button"
+                            : undefined
+                        }
+                        tabIndex={
+                          row.expense ||
+                          row.personalIncome ||
+                          row.studioIncome ||
+                          row.payment ||
+                          row.transfer
+                            ? 0
+                            : undefined
+                        }
+                        onClick={() => {
+                          if (row.expense) setExpenseDraft(row.expense);
+                          else if (row.personalIncome)
+                            setIncomeDraft(row.personalIncome);
+                          else if (row.studioIncome)
+                            setStudioIncomeDraft(row.studioIncome);
+                          else if (row.payment) setPaymentDraft(row.payment);
+                          else if (row.transfer) setTransferDraft(row.transfer);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key !== "Enter" && e.key !== " ") return;
+                          e.preventDefault();
+                          if (row.expense) setExpenseDraft(row.expense);
+                          else if (row.personalIncome)
+                            setIncomeDraft(row.personalIncome);
+                          else if (row.studioIncome)
+                            setStudioIncomeDraft(row.studioIncome);
+                          else if (row.payment) setPaymentDraft(row.payment);
+                          else if (row.transfer) setTransferDraft(row.transfer);
+                        }}
+                        className="flex min-h-[48px] cursor-pointer items-center justify-between gap-3 rounded-xl px-2 py-2.5 transition-colors hover:bg-muted/70"
+                      >
                         <div className="flex min-w-0 items-center gap-3">
                           <span
                             className={cn(
@@ -2956,10 +3029,7 @@ function PersonalPage() {
         item={studioIncomeDraft}
         onClose={() => setStudioIncomeDraft(null)}
         onSave={(v) => {
-          setDB((d) => ({
-            ...d,
-            studioIncome: upsert(d.studioIncome ?? [], v),
-          }));
+          setDB((d) => updateStudioIncome(d, v));
           toast.success("Studio income saved.");
         }}
         onDelete={
@@ -2983,6 +3053,68 @@ function PersonalPage() {
               }
             : undefined
         }
+      />
+
+      {/* Invoice-Linked Studio Payment Drawer */}
+      <PaymentEditorDrawer
+        payment={paymentDraft}
+        isExisting
+        invoice={
+          paymentDraft
+            ? db.invoices.find((i) => i.id === paymentDraft.invoiceId)
+            : undefined
+        }
+        clientName={
+          paymentDraft
+            ? db.clients.find(
+                (c) =>
+                  c.id ===
+                  db.invoices.find((i) => i.id === paymentDraft.invoiceId)
+                    ?.clientId,
+              )?.name
+            : undefined
+        }
+        invoiceTotal={
+          paymentDraft
+            ? (() => {
+                const inv = db.invoices.find(
+                  (i) => i.id === paymentDraft.invoiceId,
+                );
+                return inv ? invoiceView(inv, db).total : 0;
+              })()
+            : 0
+        }
+        remainingWithoutSelf={
+          paymentDraft
+            ? (() => {
+                const inv = db.invoices.find(
+                  (i) => i.id === paymentDraft.invoiceId,
+                );
+                if (!inv) return 0;
+                return invoiceView(inv, {
+                  ...db,
+                  payments: db.payments.filter((x) => x.id !== paymentDraft.id),
+                }).balance;
+              })()
+            : 0
+        }
+        onClose={() => setPaymentDraft(null)}
+        onSave={(next) => {
+          try {
+            setDB((d) => updatePayment(d, next));
+            toast.success("Payment date & details updated");
+          } catch (err) {
+            toast.error(
+              err instanceof Error ? err.message : "Unable to update payment",
+            );
+          }
+        }}
+        onDelete={(removed) => {
+          setDB((d) => deletePayment(d, removed.id));
+          showUndoToast("Payment deleted", () =>
+            setDB((d) => restorePayment(d, removed)),
+          );
+        }}
       />
 
       {/* Right-Side Goal Planner Drawer */}

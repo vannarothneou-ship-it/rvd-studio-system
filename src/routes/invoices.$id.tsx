@@ -2,6 +2,18 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
+  DndContext,
+  PointerSensor,
+  KeyboardSensor,
+  closestCenter,
+  useDraggable,
+  useDroppable,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import { CSS } from "@dnd-kit/utilities";
+import {
   ArrowDown,
   ArrowUp,
   Briefcase,
@@ -15,18 +27,23 @@ import {
   FilePlus2,
   FileText,
   FolderKanban,
+  GripVertical,
   ImagePlus,
   Layers,
+  Maximize2,
+  Pencil,
   Plus,
   Share2,
-  Sparkles,
   Trash2,
   Upload,
   Users,
   Wallet,
+  Wand2,
 } from "lucide-react";
 import { InvoiceDoc } from "@/components/rv/InvoiceDoc";
 import { BakongPayActions, KHQRCard } from "@/components/rv/KHQRCard";
+import { PaymentEditorDrawer } from "@/components/rv/PaymentEditorDrawer";
+import { ProjectWorkflowPipeline } from "@/components/rv/ProjectWorkflowPipeline";
 import { ServicePicker } from "@/components/rv/ServicePicker";
 import { shareDocument } from "@/lib/doc-share";
 import { buildLocalDraft } from "@/ai/brief-and-suggestions";
@@ -43,7 +60,8 @@ import {
 } from "@/components/rv/ui";
 import {
   DOCUMENT_TYPES,
-  PAY_METHODS,
+  PAYMENT_MODES,
+  PAYMENT_STATUS_OVERRIDES,
   addDays,
   convertDocument,
   deletePayment,
@@ -65,10 +83,15 @@ import {
   shortDate,
   today,
   uid,
+  updatePayment,
+  updateProject,
   useDB,
   type DocumentType,
   type Invoice,
   type Item,
+  type Payment,
+  type PaymentMode,
+  type PaymentStatusOverride,
 } from "@/lib/store";
 import { showUndoToast } from "@/lib/undo";
 import { cn } from "@/lib/utils";
@@ -93,22 +116,36 @@ export const Route = createFileRoute("/invoices/$id")({
     meta: [
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
-      { title: "Document editor · RothVan Studio" },
+      { title: "Document workspace · RothVan Studio" },
       {
         name: "description",
         content:
-          "Edit quotations, agreements, invoices, and delivery notes with a live A4 preview.",
+          "Canva-style Bento document workspace for quotations, agreements, invoices, and delivery notes.",
       },
-      { property: "og:title", content: "Document editor · RothVan Studio" },
+      { property: "og:title", content: "Document workspace · RothVan Studio" },
       {
         property: "og:description",
         content:
-          "Edit quotations, agreements, invoices, and delivery notes with a live A4 preview.",
+          "Canva-style Bento document workspace for quotations, agreements, invoices, and delivery notes.",
       },
     ],
   }),
   component: Editor,
 });
+
+type SectionKey =
+  "details" | "signatures" | "items" | "photos" | "totals" | "payments";
+
+const DEFAULT_SECTION_ORDER: readonly SectionKey[] = [
+  "details",
+  "items",
+  "totals",
+  "payments",
+  "signatures",
+  "photos",
+];
+
+type CanvasZoom = "fit" | 0.75 | 1 | 1.15;
 
 const blankItem = (): Item => ({
   id: uid(),
@@ -118,6 +155,21 @@ const blankItem = (): Item => ({
   qty: 1,
   price: 0,
 });
+
+function arrayMove<T>(arr: T[], from: number, to: number): T[] {
+  if (
+    from === to ||
+    from < 0 ||
+    to < 0 ||
+    from >= arr.length ||
+    to >= arr.length
+  )
+    return arr;
+  const copy = [...arr];
+  const [moved] = copy.splice(from, 1);
+  if (moved !== undefined) copy.splice(to, 0, moved);
+  return copy;
+}
 
 function makeNew(search: {
   client?: string;
@@ -155,7 +207,26 @@ function makeNew(search: {
     items: [item],
     images: [],
     response: "Pending",
+    paymentMode: proj?.workflow?.payAfterCompletion
+      ? "pay-upon-completion"
+      : "standard",
+    paymentStatusOverride: "Auto",
+    sectionOrder: [...DEFAULT_SECTION_ORDER],
   };
+}
+
+function normalizeSectionOrder(raw?: string[]): SectionKey[] {
+  const valid = new Set<SectionKey>(DEFAULT_SECTION_ORDER);
+  const result: SectionKey[] = [];
+  for (const key of raw ?? []) {
+    if (valid.has(key as SectionKey) && !result.includes(key as SectionKey)) {
+      result.push(key as SectionKey);
+    }
+  }
+  for (const key of DEFAULT_SECTION_ORDER) {
+    if (!result.includes(key)) result.push(key);
+  }
+  return result;
 }
 
 function Editor() {
@@ -168,14 +239,18 @@ function Editor() {
   useEffect(() => {
     if (stored) setDraft(stored);
   }, [stored]);
+
   const [tab, setTab] = useState<"form" | "preview">("form");
-  const [payOpen, setPayOpen] = useState(false);
+  const [canvasZoom, setCanvasZoom] = useState<CanvasZoom>("fit");
+  const [paymentDrawerState, setPaymentDrawerState] = useState<{
+    payment: Payment;
+    isExisting: boolean;
+  } | null>(null);
   const [newClient, setNewClient] = useState(false);
   const [followNote, setFollowNote] = useState("");
   const [draftBusy, setDraftBusy] = useState<string | null>(null);
   const kind = documentKind(draft);
-  type SectionKey =
-    "details" | "signatures" | "items" | "photos" | "totals" | "payments";
+
   const [openSections, setOpenSections] = useState<Record<SectionKey, boolean>>(
     {
       details: true,
@@ -198,6 +273,7 @@ function Editor() {
       payments: open,
     });
   const anyClosed = Object.values(openSections).some((x) => !x);
+
   const resetKey = `${id}|${search.kind ?? ""}|${search.client ?? ""}|${search.project ?? ""}|${search.service ?? ""}`;
   const prevResetKeyRef = useRef<string>(resetKey);
   useEffect(() => {
@@ -209,6 +285,7 @@ function Editor() {
       setDraft(stored);
     }
   }, [resetKey, id, search, stored]);
+
   const isNew = !stored;
   const v = invoiceView(draft, db);
   const up = (p: Partial<Invoice>) => setDraft((d) => ({ ...d, ...p }));
@@ -269,9 +346,74 @@ function Editor() {
     : db.invoices.filter(
         (i) => i.sourceId === draft.id || i.id === draft.sourceId,
       );
-  const pays = db.payments.filter((p) => p.invoiceId === draft.id);
+  const pays = db.payments
+    .filter((p) => p.invoiceId === draft.id)
+    .sort((a, b) => b.date.localeCompare(a.date));
+
   const fileRef = useRef<HTMLInputElement>(null);
   const sigRef = useRef<HTMLInputElement>(null);
+
+  const dndSensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor),
+  );
+
+  const sectionOrder = useMemo(
+    () => normalizeSectionOrder(draft.sectionOrder),
+    [draft.sectionOrder],
+  );
+
+  const handleSectionDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+    const fromIdx = sectionOrder.indexOf(String(active.id) as SectionKey);
+    const toIdx = sectionOrder.indexOf(String(over.id) as SectionKey);
+    if (fromIdx < 0 || toIdx < 0) return;
+    up({ sectionOrder: arrayMove(sectionOrder, fromIdx, toIdx) });
+  };
+
+  const handleItemDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+    const fromIdx = draft.items.findIndex((it) => it.id === String(active.id));
+    const toIdx = draft.items.findIndex((it) => it.id === String(over.id));
+    if (fromIdx < 0 || toIdx < 0) return;
+    up({ items: arrayMove(draft.items, fromIdx, toIdx) });
+  };
+
+  const openNewPaymentDrawer = (
+    presetRatio?: number,
+    presetStatus: Payment["status"] = "Completed",
+    presetRef = "",
+  ) => {
+    if (isNew) {
+      const saved = save();
+      if (!saved) return;
+    }
+    const baseBalance = Math.max(0, v.balance);
+    const cur = draft.currency;
+    const rawAmt =
+      presetRatio !== undefined
+        ? Math.min(baseBalance || v.total, v.total * presetRatio)
+        : baseBalance;
+    const rounded =
+      cur === "KHR" ? Math.round(rawAmt) : Math.round(rawAmt * 100) / 100;
+    setPaymentDrawerState({
+      isExisting: false,
+      payment: {
+        id: uid(),
+        invoiceId: draft.id,
+        date: today(),
+        amount: rounded,
+        currency: cur,
+        exchangeRate: safeKhrRate(draft.exchangeRate ?? db.settings.khrRate),
+        method: "KHQR",
+        reference: presetRef,
+        status: presetStatus,
+        note: "",
+      },
+    });
+  };
 
   const addImages = async (files: FileList | null) => {
     if (!files) return;
@@ -289,6 +431,7 @@ function Editor() {
     up({ images: [...draft.images, ...imgs] });
     if (files.length > room) toast("Up to 6 photos per invoice.");
   };
+
   const move = <T,>(arr: T[], i: number, d: number) => {
     const a = [...arr];
     const j = i + d;
@@ -309,6 +452,7 @@ function Editor() {
       .writeText(msg)
       .then(() => toast.success("Telegram message copied"));
   };
+
   const duplicate = () => {
     const issue = today();
     const copy = convertDocument(
@@ -322,6 +466,7 @@ function Editor() {
     toast.success("Duplicated as " + copy.no);
     nav({ to: "/invoices/$id", params: { id: copy.id } });
   };
+
   const del = () => {
     const snap = getDB();
     const blocker = invoiceDeleteBlocker(snap, draft.id);
@@ -378,7 +523,7 @@ function Editor() {
           onClick={() => toggleSection(section)}
           className="flex min-w-0 flex-1 items-center gap-2 text-left"
         >
-          <span className="font-medium text-foreground">{title}</span>
+          <span className="font-semibold text-foreground">{title}</span>
           {!isOpen && summary && (
             <span className="font-num truncate text-xs text-muted-foreground">
               · {summary}
@@ -414,941 +559,1043 @@ function Editor() {
     );
   };
 
-  const form = (
-    <div className="space-y-3.5">
-      {/* Quick Section Show/Hide Controls */}
-      <div className="glass flex flex-wrap items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {(
-            [
-              ["details", "Details"],
-              ["signatures", "Signature"],
-              ["items", `Items (${draft.items.length})`],
-              ["photos", `Photos (${draft.images.length})`],
-              ["totals", "Totals"],
-              ...(!isNew && isInvoice(draft)
-                ? ([["payments", `Payments (${pays.length})`]] as const)
-                : []),
-            ] as const
-          ).map(([key, label]) => {
-            const active = openSections[key];
-            return (
-              <button
-                key={key}
-                type="button"
-                onClick={() => toggleSection(key)}
-                className={cn(
-                  "inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[0.7rem] font-medium transition-colors",
-                  active
-                    ? "border-primary/50 bg-primary/15 text-primary"
-                    : "border-border bg-muted/40 text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {active ? (
-                  <Eye className="h-3 w-3" />
-                ) : (
-                  <EyeOff className="h-3 w-3" />
-                )}
-                <span>{label}</span>
-              </button>
-            );
-          })}
-        </div>
-        <button
-          type="button"
-          onClick={() => setAllSections(anyClosed)}
-          className="shrink-0 rounded-lg border border-border px-2.5 py-1 text-[0.7rem] font-medium text-muted-foreground hover:border-primary/40 hover:text-foreground"
-        >
-          {anyClosed ? "Show all" : "Hide all"}
-        </button>
-      </div>
+  const sectionLabels: Record<SectionKey, string> = {
+    details: "Details",
+    signatures: "Signature",
+    items: `Items (${draft.items.length})`,
+    photos: `Photos (${draft.images.length})`,
+    totals: "Totals",
+    payments: `Payments (${pays.length})`,
+  };
 
-      <Glass>
-        <SectionToggleHeader
-          section="details"
-          title="Document details"
-          summary={`${kind} · ${client?.name || "No client"} · Due ${shortDate(draft.due)}`}
-        />
-        {openSections.details && (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <F label="Document type">
-              <Sel
-                value={kind}
-                onChange={(x) => {
-                  const k = x as DocumentType;
-                  if (!isNew) return;
-                  up({
-                    kind: k,
-                    no: nextInvoiceNo(draft.issue, db.invoices, k),
-                    showSchedule: k !== "Delivery note",
-                  });
-                }}
-                options={isNew ? [...DOCUMENT_TYPES] : [kind]}
-              />
-            </F>
-            <F label="Document no.">
-              <input
-                className="field font-num"
-                value={draft.no}
-                onChange={(e) => up({ no: e.target.value })}
-              />
-            </F>
-            <F label="Currency">
-              <Sel
-                value={draft.currency}
-                onChange={(x) => {
-                  const currency = x as "USD" | "KHR";
-                  if (currency === draft.currency) return;
-                  const rate = safeKhrRate(
-                    draft.exchangeRate ?? db.settings.khrRate,
-                  );
-                  up({
-                    currency,
-                    exchangeRate: rate,
-                    items: draft.items.map((it) => ({
-                      ...it,
-                      price:
-                        currency === "KHR"
-                          ? Math.round(it.price * rate)
-                          : Math.round((it.price / rate) * 100) / 100,
-                    })),
-                  });
-                }}
-                options={["USD", "KHR"]}
-              />
-            </F>
-            <F label="Client">
-              <div className="flex min-w-0 gap-2">
-                <div className="min-w-0 flex-1">
+  const renderSectionCard = (key: SectionKey) => {
+    switch (key) {
+      case "details":
+        return (
+          <Glass key="details" className="p-4">
+            <SectionToggleHeader
+              section="details"
+              title="Document details"
+              summary={`${kind} · ${client?.name || "No client"} · Due ${shortDate(draft.due)}`}
+            />
+            {openSections.details && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <F label="Document type">
                   <Sel
-                    value={draft.clientId}
+                    value={kind}
                     onChange={(x) => {
-                      const currentProj = db.projects.find(
-                        (p) => p.id === draft.projectId,
-                      );
+                      const k = x as DocumentType;
+                      if (!isNew) return;
                       up({
-                        clientId: x,
-                        ...(currentProj && currentProj.clientId !== x
-                          ? { projectId: "" }
-                          : {}),
+                        kind: k,
+                        no: nextInvoiceNo(draft.issue, db.invoices, k),
+                        showSchedule: k !== "Delivery note",
                       });
                     }}
-                    placeholder="Choose client"
-                    options={db.clients.map((c) => ({
-                      value: c.id,
-                      label: c.name,
-                    }))}
+                    options={isNew ? [...DOCUMENT_TYPES] : [kind]}
                   />
-                </div>
-                <button
-                  onClick={() => setNewClient(true)}
-                  className="shrink-0 rounded-xl border border-border px-3 hover:bg-accent"
-                  aria-label="Add client"
-                >
-                  <Plus className="h-4 w-4" />
-                </button>
-              </div>
-            </F>
-            <F label="Project (auto-created on send if blank)">
-              <Sel
-                value={draft.projectId}
-                onChange={(x) => {
-                  const p = db.projects.find((proj) => proj.id === x);
-                  const s = db.services.find((svc) => svc.id === p?.serviceId);
-                  up({
-                    projectId: x,
-                    ...(p ? { clientId: p.clientId } : {}),
-                    ...(s && !draft.items.some((i) => i.description.trim())
-                      ? {
-                          items: [
-                            {
-                              ...serviceItem(
-                                s,
-                                draft.currency,
-                                safeKhrRate(db.settings.khrRate),
-                              ),
-                              price: p?.quote
-                                ? draft.currency === "KHR"
-                                  ? Math.round(
-                                      p.quote *
-                                        safeKhrRate(db.settings.khrRate),
-                                    )
-                                  : p.quote
-                                : serviceItem(
-                                    s,
-                                    draft.currency,
-                                    safeKhrRate(db.settings.khrRate),
-                                  ).price,
-                            },
-                          ],
-                        }
-                      : {}),
-                  });
-                }}
-                placeholder="None (auto-create on send)"
-                options={db.projects
-                  .filter(
-                    (p) => !draft.clientId || p.clientId === draft.clientId,
-                  )
-                  .map((p) => ({
-                    value: p.id,
-                    label: `${p.code} · ${p.name}`,
-                  }))}
-              />
-            </F>
-            <F label="Issue date">
-              <input
-                type="date"
-                className="field"
-                value={draft.issue}
-                onChange={(e) => {
-                  const issue = e.target.value;
-                  up({
-                    issue,
-                    due: addDays(issue, db.settings.dueDays),
-                    ...(isNew
-                      ? { no: nextInvoiceNo(issue, db.invoices, kind) }
-                      : {}),
-                  });
-                }}
-              />
-            </F>
-            <F
-              label={
-                kind === "Quotation"
-                  ? "Valid until"
-                  : kind === "Delivery note"
-                    ? "Delivery date"
-                    : "Due date"
-              }
-            >
-              <input
-                type="date"
-                className="field"
-                value={draft.due}
-                onChange={(e) => up({ due: e.target.value })}
-              />
-            </F>
-          </div>
-        )}
-      </Glass>
-
-      <Glass>
-        <SectionToggleHeader
-          section="signatures"
-          title={
-            kind === "Quotation"
-              ? "Response, follow-up & signature"
-              : kind === "Agreement"
-                ? "Agreement & signatures"
-                : kind === "Delivery note"
-                  ? "Delivery & receipt signatures"
-                  : "Client signature & confirmation"
-          }
-          summary={
-            draft.confirmedBy
-              ? `Signed by ${draft.confirmedBy}`
-              : draft.response || "Optional"
-          }
-        />
-        {openSections.signatures && (
-          <>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {!isInvoice(draft) && (
-                <F label="Client response">
+                </F>
+                <F label="Document no.">
+                  <input
+                    className="field font-num"
+                    value={draft.no}
+                    onChange={(e) => up({ no: e.target.value })}
+                  />
+                </F>
+                <F label="Currency">
                   <Sel
-                    value={draft.response ?? "Pending"}
-                    onChange={(x) =>
-                      up({ response: x as "Pending" | "Accepted" | "Declined" })
-                    }
-                    options={[
-                      { value: "Pending", label: "Awaiting response" },
-                      {
-                        value: "Accepted",
-                        label:
-                          kind === "Agreement"
-                            ? "Signed (recorded)"
-                            : kind === "Delivery note"
-                              ? "Received"
-                              : "Accepted",
-                      },
-                      { value: "Declined", label: "Declined" },
-                    ]}
-                  />
-                </F>
-              )}
-              {kind === "Quotation" && (
-                <F label="Next follow-up">
-                  <input
-                    type="date"
-                    className="field"
-                    value={draft.followUp ?? ""}
-                    onChange={(e) => up({ followUp: e.target.value })}
-                  />
-                </F>
-              )}
-              <F
-                label={
-                  kind === "Delivery note"
-                    ? "Received by (client signatory)"
-                    : "Client signatory"
-                }
-              >
-                <input
-                  className="field"
-                  placeholder={
-                    client?.contact ||
-                    client?.name ||
-                    "Authorized representative"
-                  }
-                  value={draft.confirmedBy ?? ""}
-                  onChange={(e) => up({ confirmedBy: e.target.value })}
-                />
-              </F>
-              <F
-                label={
-                  kind === "Delivery note"
-                    ? "Received on"
-                    : "Signed / confirmed on"
-                }
-              >
-                <input
-                  type="date"
-                  className="field"
-                  value={draft.confirmedOn ?? ""}
-                  onChange={(e) => up({ confirmedOn: e.target.value })}
-                />
-              </F>
-              <F
-                label="Client signature image (optional)"
-                className="sm:col-span-2"
-              >
-                <div className="flex flex-wrap items-center gap-3">
-                  <div className="grid h-14 w-32 shrink-0 place-items-center overflow-hidden rounded-xl border border-dashed border-border bg-muted">
-                    {draft.clientSignature ? (
-                      <img
-                        src={draft.clientSignature}
-                        alt="Client signature"
-                        className="h-full w-full object-contain"
-                      />
-                    ) : (
-                      <Upload className="h-4 w-4 text-muted-foreground" />
-                    )}
-                  </div>
-                  <input
-                    ref={sigRef}
-                    type="file"
-                    accept="image/*"
-                    hidden
-                    onChange={async (e) => {
-                      const f = e.target.files?.[0];
-                      if (f) {
-                        up({ clientSignature: await fileToDataUrl(f, 500) });
-                        e.target.value = "";
-                      }
+                    value={draft.currency}
+                    onChange={(x) => {
+                      const currency = x as "USD" | "KHR";
+                      if (currency === draft.currency) return;
+                      const rate = safeKhrRate(
+                        draft.exchangeRate ?? db.settings.khrRate,
+                      );
+                      up({
+                        currency,
+                        exchangeRate: rate,
+                        items: draft.items.map((it) => ({
+                          ...it,
+                          price:
+                            currency === "KHR"
+                              ? Math.round(it.price * rate)
+                              : Math.round((it.price / rate) * 100) / 100,
+                        })),
+                      });
                     }}
+                    options={["USD", "KHR"]}
                   />
-                  <Btn
-                    type="button"
-                    onClick={() => sigRef.current?.click()}
-                    className="text-xs"
-                  >
-                    Upload signature
-                  </Btn>
-                  {draft.clientSignature && (
-                    <Btn
-                      type="button"
-                      variant="danger"
-                      onClick={() => up({ clientSignature: "" })}
-                      className="text-xs"
-                    >
-                      Remove
-                    </Btn>
-                  )}
-                </div>
-              </F>
-              {kind === "Agreement" && (
-                <F
-                  label="Additional agreement clauses"
-                  className="sm:col-span-2"
-                >
-                  <div className="space-y-1.5">
-                    <textarea
-                      className="field min-h-32"
-                      value={draft.agreementText ?? ""}
-                      onChange={(e) => up({ agreementText: e.target.value })}
-                    />
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const client = db.clients.find(
-                            (c) => c.id === draft.clientId,
-                          );
-                          const proj = db.projects.find(
+                </F>
+                <F label="Client">
+                  <div className="flex min-w-0 gap-2">
+                    <div className="min-w-0 flex-1">
+                      <Sel
+                        value={draft.clientId}
+                        onChange={(x) => {
+                          const currentProj = db.projects.find(
                             (p) => p.id === draft.projectId,
                           );
-                          const res = buildLocalDraft(
-                            {
-                              kind: "agreement-clauses",
-                              docNo: draft.no,
-                              clientName: client?.name,
-                              projectName: proj?.name,
-                              dueDate: draft.due,
-                            },
-                            db,
-                          );
-                          up({ agreementText: res.text });
+                          up({
+                            clientId: x,
+                            ...(currentProj && currentProj.clientId !== x
+                              ? { projectId: "" }
+                              : {}),
+                          });
                         }}
-                        className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-primary/35 bg-primary/10 px-2.5 text-xs font-medium text-primary hover:bg-primary/15"
-                      >
-                        <Sparkles className="h-3 w-3" />
-                        <span>Suggest clauses</span>
-                      </button>
+                        placeholder="Choose client"
+                        options={db.clients.map((c) => ({
+                          value: c.id,
+                          label: c.name,
+                        }))}
+                      />
                     </div>
-                  </div>
-                </F>
-              )}
-              {kind === "Delivery note" && (
-                <>
-                  <F label="Delivery method">
-                    <Sel
-                      value={draft.deliveryMethod ?? "Email"}
-                      onChange={(x) => up({ deliveryMethod: x })}
-                      options={[
-                        "Email",
-                        "Telegram",
-                        "Cloud drive",
-                        "Physical handover",
-                        "Other",
-                      ]}
-                    />
-                  </F>
-                  <F label="File link / handover reference">
-                    <input
-                      className="field"
-                      value={draft.deliveryLink ?? ""}
-                      onChange={(e) => up({ deliveryLink: e.target.value })}
-                    />
-                  </F>
-                </>
-              )}
-            </div>
-            {kind === "Quotation" && (
-              <div className="mt-4 space-y-3">
-                <F label="Follow-up note">
-                  <div className="space-y-1.5">
-                    <input
-                      className="field"
-                      value={followNote}
-                      onChange={(e) => setFollowNote(e.target.value)}
-                    />
                     <button
                       type="button"
-                      onClick={() => {
-                        const client = db.clients.find(
-                          (c) => c.id === draft.clientId,
-                        );
-                        const proj = db.projects.find(
-                          (p) => p.id === draft.projectId,
-                        );
-                        const res = buildLocalDraft(
-                          {
-                            kind: "follow-up-message",
-                            docNo: draft.no,
-                            clientName: client?.name,
-                            projectName: proj?.name,
-                            dueDate: draft.due,
-                          },
-                          db,
-                        );
-                        setFollowNote(res.text);
-                      }}
-                      className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-primary/35 bg-primary/10 px-2.5 text-xs font-medium text-primary hover:bg-primary/15"
+                      onClick={() => setNewClient(true)}
+                      className="shrink-0 rounded-xl border border-border px-3 hover:bg-accent"
+                      aria-label="Add client"
                     >
-                      <Sparkles className="h-3 w-3" />
-                      <span>Suggest follow-up</span>
+                      <Plus className="h-4 w-4" />
                     </button>
                   </div>
                 </F>
-                <Btn
-                  disabled={!followNote.trim()}
-                  onClick={() => {
-                    const saved = save({
-                      followUps: [
-                        ...(draft.followUps ?? []),
-                        { date: today(), note: followNote.trim() },
-                      ],
-                    });
-                    if (saved) {
-                      setFollowNote("");
-                      toast.success("Follow-up recorded");
-                    }
-                  }}
+                <F label="Project (auto-created on send if blank)">
+                  <Sel
+                    value={draft.projectId}
+                    onChange={(x) => {
+                      const p = db.projects.find((proj) => proj.id === x);
+                      const s = db.services.find(
+                        (svc) => svc.id === p?.serviceId,
+                      );
+                      up({
+                        projectId: x,
+                        ...(p ? { clientId: p.clientId } : {}),
+                        ...(s && !draft.items.some((i) => i.description.trim())
+                          ? {
+                              items: [
+                                {
+                                  ...serviceItem(
+                                    s,
+                                    draft.currency,
+                                    safeKhrRate(db.settings.khrRate),
+                                  ),
+                                  price: p?.quote
+                                    ? draft.currency === "KHR"
+                                      ? Math.round(
+                                          p.quote *
+                                            safeKhrRate(db.settings.khrRate),
+                                        )
+                                      : p.quote
+                                    : serviceItem(
+                                        s,
+                                        draft.currency,
+                                        safeKhrRate(db.settings.khrRate),
+                                      ).price,
+                                },
+                              ],
+                            }
+                          : {}),
+                      });
+                    }}
+                    placeholder="None (auto-create on send)"
+                    options={db.projects
+                      .filter(
+                        (p) => !draft.clientId || p.clientId === draft.clientId,
+                      )
+                      .map((p) => ({
+                        value: p.id,
+                        label: `${p.code} · ${p.name}`,
+                      }))}
+                  />
+                </F>
+                <F label="Issue date">
+                  <input
+                    type="date"
+                    className="field font-num"
+                    value={draft.issue}
+                    onChange={(e) => {
+                      const issue = e.target.value;
+                      up({
+                        issue,
+                        due: addDays(issue, db.settings.dueDays),
+                        ...(isNew
+                          ? { no: nextInvoiceNo(issue, db.invoices, kind) }
+                          : {}),
+                      });
+                    }}
+                  />
+                </F>
+                <F
+                  label={
+                    kind === "Quotation"
+                      ? "Valid until"
+                      : kind === "Delivery note"
+                        ? "Delivery date"
+                        : "Due date"
+                  }
                 >
-                  Log follow-up
-                </Btn>
-                {draft.followUps?.map((f, i) => (
-                  <p
-                    key={i}
-                    className="break-words text-sm text-muted-foreground"
-                  >
-                    {shortDate(f.date)} · {f.note}
-                  </p>
-                ))}
+                  <input
+                    type="date"
+                    className="field font-num"
+                    value={draft.due}
+                    onChange={(e) => up({ due: e.target.value })}
+                  />
+                </F>
               </div>
             )}
-          </>
-        )}
-      </Glass>
+          </Glass>
+        );
 
-      <Glass>
-        <SectionToggleHeader
-          section="items"
-          title={`Line items (${draft.items.length})`}
-          summary={`${money(v.subtotal, draft.currency)}`}
-        />
-        {openSections.items && (
-          <>
-            <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="min-w-0 flex-1 sm:w-64 sm:flex-none">
-                  <ServicePicker
-                    services={db.services}
-                    triggerLabel="+ Pick from services"
-                    title="Add service to document"
-                    onSelect={(s) =>
-                      up({
-                        items: [
-                          ...draft.items.filter(
-                            (x) => x.description || x.price,
-                          ),
-                          serviceItem(
-                            s,
-                            draft.currency,
-                            safeKhrRate(
-                              draft.exchangeRate ?? db.settings.khrRate,
-                            ),
-                          ),
-                        ],
-                      })
+      case "signatures":
+        return (
+          <Glass key="signatures" className="p-4">
+            <SectionToggleHeader
+              section="signatures"
+              title={
+                kind === "Quotation"
+                  ? "Response, follow-up & signature"
+                  : kind === "Agreement"
+                    ? "Agreement & signatures"
+                    : kind === "Delivery note"
+                      ? "Delivery & receipt signatures"
+                      : "Client signature & confirmation"
+              }
+              summary={
+                draft.confirmedBy
+                  ? `Signed by ${draft.confirmedBy}`
+                  : draft.response || "Optional"
+              }
+            />
+            {openSections.signatures && (
+              <>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {!isInvoice(draft) && (
+                    <F label="Client response">
+                      <Sel
+                        value={draft.response ?? "Pending"}
+                        onChange={(x) =>
+                          up({
+                            response: x as "Pending" | "Accepted" | "Declined",
+                          })
+                        }
+                        options={[
+                          { value: "Pending", label: "Awaiting response" },
+                          {
+                            value: "Accepted",
+                            label:
+                              kind === "Agreement"
+                                ? "Signed (recorded)"
+                                : kind === "Delivery note"
+                                  ? "Received"
+                                  : "Accepted",
+                          },
+                          { value: "Declined", label: "Declined" },
+                        ]}
+                      />
+                    </F>
+                  )}
+                  {kind === "Quotation" && (
+                    <F label="Next follow-up">
+                      <input
+                        type="date"
+                        className="field font-num"
+                        value={draft.followUp ?? ""}
+                        onChange={(e) => up({ followUp: e.target.value })}
+                      />
+                    </F>
+                  )}
+                  <F
+                    label={
+                      kind === "Delivery note"
+                        ? "Received by (client signatory)"
+                        : "Client signatory"
                     }
-                  />
+                  >
+                    <input
+                      className="field"
+                      placeholder={
+                        client?.contact ||
+                        client?.name ||
+                        "Authorized representative"
+                      }
+                      value={draft.confirmedBy ?? ""}
+                      onChange={(e) => up({ confirmedBy: e.target.value })}
+                    />
+                  </F>
+                  <F
+                    label={
+                      kind === "Delivery note"
+                        ? "Received on"
+                        : "Signed / confirmed on"
+                    }
+                  >
+                    <input
+                      type="date"
+                      className="field font-num"
+                      value={draft.confirmedOn ?? ""}
+                      onChange={(e) => up({ confirmedOn: e.target.value })}
+                    />
+                  </F>
+                  <F
+                    label="Client signature image (optional)"
+                    className="sm:col-span-2"
+                  >
+                    <div className="flex flex-wrap items-center gap-3">
+                      <div className="grid h-14 w-32 shrink-0 place-items-center overflow-hidden rounded-xl border border-dashed border-border bg-muted">
+                        {draft.clientSignature ? (
+                          <img
+                            src={draft.clientSignature}
+                            alt="Client signature"
+                            className="h-full w-full object-contain"
+                          />
+                        ) : (
+                          <Upload className="h-4 w-4 text-muted-foreground" />
+                        )}
+                      </div>
+                      <input
+                        ref={sigRef}
+                        type="file"
+                        accept="image/*"
+                        hidden
+                        onChange={async (e) => {
+                          const f = e.target.files?.[0];
+                          if (f) {
+                            up({
+                              clientSignature: await fileToDataUrl(f, 500),
+                            });
+                            e.target.value = "";
+                          }
+                        }}
+                      />
+                      <Btn
+                        type="button"
+                        onClick={() => sigRef.current?.click()}
+                        className="text-xs"
+                      >
+                        Upload signature
+                      </Btn>
+                      {draft.clientSignature && (
+                        <Btn
+                          type="button"
+                          variant="danger"
+                          onClick={() => up({ clientSignature: "" })}
+                          className="text-xs"
+                        >
+                          Remove
+                        </Btn>
+                      )}
+                    </div>
+                  </F>
+                  {kind === "Agreement" && (
+                    <F
+                      label="Additional agreement clauses"
+                      className="sm:col-span-2"
+                    >
+                      <div className="space-y-1.5">
+                        <textarea
+                          className="field min-h-32"
+                          value={draft.agreementText ?? ""}
+                          onChange={(e) =>
+                            up({ agreementText: e.target.value })
+                          }
+                        />
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const res = buildLocalDraft(
+                                {
+                                  kind: "agreement-clauses",
+                                  docNo: draft.no,
+                                  clientName: client?.name,
+                                  projectName: project?.name,
+                                  dueDate: draft.due,
+                                },
+                                db,
+                              );
+                              up({ agreementText: res.text });
+                            }}
+                            className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-primary/35 bg-primary/10 px-2.5 text-xs font-medium text-primary hover:bg-primary/15"
+                          >
+                            <Wand2 className="h-3 w-3" />
+                            <span>Suggest clauses</span>
+                          </button>
+                        </div>
+                      </div>
+                    </F>
+                  )}
+                  {kind === "Delivery note" && (
+                    <>
+                      <F label="Delivery method">
+                        <Sel
+                          value={draft.deliveryMethod ?? "Email"}
+                          onChange={(x) => up({ deliveryMethod: x })}
+                          options={[
+                            "Email",
+                            "Telegram",
+                            "Cloud drive",
+                            "Physical handover",
+                            "Other",
+                          ]}
+                        />
+                      </F>
+                      <F label="File link / handover reference">
+                        <input
+                          className="field"
+                          value={draft.deliveryLink ?? ""}
+                          onChange={(e) => up({ deliveryLink: e.target.value })}
+                        />
+                      </F>
+                    </>
+                  )}
                 </div>
-                <Btn
-                  onClick={() => up({ items: [...draft.items, blankItem()] })}
-                  className="min-h-[44px] py-2 text-xs sm:min-h-[38px]"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Custom
-                </Btn>
-              </div>
-            </div>
-            <div className="space-y-3">
-              {draft.items.map((it, i) => (
-                <div
-                  key={it.id}
-                  className="rounded-2xl border border-border bg-muted p-3 animate-in fade-in slide-in-from-top-2"
-                >
-                  <div className="mb-2 flex items-center justify-between">
-                    <span className="label-mono">Item {i + 1}</span>
-                    <div className="flex gap-1">
-                      <button
-                        onClick={() => up({ items: move(draft.items, i, -1) })}
-                        className="rounded-lg p-1.5 hover:bg-accent"
-                        aria-label="Move up"
+                {kind === "Quotation" && (
+                  <div className="mt-4 space-y-3">
+                    <F label="Follow-up note">
+                      <div className="space-y-1.5">
+                        <input
+                          className="field"
+                          value={followNote}
+                          onChange={(e) => setFollowNote(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const res = buildLocalDraft(
+                              {
+                                kind: "follow-up-message",
+                                docNo: draft.no,
+                                clientName: client?.name,
+                                projectName: project?.name,
+                                dueDate: draft.due,
+                              },
+                              db,
+                            );
+                            setFollowNote(res.text);
+                          }}
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-primary/35 bg-primary/10 px-2.5 text-xs font-medium text-primary hover:bg-primary/15"
+                        >
+                          <Wand2 className="h-3 w-3" />
+                          <span>Suggest follow-up</span>
+                        </button>
+                      </div>
+                    </F>
+                    <Btn
+                      disabled={!followNote.trim()}
+                      onClick={() => {
+                        const saved = save({
+                          followUps: [
+                            ...(draft.followUps ?? []),
+                            { date: today(), note: followNote.trim() },
+                          ],
+                        });
+                        if (saved) {
+                          setFollowNote("");
+                          toast.success("Follow-up recorded");
+                        }
+                      }}
+                    >
+                      Log follow-up
+                    </Btn>
+                    {draft.followUps?.map((f, i) => (
+                      <p
+                        key={i}
+                        className="break-words text-sm text-muted-foreground"
                       >
-                        <ArrowUp className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        onClick={() => up({ items: move(draft.items, i, 1) })}
-                        className="rounded-lg p-1.5 hover:bg-accent"
-                        aria-label="Move down"
-                      >
-                        <ArrowDown className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        onClick={() =>
+                        {shortDate(f.date)} · {f.note}
+                      </p>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </Glass>
+        );
+
+      case "items":
+        return (
+          <Glass key="items" className="p-4">
+            <SectionToggleHeader
+              section="items"
+              title={`Line items (${draft.items.length})`}
+              summary={`${money(v.subtotal, draft.currency)}`}
+            />
+            {openSections.items && (
+              <>
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <ServicePicker
+                      services={db.services}
+                      triggerLabel="+ Pick from services"
+                      title="Add service to document"
+                      onSelect={(s) =>
+                        up({
+                          items: [
+                            ...draft.items.filter(
+                              (x) => x.description || x.price,
+                            ),
+                            serviceItem(
+                              s,
+                              draft.currency,
+                              safeKhrRate(
+                                draft.exchangeRate ?? db.settings.khrRate,
+                              ),
+                            ),
+                          ],
+                        })
+                      }
+                    />
+                  </div>
+                  <Btn
+                    type="button"
+                    onClick={() => up({ items: [...draft.items, blankItem()] })}
+                    className="min-h-[40px] py-2 text-xs"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Custom
+                  </Btn>
+                </div>
+
+                <DndContext
+                  sensors={dndSensors}
+                  collisionDetection={closestCenter}
+                  onDragEnd={handleItemDragEnd}
+                >
+                  <div className="space-y-3">
+                    {draft.items.map((it, i) => (
+                      <DraggableLineItemRow
+                        key={it.id}
+                        item={it}
+                        index={i}
+                        totalItems={draft.items.length}
+                        currency={draft.currency}
+                        onMove={(delta) =>
+                          up({ items: move(draft.items, i, delta) })
+                        }
+                        onRemove={() =>
                           up({
                             items: draft.items.filter((x) => x.id !== it.id),
                           })
                         }
-                        className="rounded-lg p-1.5 text-destructive hover:bg-destructive/10"
-                        aria-label="Remove"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
+                        onChange={(patch) => upItem(it.id, patch)}
+                      />
+                    ))}
                   </div>
-                  <div className="grid gap-2">
-                    <input
-                      className="field font-medium"
-                      placeholder="Description"
-                      value={it.description}
-                      onChange={(e) =>
-                        upItem(it.id, { description: e.target.value })
-                      }
-                    />
-                    <textarea
-                      className="field min-h-20"
-                      placeholder="Scope of work, one per line"
-                      value={it.scope}
-                      onChange={(e) => upItem(it.id, { scope: e.target.value })}
-                    />
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                      <input
-                        className="field col-span-2 sm:col-span-1"
-                        placeholder="Timeline"
-                        value={it.timeline}
-                        onChange={(e) =>
-                          upItem(it.id, { timeline: e.target.value })
-                        }
-                      />
-                      <input
-                        className="field"
-                        type="number"
-                        min={0}
-                        placeholder="Qty"
-                        value={it.qty}
-                        onChange={(e) =>
-                          upItem(it.id, { qty: Number(e.target.value) })
-                        }
-                      />
-                      <input
-                        className="field"
-                        type="number"
-                        min={0}
-                        step="0.01"
-                        placeholder="Price"
-                        value={it.price}
-                        onChange={(e) =>
-                          upItem(it.id, { price: Number(e.target.value) })
-                        }
-                      />
-                    </div>
-                    <p className="font-num text-right text-sm">
-                      {money(it.qty * it.price, draft.currency)}
+                </DndContext>
+              </>
+            )}
+          </Glass>
+        );
+
+      case "photos":
+        return (
+          <Glass key="photos" className="p-4">
+            <SectionToggleHeader
+              section="photos"
+              title={`Reference photos (${draft.images.length}/6)`}
+              summary={
+                draft.images.length > 0
+                  ? `${draft.images.length} attached`
+                  : "None"
+              }
+              rightExtra={
+                openSections.photos ? (
+                  <Btn
+                    type="button"
+                    onClick={() => fileRef.current?.click()}
+                    disabled={draft.images.length >= 6}
+                    className="py-1 text-xs"
+                  >
+                    <ImagePlus className="h-3.5 w-3.5" />
+                    Add
+                  </Btn>
+                ) : undefined
+              }
+            />
+            {openSections.photos && (
+              <>
+                <div className="mb-2 flex justify-end">
+                  <input
+                    ref={fileRef}
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    hidden
+                    onChange={(e) => {
+                      addImages(e.target.files);
+                      e.target.value = "";
+                    }}
+                  />
+                </div>
+                <div
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    addImages(e.dataTransfer.files);
+                  }}
+                  className="grid min-h-24 grid-cols-3 gap-2 rounded-2xl border border-dashed border-border p-2 sm:grid-cols-6"
+                >
+                  {draft.images.length === 0 && (
+                    <p className="col-span-full self-center text-center text-xs text-muted-foreground">
+                      Drop images here
                     </p>
-                  </div>
+                  )}
+                  {draft.images.map((im, i) => (
+                    <div key={im.id} className="group relative">
+                      <img
+                        src={im.src}
+                        alt=""
+                        className="h-20 w-full rounded-xl object-cover"
+                      />
+                      <div className="absolute inset-x-1 top-1 flex justify-between opacity-0 transition-opacity group-hover:opacity-100">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            up({ images: move(draft.images, i, -1) })
+                          }
+                          className="rounded-md bg-background/80 p-1"
+                        >
+                          <ArrowUp className="h-3 w-3 -rotate-90" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            up({
+                              images: draft.images.filter(
+                                (x) => x.id !== im.id,
+                              ),
+                            })
+                          }
+                          className="rounded-md bg-background/80 p-1 text-destructive"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
+                      <input
+                        className="mt-1 w-full bg-transparent text-base outline-none sm:text-xs"
+                        placeholder="Caption"
+                        value={im.caption}
+                        onChange={(e) =>
+                          up({
+                            images: draft.images.map((x) =>
+                              x.id === im.id
+                                ? { ...x, caption: e.target.value }
+                                : x,
+                            ),
+                          })
+                        }
+                      />
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
-          </>
-        )}
-      </Glass>
+              </>
+            )}
+          </Glass>
+        );
 
-      <Glass>
-        <SectionToggleHeader
-          section="photos"
-          title={`Reference photos (${draft.images.length}/6)`}
-          summary={
-            draft.images.length > 0 ? `${draft.images.length} attached` : "None"
-          }
-          rightExtra={
-            openSections.photos ? (
-              <Btn
-                type="button"
-                onClick={() => fileRef.current?.click()}
-                disabled={draft.images.length >= 6}
-                className="py-1 text-xs"
-              >
-                <ImagePlus className="h-3.5 w-3.5" />
-                Add
-              </Btn>
-            ) : undefined
-          }
-        />
-        {openSections.photos && (
-          <>
-            <div className="mb-2 flex justify-end">
-              <input
-                ref={fileRef}
-                type="file"
-                accept="image/*"
-                multiple
-                hidden
-                onChange={(e) => {
-                  addImages(e.target.files);
-                  e.target.value = "";
-                }}
-              />
-            </div>
-            <div
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={(e) => {
-                e.preventDefault();
-                addImages(e.dataTransfer.files);
-              }}
-              className="grid min-h-24 grid-cols-3 gap-2 rounded-2xl border border-dashed border-border p-2 sm:grid-cols-6"
-            >
-              {draft.images.length === 0 && (
-                <p className="col-span-full self-center text-center text-xs text-muted-foreground">
-                  Drop images here
-                </p>
-              )}
-              {draft.images.map((im, i) => (
-                <div key={im.id} className="group relative">
-                  <img
-                    src={im.src}
-                    alt=""
-                    className="h-20 w-full rounded-xl object-cover"
-                  />
-                  <div className="absolute inset-x-1 top-1 flex justify-between opacity-0 transition-opacity group-hover:opacity-100">
-                    <button
-                      onClick={() => up({ images: move(draft.images, i, -1) })}
-                      className="rounded-md bg-background/80 p-1"
-                    >
-                      <ArrowUp className="h-3 w-3 -rotate-90" />
-                    </button>
-                    <button
-                      onClick={() =>
-                        up({
-                          images: draft.images.filter((x) => x.id !== im.id),
-                        })
-                      }
-                      className="rounded-md bg-background/80 p-1 text-destructive"
-                    >
-                      <Trash2 className="h-3 w-3" />
-                    </button>
-                  </div>
-                  <input
-                    className="mt-1 w-full bg-transparent text-base outline-none sm:text-xs"
-                    placeholder="Caption"
-                    value={im.caption}
-                    onChange={(e) =>
-                      up({
-                        images: draft.images.map((x) =>
-                          x.id === im.id
-                            ? { ...x, caption: e.target.value }
-                            : x,
-                        ),
-                      })
-                    }
-                  />
-                </div>
-              ))}
-            </div>
-          </>
-        )}
-      </Glass>
-
-      <Glass>
-        <SectionToggleHeader
-          section="totals"
-          title="Totals, discount & terms"
-          summary={`Total ${money(v.total, draft.currency)}`}
-        />
-        {openSections.totals && (
-          <>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <F label="Discount (%)">
-                <input
-                  className="field"
-                  type="number"
-                  min={0}
-                  max={100}
-                  value={draft.discount}
-                  onChange={(e) => up({ discount: Number(e.target.value) })}
-                />
-              </F>
-              <F label="Notes">
-                <div className="space-y-1.5">
-                  <input
-                    className="field"
-                    value={draft.notes}
-                    onChange={(e) => up({ notes: e.target.value })}
-                  />
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const client = db.clients.find(
-                          (c) => c.id === draft.clientId,
-                        );
-                        const proj = db.projects.find(
-                          (p) => p.id === draft.projectId,
-                        );
-                        const draftKind: DraftKind =
-                          kind === "Quotation"
-                            ? "quotation-notes"
-                            : "invoice-notes";
-                        const res = buildLocalDraft(
-                          {
-                            kind: draftKind,
-                            docNo: draft.no,
-                            clientName: client?.name,
-                            projectName: proj?.name,
-                            amountFormatted: money(v.total, draft.currency),
-                            balanceFormatted: money(v.balance, draft.currency),
-                            dueDate: draft.due,
-                            currency: draft.currency,
-                          },
-                          db,
-                        );
-                        up({ notes: res.text });
-                      }}
-                      className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-primary/35 bg-primary/10 px-2.5 text-xs font-medium text-primary hover:bg-primary/15"
-                    >
-                      <Sparkles className="h-3 w-3" />
-                      <span>Suggest note</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={draftBusy === "notes"}
-                      onClick={async () => {
-                        setDraftBusy("notes");
-                        try {
-                          const client = db.clients.find(
-                            (c) => c.id === draft.clientId,
-                          );
-                          const proj = db.projects.find(
-                            (p) => p.id === draft.projectId,
-                          );
-                          const res = await requestDraftWithGemini({
-                            kind:
+      case "totals":
+        return (
+          <Glass key="totals" className="p-4">
+            <SectionToggleHeader
+              section="totals"
+              title="Totals, discount & terms"
+              summary={`Total ${money(v.total, draft.currency)}`}
+            />
+            {openSections.totals && (
+              <>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <F label="Discount (%)">
+                    <input
+                      className="field font-num"
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={draft.discount}
+                      onChange={(e) => up({ discount: Number(e.target.value) })}
+                    />
+                  </F>
+                  <F label="Notes">
+                    <div className="space-y-1.5">
+                      <input
+                        className="field"
+                        value={draft.notes}
+                        onChange={(e) => up({ notes: e.target.value })}
+                      />
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const draftKind: DraftKind =
                               kind === "Quotation"
                                 ? "quotation-notes"
-                                : kind === "Invoice" && v.balance > 0.005
-                                  ? "payment-reminder"
-                                  : "invoice-notes",
-                            docNo: draft.no,
-                            clientName: client?.name,
-                            projectName: proj?.name,
-                            amountFormatted: money(v.total, draft.currency),
-                            balanceFormatted: money(v.balance, draft.currency),
-                            dueDate: draft.due,
-                            currency: draft.currency,
-                            existingText: draft.notes,
-                          });
-                          up({ notes: res.text });
-                          toast.success("AI draft applied");
-                        } catch (err) {
-                          toast.error(
-                            err instanceof Error
-                              ? err.message
-                              : "AI draft unavailable right now.",
-                          );
-                        } finally {
-                          setDraftBusy(null);
-                        }
-                      }}
-                      className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 text-xs font-medium text-foreground hover:border-primary/45 disabled:opacity-50"
-                    >
-                      <Sparkles className="h-3 w-3 text-primary" />
-                      <span>
-                        {draftBusy === "notes" ? "Polishing…" : "AI polish"}
-                      </span>
-                    </button>
-                  </div>
-                </div>
-              </F>
-            </div>
-            <div className="mt-4 space-y-1 text-sm">
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Subtotal</span>
-                <span className="font-num">
-                  {money(v.subtotal, draft.currency)}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Discount</span>
-                <span className="font-num">
-                  −{money(v.discountAmt, draft.currency)}
-                </span>
-              </div>
-              <div className="flex items-end justify-between border-t border-border pt-2">
-                <span>Grand total</span>
-                <span className="font-num text-2xl font-extrabold">
-                  {money(v.total, draft.currency)}
-                </span>
-              </div>
-              {draft.currency === "KHR" && (
-                <p className="text-right text-xs text-muted-foreground">
-                  Rate 1 USD ={" "}
-                  {safeKhrRate(draft.exchangeRate ?? db.settings.khrRate)} KHR
-                </p>
-              )}
-            </div>
-            <div className="mt-4 grid gap-2">
-              {(
-                [
-                  ["showSchedule", "Show 50% deposit and 50% balance amounts"],
-                  ["includeTerms", "Include Design Terms"],
-                  ["includeRates", "Include Extra Service Rates"],
-                ] as const
-              ).map(([k, l]) => (
-                <label
-                  key={k}
-                  className="flex cursor-pointer items-center gap-3 text-sm"
-                >
-                  <input
-                    type="checkbox"
-                    className="h-4 w-4 accent-[var(--primary)]"
-                    checked={draft[k]}
-                    onChange={(e) => up({ [k]: e.target.checked })}
-                  />
-                  {l}
-                </label>
-              ))}
-            </div>
-          </>
-        )}
-      </Glass>
-
-      {!isNew && isInvoice(draft) && (
-        <Glass>
-          <SectionToggleHeader
-            section="payments"
-            title="Payments"
-            summary={`${money(v.paid, draft.currency)} paid · ${money(v.balance, draft.currency)} left`}
-          />
-          {openSections.payments && (
-            <>
-              {pays.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  No payments yet.
-                </p>
-              ) : (
-                <ul className="divide-y divide-border text-sm">
-                  {pays.map((p) => (
-                    <li
-                      key={p.id}
-                      className="flex items-center justify-between py-2"
-                    >
-                      <span>
-                        {shortDate(p.date)} · {p.method}{" "}
-                        {p.reference && `· ${p.reference}`}
-                      </span>
-                      <span className="flex items-center gap-2">
-                        <span className="font-num text-positive">
-                          +{money(p.amount, p.currency)}
-                        </span>
-                        <button
-                          onClick={() => {
-                            const removed = p;
-                            setDB((d) => deletePayment(d, removed.id));
-                            showUndoToast(
-                              `Deleted ${money(removed.amount, removed.currency)} payment`,
-                              () => setDB((d) => restorePayment(d, removed)),
+                                : "invoice-notes";
+                            const res = buildLocalDraft(
+                              {
+                                kind: draftKind,
+                                docNo: draft.no,
+                                clientName: client?.name,
+                                projectName: project?.name,
+                                amountFormatted: money(v.total, draft.currency),
+                                balanceFormatted: money(
+                                  v.balance,
+                                  draft.currency,
+                                ),
+                                dueDate: draft.due,
+                                currency: draft.currency,
+                              },
+                              db,
                             );
+                            up({ notes: res.text });
                           }}
-                          className="text-muted-foreground hover:text-destructive"
-                          aria-label="Delete payment"
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-primary/35 bg-primary/10 px-2.5 text-xs font-medium text-primary hover:bg-primary/15"
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
+                          <Wand2 className="h-3 w-3" />
+                          <span>Suggest note</span>
                         </button>
-                      </span>
-                    </li>
+                        <button
+                          type="button"
+                          disabled={draftBusy === "notes"}
+                          onClick={async () => {
+                            setDraftBusy("notes");
+                            try {
+                              const res = await requestDraftWithGemini({
+                                kind:
+                                  kind === "Quotation"
+                                    ? "quotation-notes"
+                                    : kind === "Invoice" && v.balance > 0.005
+                                      ? "payment-reminder"
+                                      : "invoice-notes",
+                                docNo: draft.no,
+                                clientName: client?.name,
+                                projectName: project?.name,
+                                amountFormatted: money(v.total, draft.currency),
+                                balanceFormatted: money(
+                                  v.balance,
+                                  draft.currency,
+                                ),
+                                dueDate: draft.due,
+                                currency: draft.currency,
+                                existingText: draft.notes,
+                              });
+                              up({ notes: res.text });
+                              toast.success("AI draft applied");
+                            } catch (err) {
+                              toast.error(
+                                err instanceof Error
+                                  ? err.message
+                                  : "AI draft unavailable right now.",
+                              );
+                            } finally {
+                              setDraftBusy(null);
+                            }
+                          }}
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 text-xs font-medium text-foreground hover:border-primary/45 disabled:opacity-50"
+                        >
+                          <Wand2 className="h-3 w-3 text-primary" />
+                          <span>
+                            {draftBusy === "notes" ? "Polishing…" : "AI polish"}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  </F>
+                </div>
+                <div className="mt-4 space-y-1 text-sm">
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Subtotal</span>
+                    <span className="font-num">
+                      {money(v.subtotal, draft.currency)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Discount</span>
+                    <span className="font-num">
+                      −{money(v.discountAmt, draft.currency)}
+                    </span>
+                  </div>
+                  <div className="flex items-end justify-between border-t border-border pt-2">
+                    <span>Grand total</span>
+                    <span className="font-num text-2xl font-extrabold">
+                      {money(v.total, draft.currency)}
+                    </span>
+                  </div>
+                  {draft.currency === "KHR" && (
+                    <p className="text-right text-xs text-muted-foreground">
+                      Rate 1 USD ={" "}
+                      {safeKhrRate(draft.exchangeRate ?? db.settings.khrRate)}{" "}
+                      KHR
+                    </p>
+                  )}
+                </div>
+                <div className="mt-4 grid gap-2">
+                  {(
+                    [
+                      [
+                        "showSchedule",
+                        "Show 50% deposit and 50% balance amounts",
+                      ],
+                      ["includeTerms", "Include Design Terms"],
+                      ["includeRates", "Include Extra Service Rates"],
+                    ] as const
+                  ).map(([k, l]) => (
+                    <label
+                      key={k}
+                      className="flex cursor-pointer items-center gap-3 text-sm"
+                    >
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 accent-[var(--primary)]"
+                        checked={draft[k]}
+                        onChange={(e) => up({ [k]: e.target.checked })}
+                      />
+                      {l}
+                    </label>
                   ))}
-                </ul>
-              )}
-            </>
-          )}
-        </Glass>
-      )}
+                </div>
+              </>
+            )}
+          </Glass>
+        );
 
+      case "payments":
+        if (!isInvoice(draft)) return null;
+        return (
+          <Glass key="payments" className="p-4">
+            <SectionToggleHeader
+              section="payments"
+              title="Payments & completion tracking"
+              summary={`${v.paymentStatusLabel} · ${money(v.totalPaid, draft.currency)} paid`}
+              rightExtra={<Pill s={v.paymentStatusLabel} />}
+            />
+            {openSections.payments && (
+              <div className="space-y-3.5">
+                {/* Total Paid / Remaining Balance Bar */}
+                <div className="rounded-xl border border-border bg-muted/40 p-3">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-muted-foreground">
+                      Paid:{" "}
+                      <b className="font-num text-positive">
+                        {money(v.totalPaid, draft.currency)}
+                      </b>{" "}
+                      <span className="font-num">({v.paidPct}%)</span>
+                    </span>
+                    <span className="text-muted-foreground">
+                      Balance:{" "}
+                      <b className="font-num text-foreground">
+                        {money(v.remainingBalance, draft.currency)}
+                      </b>
+                    </span>
+                  </div>
+                  <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-border/60">
+                    <div
+                      className="h-full rounded-full bg-positive transition-[width] duration-300"
+                      style={{ width: `${v.paidPct}%` }}
+                    />
+                  </div>
+
+                  {/* Quick Deposit / Balance Milestone Actions */}
+                  {v.remainingBalance > 0.005 && (
+                    <div className="mt-3 flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openNewPaymentDrawer(0.3, "Deposit", "30% deposit")
+                        }
+                        className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-primary/40 bg-primary/12 px-2.5 text-[0.7rem] font-semibold text-primary transition-colors hover:bg-primary/20"
+                      >
+                        <Plus className="h-3 w-3" />
+                        30% Deposit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openNewPaymentDrawer(0.5, "Deposit", "50% deposit")
+                        }
+                        className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-primary/40 bg-primary/12 px-2.5 text-[0.7rem] font-semibold text-primary transition-colors hover:bg-primary/20"
+                      >
+                        <Plus className="h-3 w-3" />
+                        50% Deposit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openNewPaymentDrawer(
+                            undefined,
+                            pays.length > 0 ? "Final Balance" : "Completed",
+                            pays.length > 0 ? "Final balance" : "Full payment",
+                          )
+                        }
+                        className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-positive/40 bg-positive/12 px-2.5 text-[0.7rem] font-semibold text-positive transition-colors hover:bg-positive hover:text-primary-foreground"
+                      >
+                        <Wallet className="h-3 w-3" />
+                        Record balance (
+                        {money(v.remainingBalance, draft.currency)})
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Payment Mode & Status Override */}
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <F label="Payment structure">
+                    <Sel
+                      value={draft.paymentMode ?? "standard"}
+                      onChange={(val) =>
+                        up({ paymentMode: val as PaymentMode })
+                      }
+                      options={PAYMENT_MODES.map((m) => ({
+                        value: m,
+                        label:
+                          m === "pay-upon-completion"
+                            ? "Pay Upon Completion"
+                            : m === "deposit"
+                              ? "Deposit & Milestones"
+                              : "Standard Invoice",
+                      }))}
+                    />
+                  </F>
+                  <F label="Payment status display">
+                    <Sel
+                      value={draft.paymentStatusOverride ?? "Auto"}
+                      onChange={(val) =>
+                        up({
+                          paymentStatusOverride: val as PaymentStatusOverride,
+                        })
+                      }
+                      options={[...PAYMENT_STATUS_OVERRIDES]}
+                    />
+                  </F>
+                </div>
+
+                {/* Recorded Payments List */}
+                {isNew ? (
+                  <p className="text-xs text-muted-foreground">
+                    Save this invoice first or click a milestone preset above to
+                    record a payment.
+                  </p>
+                ) : pays.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    No payments recorded yet.
+                    {draft.paymentMode === "pay-upon-completion"
+                      ? " Set as Pay Upon Completion."
+                      : ""}
+                  </p>
+                ) : (
+                  <ul className="divide-y divide-border rounded-xl border border-border bg-card/50">
+                    {pays.map((p) => (
+                      <li
+                        key={p.id}
+                        className="flex items-center justify-between gap-2 px-3 py-2.5 text-xs"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-num font-semibold text-foreground">
+                              {shortDate(p.date)}
+                            </span>
+                            <span className="text-muted-foreground">
+                              · {p.method}
+                            </span>
+                            {p.status && (
+                              <span className="rounded border border-border bg-muted px-1.5 py-0.5 text-[0.65rem] font-medium text-muted-foreground">
+                                {p.status}
+                              </span>
+                            )}
+                          </div>
+                          {(p.reference || p.note) && (
+                            <p className="mt-0.5 truncate text-[0.7rem] text-muted-foreground">
+                              {[p.reference, p.note]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <span className="font-num font-bold text-positive">
+                            +{money(p.amount, p.currency)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPaymentDrawerState({
+                                payment: p,
+                                isExisting: true,
+                              })
+                            }
+                            aria-label={`Edit payment ${shortDate(p.date)}`}
+                            className="grid h-8 w-8 place-items-center rounded-lg border border-border bg-secondary text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const removed = p;
+                              setDB((d) => deletePayment(d, removed.id));
+                              showUndoToast(
+                                `Deleted ${money(removed.amount, removed.currency)} payment`,
+                                () => setDB((d) => restorePayment(d, removed)),
+                              );
+                            }}
+                            className="grid h-8 w-8 place-items-center rounded-lg border border-border bg-secondary text-muted-foreground transition-colors hover:border-destructive/50 hover:text-destructive"
+                            aria-label="Delete payment"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </Glass>
+        );
+    }
+  };
+
+  const leftInspector = (
+    <div className="space-y-3.5">
+      {/* Reorderable Bento Section Bar */}
+      <div className="glass rounded-2xl px-3.5 py-2.5">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <span className="label-mono">
+            Bento Inspector Sections (drag to reorder)
+          </span>
+          <button
+            type="button"
+            onClick={() => setAllSections(anyClosed)}
+            className="shrink-0 rounded-lg border border-border px-2.5 py-1 text-[0.7rem] font-medium text-muted-foreground hover:border-primary/40 hover:text-foreground"
+          >
+            {anyClosed ? "Show all" : "Hide all"}
+          </button>
+        </div>
+        <DndContext
+          sensors={dndSensors}
+          collisionDetection={closestCenter}
+          onDragEnd={handleSectionDragEnd}
+        >
+          <div className="flex flex-wrap items-center gap-1.5">
+            {sectionOrder
+              .filter((k) => k !== "payments" || isInvoice(draft))
+              .map((key) => (
+                <DraggableSectionChip
+                  key={key}
+                  sectionKey={key}
+                  label={sectionLabels[key]}
+                  active={openSections[key]}
+                  onToggle={() => toggleSection(key)}
+                />
+              ))}
+          </div>
+        </DndContext>
+      </div>
+
+      {/* Render Bento Cards in Dragged Order */}
+      {sectionOrder.map(renderSectionCard)}
+
+      {/* Bakong KHQR Pay Block */}
       {kind === "Invoice" && (
-        <Glass className="flex flex-wrap items-center justify-between gap-4">
+        <Glass className="flex flex-wrap items-center justify-between gap-4 p-4">
           <div className="min-w-0 flex-1 space-y-1">
             <p className="label-mono">Bakong KHQR pay block</p>
             <p className="text-sm font-semibold text-foreground">
@@ -1384,7 +1631,7 @@ function Editor() {
                     tx.currency === draft.currency ? tx.amount : v.balance,
                   );
                   const paymentId = uid();
-                  const nextPayment = {
+                  const nextPayment: Payment = {
                     id: paymentId,
                     invoiceId: draft.id,
                     date: today(),
@@ -1398,6 +1645,8 @@ function Editor() {
                     ),
                     method: "KHQR",
                     reference: tx.reference,
+                    status: "Completed",
+                    note: "KHQR verified",
                   };
                   setDB((d) => recordPayment(d, nextPayment));
                   showUndoToast(
@@ -1455,75 +1704,133 @@ function Editor() {
     });
   };
 
+  const docByKindMap = useMemo(() => {
+    const map = new Map<DocumentType, Invoice>();
+    for (const d of relatedDocs) {
+      const k = documentKind(d);
+      if (!map.has(k) || d.id === draft.id) {
+        map.set(k, d);
+      }
+    }
+    return map;
+  }, [relatedDocs, draft.id]);
+
+  const editingPaymentRemainingWithoutSelf = useMemo(() => {
+    if (!paymentDrawerState) return 0;
+    const otherPaid = db.payments
+      .filter(
+        (p) =>
+          p.invoiceId === draft.id && p.id !== paymentDrawerState.payment.id,
+      )
+      .reduce((s, p) => s + p.amount, 0);
+    return Math.max(0, v.total - otherPaid);
+  }, [db.payments, draft.id, paymentDrawerState, v.total]);
+
   return (
     <>
-      <div className="rise mb-3 grid grid-cols-[minmax(0,1fr)_auto] items-end gap-3">
+      {/* Workspace Header */}
+      <div className="rise mb-3 flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
-          <Link
-            to="/invoices"
-            className="text-sm text-muted-foreground hover:text-foreground"
-          >
-            ← Documents
-          </Link>
-          <h1 className="truncate font-display text-2xl font-bold sm:text-3xl">
-            {draft.no}
-          </h1>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <Link to="/invoices" className="hover:text-foreground">
+              ← Documents
+            </Link>
+            {client && <span>· {client.name}</span>}
+            {project && (
+              <Link
+                to="/projects"
+                className="font-num text-primary hover:underline"
+              >
+                · {project.code} {project.name}
+              </Link>
+            )}
+          </div>
+          <div className="mt-0.5 flex flex-wrap items-center gap-2.5">
+            <h1 className="truncate font-display text-2xl font-bold sm:text-3xl">
+              {draft.no}
+            </h1>
+            <Pill s={isNew ? "Draft" : v.status} />
+            {isInvoice(draft) && v.paymentStatusLabel !== v.status && (
+              <Pill s={v.paymentStatusLabel} />
+            )}
+          </div>
         </div>
-        <Pill s={isNew ? "Draft" : v.status} />
+
+        {/* Connected Project Documents Tabs */}
+        <div className="no-print flex flex-wrap items-center gap-1.5">
+          {DOCUMENT_TYPES.map((docType) => {
+            const existing = docByKindMap.get(docType);
+            const active = kind === docType;
+            if (existing) {
+              return (
+                <Link
+                  key={docType}
+                  to="/invoices/$id"
+                  params={{ id: existing.id }}
+                  className={cn(
+                    "font-num inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors",
+                    active
+                      ? "border-primary bg-primary text-primary-foreground shadow-xs"
+                      : "border-border bg-secondary text-foreground hover:border-primary/50",
+                  )}
+                >
+                  <FileText className="h-3.5 w-3.5 shrink-0" />
+                  <span>{docType}</span>
+                  <span className="opacity-75">· {existing.no}</span>
+                </Link>
+              );
+            }
+            return isNew ? (
+              <button
+                key={docType}
+                type="button"
+                onClick={() => switchNewKind(docType)}
+                className={cn(
+                  "inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors",
+                  active
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-dashed border-border bg-muted/40 text-muted-foreground hover:border-primary/45 hover:text-foreground",
+                )}
+              >
+                <FilePlus2 className="h-3.5 w-3.5" />
+                <span>{docType}</span>
+              </button>
+            ) : (
+              <button
+                key={docType}
+                type="button"
+                onClick={() => {
+                  const source = save();
+                  if (!source) return;
+                  const copy = convertDocument(
+                    source,
+                    docType,
+                    getDB().invoices,
+                    today(),
+                    db.settings.dueDays,
+                  );
+                  setDB((d) => saveDocument(d, copy));
+                  toast.success(`Created ${docType} ${copy.no}`);
+                  nav({ to: "/invoices/$id", params: { id: copy.id } });
+                }}
+                className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-dashed border-border bg-muted/40 px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:border-primary/45 hover:text-foreground"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>{docType}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {/* Quick Document & Module Switcher — jump without clicking Back */}
+      {/* Document Switcher + Module Strip */}
       <Glass className="no-print mb-3 p-3 sm:p-3.5">
         <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
           <div className="flex flex-wrap items-center gap-2">
-            {isNew ? (
-              <>
-                <span className="label-mono whitespace-nowrap">New type</span>
-                <SlidingTabs
-                  size="xs"
-                  layoutGroup="doc-new-kind"
-                  value={kind}
-                  onChange={(k) => switchNewKind(k as DocumentType)}
-                  options={DOCUMENT_TYPES.map((t) => ({ id: t, label: t }))}
-                />
-              </>
-            ) : (
-              <>
-                <span className="label-mono whitespace-nowrap">Quick new</span>
-                <div className="no-scrollbar flex max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto pb-1 sm:flex-wrap sm:pb-0">
-                  {DOCUMENT_TYPES.map((t) => (
-                    <Link
-                      key={t}
-                      to="/invoices/$id"
-                      params={{ id: "new" }}
-                      search={{
-                        kind: t,
-                        ...(draft.clientId ? { client: draft.clientId } : {}),
-                        ...(draft.projectId
-                          ? { project: draft.projectId }
-                          : {}),
-                      }}
-                      className={cn(
-                        "inline-flex min-h-[44px] items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium whitespace-nowrap shrink-0 transition-colors sm:min-h-[32px]",
-                        t === kind
-                          ? "border-primary bg-primary/15 text-primary hover:bg-primary/25"
-                          : "border-border bg-muted/50 text-muted-foreground hover:border-primary/40 hover:text-foreground",
-                      )}
-                    >
-                      <FilePlus2 className="h-3 w-3" />
-                      {t}
-                    </Link>
-                  ))}
-                </div>
-              </>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="w-full min-w-[220px] sm:w-72">
+            <div className="w-full min-w-[240px] sm:w-80">
               <Sel
                 value={isNew ? "" : draft.id}
-                placeholder="Jump to another document…"
+                placeholder="Switch to another studio document…"
                 options={sortedDocuments}
                 onChange={(targetId) => {
                   if (!targetId || targetId === draft.id) return;
@@ -1532,84 +1839,6 @@ function Editor() {
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 border-l border-border/60 pl-2">
-              <Link
-                to="/invoices"
-                className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 py-1 text-xs font-medium text-muted-foreground whitespace-nowrap shrink-0 transition-colors hover:border-primary/50 hover:text-foreground sm:min-h-[32px]"
-              >
-                <FileText className="h-3 w-3" />
-                Documents
-              </Link>
-              <Link
-                to="/projects"
-                className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 py-1 text-xs font-medium text-muted-foreground whitespace-nowrap shrink-0 transition-colors hover:border-primary/50 hover:text-foreground sm:min-h-[32px]"
-              >
-                <FolderKanban className="h-3 w-3" />
-                Projects
-              </Link>
-              <Link
-                to="/clients"
-                className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 py-1 text-xs font-medium text-muted-foreground whitespace-nowrap shrink-0 transition-colors hover:border-primary/50 hover:text-foreground sm:min-h-[32px]"
-              >
-                <Users className="h-3 w-3" />
-                Clients
-              </Link>
-              <Link
-                to="/services"
-                className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 py-1 text-xs font-medium text-muted-foreground whitespace-nowrap shrink-0 transition-colors hover:border-primary/50 hover:text-foreground sm:min-h-[32px]"
-              >
-                <Layers className="h-3 w-3" />
-                Services
-              </Link>
-              <Link
-                to="/finance"
-                className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 py-1 text-xs font-medium text-muted-foreground whitespace-nowrap shrink-0 transition-colors hover:border-primary/50 hover:text-foreground sm:min-h-[32px]"
-              >
-                <Briefcase className="h-3 w-3" />
-                Finance
-              </Link>
-            </div>
-          </div>
-        </div>
-      </Glass>
-
-      {/* Connected workflow quick bar */}
-      <Glass className="mb-4 p-4">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="label-mono">Connected workflow</span>
-            {project ? (
-              <Link
-                to="/projects"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-secondary px-2.5 py-1 hover:bg-accent"
-              >
-                <span className="font-num text-foreground">{project.code}</span>
-                <span className="text-muted-foreground">{project.name}</span>
-                <Pill s={project.status} />
-              </Link>
-            ) : (
-              <span className="text-muted-foreground">
-                Sending or accepting auto-creates & updates a linked project
-              </span>
-            )}
-            {relatedDocs.length > 1 && (
-              <div className="flex flex-wrap gap-1.5">
-                {relatedDocs
-                  .filter((d) => d.id !== draft.id)
-                  .map((d) => (
-                    <Link
-                      key={d.id}
-                      to="/invoices/$id"
-                      params={{ id: d.id }}
-                      className="font-num rounded-md border border-border bg-secondary px-2.5 py-0.5 text-[0.7rem] text-muted-foreground hover:border-primary hover:text-foreground"
-                    >
-                      {documentKind(d)}: {d.no}
-                    </Link>
-                  ))}
-              </div>
-            )}
-          </div>
-          <div className="flex flex-wrap gap-2">
             {kind === "Quotation" && (
               <>
                 <Btn
@@ -1676,10 +1905,83 @@ function Editor() {
               </Btn>
             )}
           </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Link
+              to="/invoices"
+              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 py-1 text-xs font-medium text-muted-foreground whitespace-nowrap shrink-0 transition-colors hover:border-primary/50 hover:text-foreground"
+            >
+              <FileText className="h-3 w-3" />
+              Documents
+            </Link>
+            <Link
+              to="/projects"
+              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 py-1 text-xs font-medium text-muted-foreground whitespace-nowrap shrink-0 transition-colors hover:border-primary/50 hover:text-foreground"
+            >
+              <FolderKanban className="h-3 w-3" />
+              Projects
+            </Link>
+            <Link
+              to="/clients"
+              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 py-1 text-xs font-medium text-muted-foreground whitespace-nowrap shrink-0 transition-colors hover:border-primary/50 hover:text-foreground"
+            >
+              <Users className="h-3 w-3" />
+              Clients
+            </Link>
+            <Link
+              to="/services"
+              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 py-1 text-xs font-medium text-muted-foreground whitespace-nowrap shrink-0 transition-colors hover:border-primary/50 hover:text-foreground"
+            >
+              <Layers className="h-3 w-3" />
+              Services
+            </Link>
+            <Link
+              to="/finance"
+              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 py-1 text-xs font-medium text-muted-foreground whitespace-nowrap shrink-0 transition-colors hover:border-primary/50 hover:text-foreground"
+            >
+              <Briefcase className="h-3 w-3" />
+              Finance
+            </Link>
+          </div>
         </div>
       </Glass>
 
-      <div className="no-print mb-4 flex flex-wrap items-center gap-2 sm:sticky sm:top-24 sm:z-30">
+      {/* Connected Freelance Project 11-Step Workflow Strip */}
+      {project && (
+        <div className="no-print mb-4">
+          <ProjectWorkflowPipeline
+            compact
+            project={project}
+            db={db}
+            onChangeWorkflow={(nextWorkflow, msg) => {
+              setDB((d) =>
+                updateProject(d, { ...project, workflow: nextWorkflow }),
+              );
+              if (msg) toast.success(msg);
+            }}
+            onNavigateDoc={(docId) =>
+              nav({ to: "/invoices/$id", params: { id: docId } })
+            }
+            onCreateDoc={(docType) => {
+              const source = save();
+              if (!source) return;
+              const copy = convertDocument(
+                source,
+                docType,
+                getDB().invoices,
+                today(),
+                db.settings.dueDays,
+              );
+              setDB((d) => saveDocument(d, copy));
+              toast.success(`Created ${docType} ${copy.no}`);
+              nav({ to: "/invoices/$id", params: { id: copy.id } });
+            }}
+          />
+        </div>
+      )}
+
+      {/* Action Toolbar */}
+      <div className="no-print mb-4 flex flex-wrap items-center gap-2 sm:sticky sm:top-16 sm:z-30 sm:rounded-2xl sm:border sm:border-border/75 sm:bg-background/90 sm:p-2.5 sm:backdrop-blur-md">
         <Btn
           variant="gold"
           onClick={() => {
@@ -1716,7 +2018,10 @@ function Editor() {
           </Btn>
         )}
         {!isNew && isInvoice(draft) && (
-          <Btn onClick={() => setPayOpen(true)} disabled={v.balance <= 0.005}>
+          <Btn
+            onClick={() => openNewPaymentDrawer()}
+            disabled={v.balance <= 0.005}
+          >
             <Wallet className="h-4 w-4" />
             {v.balance <= 0.005 ? "Paid in full" : "Record payment"}
           </Btn>
@@ -1744,57 +2049,23 @@ function Editor() {
         </Btn>
         {!isNew && <Btn onClick={duplicate}>Duplicate</Btn>}
         {!isNew && (
-          <div className="w-full sm:w-52">
-            <Sel
-              value=""
-              placeholder="Create linked document…"
-              options={DOCUMENT_TYPES.filter((k) => k !== kind).map((k) => ({
-                value: k,
-                label: k,
-              }))}
-              onChange={(k) => {
-                if (!k) return;
-                if (
-                  kind === "Quotation" &&
-                  draft.response !== "Accepted" &&
-                  k === "Invoice"
-                ) {
-                  toast.error(
-                    "Accept quotation first (or click 'Accept & Issue Invoice' above).",
-                  );
-                  return;
-                }
-                const source = save();
-                if (!source) return;
-                const copy = convertDocument(
-                  source,
-                  k as DocumentType,
-                  getDB().invoices,
-                  today(),
-                  db.settings.dueDays,
-                );
-                setDB((d) => ({ ...d, invoices: [...d.invoices, copy] }));
-                nav({ to: "/invoices/$id", params: { id: copy.id } });
-              }}
-            />
-          </div>
-        )}
-        {!isNew && (
           <Btn
             variant="danger"
             onClick={del}
             aria-label="Delete document"
             title="Delete document"
+            className="ml-auto"
           >
             <Trash2 className="h-4 w-4" />
           </Btn>
         )}
       </div>
+
       {draft.sourceId && (
         <Link
           to="/invoices/$id"
           params={{ id: draft.sourceId }}
-          className="mb-4 block text-sm text-primary"
+          className="mb-3 block text-sm text-primary hover:underline"
         >
           Source:{" "}
           {db.invoices.find((i) => i.id === draft.sourceId)?.no ??
@@ -1803,11 +2074,13 @@ function Editor() {
         </Link>
       )}
       {kind === "Agreement" && (
-        <p className="mb-4 text-sm text-muted-foreground">
-          Design Services Agreement uses your studio terms & client details
+        <p className="mb-3 text-sm text-muted-foreground">
+          Design Services Agreement uses your studio terms &amp; client details
           across 2–5 A4 pages. Have local counsel review before signing.
         </p>
       )}
+
+      {/* Mobile Inspector / Canvas Switch */}
       <div className="mb-4 lg:hidden">
         <SlidingTabs
           layoutGroup="invoice-mobile-tab"
@@ -1815,32 +2088,72 @@ function Editor() {
           onChange={setTab}
           className="w-full justify-center"
           options={[
-            { id: "form", label: "Edit details" },
-            { id: "preview", label: "A4 Preview" },
+            { id: "form", label: "Bento Inspector" },
+            { id: "preview", label: "Document Canvas" },
           ]}
         />
       </div>
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <div className={cn(tab === "preview" && "hidden lg:block")}>{form}</div>
+
+      {/* Wide Canva-Style Bento Workspace: Left Bento Inspector + Large Center Document Canvas */}
+      <div className="grid gap-5 lg:grid-cols-[440px_minmax(0,1fr)] xl:grid-cols-[480px_minmax(0,1fr)] 2xl:grid-cols-[510px_minmax(0,1fr)]">
+        <div className={cn("min-w-0", tab === "preview" && "hidden lg:block")}>
+          {leftInspector}
+        </div>
         <div
           className={cn(
-            "lg:sticky lg:top-28 lg:self-start",
+            "min-w-0 lg:sticky lg:top-32 lg:self-start",
             tab === "form" && "hidden lg:block",
           )}
         >
-          <Preview inv={draft} />
+          <CanvasPreview
+            inv={draft}
+            zoom={canvasZoom}
+            onZoomChange={setCanvasZoom}
+            isNew={isNew}
+            onPrintSave={() => save()}
+          />
         </div>
       </div>
 
-      <PaymentModal
-        open={payOpen}
-        onClose={() => setPayOpen(false)}
-        inv={draft}
-        balance={v.balance}
-        onSave={() => {
-          if (!draft.sent) save({ sent: true });
-        }}
-      />
+      {paymentDrawerState && (
+        <PaymentEditorDrawer
+          payment={paymentDrawerState.payment}
+          invoice={draft}
+          clientName={client?.name}
+          invoiceTotal={v.total}
+          remainingWithoutSelf={editingPaymentRemainingWithoutSelf}
+          isExisting={paymentDrawerState.isExisting}
+          onClose={() => setPaymentDrawerState(null)}
+          onSave={(nextPay) => {
+            try {
+              if (!draft.sent) save({ sent: true });
+              if (paymentDrawerState.isExisting) {
+                setDB((d) => updatePayment(d, nextPay));
+                toast.success("Payment & Studio Income updated");
+              } else {
+                setDB((d) => recordPayment(d, nextPay));
+                toast.success("Payment recorded & Studio Income updated");
+              }
+            } catch (err) {
+              toast.error(
+                err instanceof Error ? err.message : "Unable to save payment",
+              );
+            }
+          }}
+          onDelete={
+            paymentDrawerState.isExisting
+              ? (removed) => {
+                  setDB((d) => deletePayment(d, removed.id));
+                  showUndoToast(
+                    `Deleted ${money(removed.amount, removed.currency)} payment`,
+                    () => setDB((d) => restorePayment(d, removed)),
+                  );
+                }
+              : undefined
+          }
+        />
+      )}
+
       <QuickClient
         open={newClient}
         onClose={() => setNewClient(false)}
@@ -1850,173 +2163,312 @@ function Editor() {
   );
 }
 
-function Preview({ inv }: { inv: Invoice }) {
-  const db = useDB((d) => d);
-  const ref = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(0.5);
-  const [height, setHeight] = useState(2246);
-  const pagesRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const ro = new ResizeObserver(() => {
-      setScale(el.clientWidth / 794);
-      if (pagesRef.current) setHeight(pagesRef.current.scrollHeight);
-    });
-    ro.observe(el);
-    if (pagesRef.current) ro.observe(pagesRef.current);
-    return () => ro.disconnect();
-  }, []);
-  const doc = useMemo(() => <InvoiceDoc inv={inv} db={db} />, [inv, db]);
+function DraggableSectionChip({
+  sectionKey,
+  label,
+  active,
+  onToggle,
+}: {
+  sectionKey: SectionKey;
+  label: string;
+  active: boolean;
+  onToggle: () => void;
+}) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef: setDragRef,
+    transform,
+    isDragging,
+  } = useDraggable({ id: sectionKey });
+  const { setNodeRef: setDropRef, isOver } = useDroppable({ id: sectionKey });
+  const style = transform
+    ? { transform: CSS.Translate.toString(transform) }
+    : undefined;
+
   return (
     <div
-      ref={ref}
-      className="max-h-[80vh] overflow-y-auto overflow-x-hidden rounded-2xl"
+      ref={(node) => {
+        setDragRef(node);
+        setDropRef(node);
+      }}
+      style={style}
+      className={cn(
+        "inline-flex items-center rounded-lg border transition-colors",
+        active
+          ? "border-primary/50 bg-primary/15 text-primary"
+          : "border-border bg-muted/40 text-muted-foreground hover:text-foreground",
+        isOver && "ring-1 ring-primary",
+        isDragging && "z-20 opacity-60",
+      )}
     >
-      <div style={{ height: height * scale }}>
-        <div
-          ref={pagesRef}
-          style={{
-            transform: `scale(${scale})`,
-            transformOrigin: "top left",
-            width: 794,
-          }}
-          className="[&_.paper]:mb-4 [&_.paper]:rounded-sm [&_.paper]:shadow-2xl"
-        >
-          {doc}
+      <button
+        type="button"
+        {...listeners}
+        {...attributes}
+        aria-label={`Drag ${label} section`}
+        className="cursor-grab touch-none px-1.5 py-1 opacity-60 hover:opacity-100 active:cursor-grabbing"
+      >
+        <GripVertical className="h-3 w-3" />
+      </button>
+      <button
+        type="button"
+        onClick={onToggle}
+        className="inline-flex items-center gap-1 py-1 pr-2 text-[0.7rem] font-medium"
+      >
+        {active ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
+        <span>{label}</span>
+      </button>
+    </div>
+  );
+}
+
+function DraggableLineItemRow({
+  item,
+  index,
+  totalItems,
+  currency,
+  onMove,
+  onRemove,
+  onChange,
+}: {
+  item: Item;
+  index: number;
+  totalItems: number;
+  currency: "USD" | "KHR";
+  onMove: (delta: -1 | 1) => void;
+  onRemove: () => void;
+  onChange: (patch: Partial<Item>) => void;
+}) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef: setDragRef,
+    transform,
+    isDragging,
+  } = useDraggable({ id: item.id });
+  const { setNodeRef: setDropRef, isOver } = useDroppable({ id: item.id });
+  const style = transform
+    ? { transform: CSS.Translate.toString(transform) }
+    : undefined;
+
+  return (
+    <div
+      ref={(node) => {
+        setDragRef(node);
+        setDropRef(node);
+      }}
+      style={style}
+      className={cn(
+        "rounded-2xl border bg-muted p-3 transition-colors",
+        isOver ? "border-primary bg-primary/10" : "border-border",
+        isDragging && "z-20 opacity-60 shadow-xl",
+      )}
+    >
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            {...listeners}
+            {...attributes}
+            aria-label={`Drag Item ${index + 1}`}
+            className="grid h-7 w-7 cursor-grab touch-none place-items-center rounded-lg border border-border/70 bg-background/60 text-muted-foreground hover:text-foreground active:cursor-grabbing"
+          >
+            <GripVertical className="h-3.5 w-3.5" />
+          </button>
+          <span className="label-mono">Item {index + 1}</span>
         </div>
+        <div className="flex gap-1">
+          <button
+            type="button"
+            disabled={index === 0}
+            onClick={() => onMove(-1)}
+            className="rounded-lg p-1.5 hover:bg-accent disabled:opacity-35"
+            aria-label="Move up"
+          >
+            <ArrowUp className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            disabled={index === totalItems - 1}
+            onClick={() => onMove(1)}
+            className="rounded-lg p-1.5 hover:bg-accent disabled:opacity-35"
+            aria-label="Move down"
+          >
+            <ArrowDown className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={onRemove}
+            className="rounded-lg p-1.5 text-destructive hover:bg-destructive/10"
+            aria-label="Remove"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+      <div className="grid gap-2">
+        <input
+          className="field font-medium"
+          placeholder="Description"
+          value={item.description}
+          onChange={(e) => onChange({ description: e.target.value })}
+        />
+        <textarea
+          className="field min-h-20"
+          placeholder="Scope of work, one per line"
+          value={item.scope}
+          onChange={(e) => onChange({ scope: e.target.value })}
+        />
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          <input
+            className="field col-span-2 sm:col-span-1"
+            placeholder="Timeline"
+            value={item.timeline}
+            onChange={(e) => onChange({ timeline: e.target.value })}
+          />
+          <input
+            className="field font-num"
+            type="number"
+            min={0}
+            placeholder="Qty"
+            value={item.qty}
+            onChange={(e) => onChange({ qty: Number(e.target.value) })}
+          />
+          <input
+            className="field font-num"
+            type="number"
+            min={0}
+            step="0.01"
+            placeholder="Price"
+            value={item.price}
+            onChange={(e) => onChange({ price: Number(e.target.value) })}
+          />
+        </div>
+        <p className="font-num text-right text-sm font-semibold">
+          {money(item.qty * item.price, currency)}
+        </p>
       </div>
     </div>
   );
 }
 
-function PaymentModal({
-  open,
-  onClose,
+function CanvasPreview({
   inv,
-  balance,
-  onSave,
+  zoom,
+  onZoomChange,
+  isNew,
+  onPrintSave,
 }: {
-  open: boolean;
-  onClose: () => void;
   inv: Invoice;
-  balance: number;
-  onSave: () => void;
+  zoom: CanvasZoom;
+  onZoomChange: (z: CanvasZoom) => void;
+  isNew: boolean;
+  onPrintSave: () => void;
 }) {
-  const [f, setF] = useState({
-    date: today(),
-    amount: 0,
-    method: "KHQR",
-    reference: "",
-  });
+  const db = useDB((d) => d);
+  const ref = useRef<HTMLDivElement>(null);
+  const [fitScale, setFitScale] = useState(0.72);
+  const [height, setHeight] = useState(2246);
+  const pagesRef = useRef<HTMLDivElement>(null);
+  const kind = documentKind(inv);
+  const pageCount =
+    kind === "Delivery note" ? 1 : kind === "Agreement" ? "2+" : 2;
+
   useEffect(() => {
-    if (open)
-      setF({
-        date: today(),
-        amount:
-          inv.currency === "KHR"
-            ? Math.round(balance)
-            : Math.round(balance * 100) / 100,
-        method: "KHQR",
-        reference: "",
-      });
-  }, [open, balance, inv.currency]);
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      const available = Math.max(300, el.clientWidth - 24);
+      setFitScale(Math.min(1.12, available / 794));
+      if (pagesRef.current) setHeight(pagesRef.current.scrollHeight);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    if (pagesRef.current) ro.observe(pagesRef.current);
+    return () => ro.disconnect();
+  }, []);
+
+  const scale = zoom === "fit" ? fitScale : zoom;
+  const doc = useMemo(() => <InvoiceDoc inv={inv} db={db} />, [inv, db]);
+
   return (
-    <Modal open={open} onClose={onClose} title="Record payment">
-      <div className="grid gap-3 sm:grid-cols-2">
-        <F label="Date">
-          <input
-            type="date"
-            className="field"
-            value={f.date}
-            onChange={(e) => setF({ ...f, date: e.target.value })}
-          />
-        </F>
-        <F label={`Amount (${inv.currency})`}>
-          <input
-            type="number"
-            step={inv.currency === "KHR" ? "100" : "0.01"}
-            className="field"
-            value={f.amount}
-            onChange={(e) => setF({ ...f, amount: Number(e.target.value) })}
-          />
-        </F>
-        <F label="Method">
-          <Sel
-            value={f.method}
-            onChange={(m) => setF({ ...f, method: m })}
-            options={PAY_METHODS}
-          />
-        </F>
-        <F label="Reference">
-          <input
-            className="field"
-            value={f.reference}
-            onChange={(e) => setF({ ...f, reference: e.target.value })}
-            placeholder="Deposit, balance…"
-          />
-        </F>
+    <div className="rounded-2xl border border-border/80 bg-muted/45 p-3 sm:p-4">
+      <div className="no-print mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2.5">
+        <div className="flex items-center gap-2">
+          <span className="label-mono">Document Canvas</span>
+          <span className="font-num rounded-md border border-border bg-card px-2 py-0.5 text-[0.68rem] text-muted-foreground">
+            {pageCount} A4 {pageCount === 1 ? "page" : "pages"} ·{" "}
+            {Math.round(scale * 100)}%
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              { id: "fit", label: "Fit" },
+              { id: 0.75, label: "75%" },
+              { id: 1, label: "100%" },
+              { id: 1.15, label: "115%" },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={String(opt.id)}
+              type="button"
+              onClick={() => onZoomChange(opt.id)}
+              className={cn(
+                "font-num min-h-[30px] rounded-lg border px-2.5 text-xs font-medium transition-colors",
+                zoom === opt.id
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "border-border bg-card text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {opt.id === "fit" ? (
+                <span className="inline-flex items-center gap-1">
+                  <Maximize2 className="h-3 w-3" />
+                  Fit
+                </span>
+              ) : (
+                opt.label
+              )}
+            </button>
+          ))}
+          {!isNew && (
+            <Link
+              to="/print/$id"
+              params={{ id: inv.id }}
+              onClick={onPrintSave}
+              className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 text-xs font-medium text-foreground hover:border-primary/50"
+            >
+              <Download className="h-3 w-3 text-primary" />
+              <span>Print / PDF</span>
+            </Link>
+          )}
+        </div>
       </div>
-      <div className="mt-3 flex gap-2">
-        <Btn
-          onClick={() =>
-            setF({
-              ...f,
-              amount:
-                inv.currency === "KHR"
-                  ? Math.round(balance / 2)
-                  : Math.round((balance / 2) * 100) / 100,
-            })
-          }
-          className="text-xs"
-        >
-          50% of balance
-        </Btn>
-        <Btn
-          onClick={() =>
-            setF({
-              ...f,
-              amount:
-                inv.currency === "KHR"
-                  ? Math.round(balance)
-                  : Math.round(balance * 100) / 100,
-            })
-          }
-          className="text-xs"
-        >
-          Full balance
-        </Btn>
-      </div>
-      <Btn
-        variant="gold"
-        className="mt-5 w-full"
-        disabled={!(f.amount > 0) || f.amount > balance + 0.005}
-        onClick={() => {
-          try {
-            onSave();
-            setDB((d) =>
-              recordPayment(d, {
-                id: uid(),
-                invoiceId: inv.id,
-                currency: inv.currency,
-                exchangeRate: safeKhrRate(
-                  inv.exchangeRate ?? d.settings.khrRate,
-                ),
-                ...f,
-              }),
-            );
-            toast.success("Payment recorded & finance updated");
-            onClose();
-          } catch (e) {
-            toast.error(
-              e instanceof Error ? e.message : "Unable to record payment",
-            );
-          }
-        }}
+
+      <div
+        ref={ref}
+        className="max-h-[82vh] overflow-auto rounded-xl bg-black/25 p-3 light:bg-black/5"
       >
-        Save payment
-      </Btn>
-    </Modal>
+        <div
+          className="mx-auto"
+          style={{ width: 794 * scale, height: height * scale }}
+        >
+          <div
+            ref={pagesRef}
+            style={{
+              transform: `scale(${scale})`,
+              transformOrigin: "top left",
+              width: 794,
+            }}
+            className="[&_.paper]:mb-5 [&_.paper]:rounded-sm [&_.paper]:shadow-2xl"
+          >
+            {doc}
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
 

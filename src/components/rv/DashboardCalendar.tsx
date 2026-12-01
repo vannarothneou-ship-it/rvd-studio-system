@@ -2792,11 +2792,15 @@ export function DashboardCalendarCard({
                           <Receipt
                             className={cn(
                               "h-3.5 w-3.5 shrink-0",
-                              item.overdue ? "text-destructive" : "text-amber-400",
+                              item.overdue
+                                ? "text-destructive"
+                                : "text-amber-400",
                             )}
                           />
                           <div className="min-w-0">
-                            <p className="truncate font-semibold">{item.title}</p>
+                            <p className="truncate font-semibold">
+                              {item.title}
+                            </p>
                             <p className="truncate text-[0.68rem] text-muted-foreground">
                               {item.subtitle}
                             </p>
@@ -4464,9 +4468,7 @@ export function DashboardCalendarCard({
                   holidayOverrides: db.settings.holidayOverrides,
                 });
                 downloadIcsFile(`rothvan-kh-holidays-${todayStr}.ics`, ics);
-                toast.success(
-                  "Downloaded Cambodia Holidays & ថ្ងៃសីល (.ics).",
-                );
+                toast.success("Downloaded Cambodia Holidays & ថ្ងៃសីល (.ics).");
               }}
             >
               <Flag className="h-4 w-4 text-primary" />

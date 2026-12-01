@@ -407,6 +407,8 @@ export function dbToNormalizedBundle(
         usdMinor: snap.usdMinor,
         method: p.method || "Bank transfer",
         reference: p.reference || "",
+        ...(p.status ? { status: p.status } : {}),
+        ...(typeof p.note === "string" ? { note: p.note } : {}),
       }),
     );
     transactions.push(
@@ -602,6 +604,8 @@ export function normalizedTablesToDb(params: {
       usdAmount: fromMinorUnits(p.usdMinor, "USD"),
       method: p.method,
       reference: p.reference ?? "",
+      ...(p.status ? { status: p.status } : {}),
+      ...(typeof p.note === "string" ? { note: p.note } : {}),
     });
   }
 
