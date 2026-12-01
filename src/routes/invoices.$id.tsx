@@ -1984,14 +1984,7 @@ function Editor() {
             {v.balance <= 0.005 ? "Paid in full" : "Record payment"}
           </Btn>
         )}
-        {!isNew && (
-          <Link to="/print/$id" params={{ id: draft.id }}>
-            <Btn onClick={() => save()}>
-              <Download className="h-4 w-4" />
-              PDF
-            </Btn>
-          </Link>
-        )}
+
         {!isNew && (
           <Btn
             type="button"
