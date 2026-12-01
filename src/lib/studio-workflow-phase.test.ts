@@ -9,9 +9,11 @@ import {
 import {
   addDays,
   cashReceived,
+  deletePayment,
   getDB,
   invoiceView,
   recordPayment,
+  restorePayment,
   saveDocument,
   studioFinancialSummary,
   today,
