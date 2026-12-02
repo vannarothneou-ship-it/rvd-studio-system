@@ -677,4 +677,5 @@ export async function handleSupabaseRequest(
 
 export function resetSupabaseRateLimitsForTest() {
   ipBuckets.clear();
+  rateLimitChecks = 0;
 }
