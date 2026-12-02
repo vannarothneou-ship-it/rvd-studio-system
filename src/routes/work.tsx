@@ -628,32 +628,6 @@ function WorkPage() {
     );
   };
 
-  const swipeDeleteTask = (task: WorkTask) => {
-    const removed = task;
-    setDB((d) => ({
-      ...d,
-      workTasks: (d.workTasks ?? []).filter((x) => x.id !== removed.id),
-    }));
-    if (removed.media?.length && typeof window !== "undefined") {
-      window.setTimeout(() => {
-        const stillExists = (getDB().workTasks ?? []).some(
-          (x) => x.id === removed.id,
-        );
-        if (!stillExists) {
-          for (const m of removed.media) {
-            void deleteMediaBlob(m.id);
-          }
-        }
-      }, 7000);
-    }
-    showUndoToast(`Removed ${removed.title || removed.code}`, () =>
-      setDB((d) => ({
-        ...d,
-        workTasks: upsert(d.workTasks ?? [], removed),
-      })),
-    );
-  };
-
   const duplicateTask = (task: WorkTask) => {
     const copy: WorkTask = {
       ...task,
@@ -869,7 +843,7 @@ function WorkPage() {
         <SwipeRow
           onEdit={() => setEditingTask(t)}
           onDuplicate={() => duplicateTask(t)}
-          onDelete={() => swipeDeleteTask(t)}
+          onDelete={() => void deleteTask(t)}
         >
           <div className="rounded-xl px-1 py-2.5 transition-colors hover:bg-muted/35 sm:px-2">
             <div className="flex flex-wrap items-center justify-between gap-3 sm:flex-nowrap">
@@ -1155,19 +1129,16 @@ function WorkPage() {
               id: "tasks",
               label: "Tasks",
               icon: Briefcase,
-              badge: workTasks.length,
             },
             {
               id: "summary",
               label: "Portfolio",
               icon: Sparkles,
-              badge: output.completedTotal,
             },
             {
               id: "gallery",
               label: "Gallery",
               icon: Layers,
-              badge: output.mediaCount,
             },
           ]}
         />
@@ -1246,11 +1217,11 @@ function WorkPage() {
                         : "border-border bg-secondary text-muted-foreground hover:text-foreground",
                     )}
                   >
-                    <span>All ({workTasks.length})</span>
+                    <span>All ({filteredTasks.length})</span>
                   </button>
 
                   {projectNames.map((proj) => {
-                    const count = workTasks.filter(
+                    const count = filteredTasks.filter(
                       (t) =>
                         workTaskProjectName(t).toLowerCase() ===
                         proj.toLowerCase(),
@@ -1685,6 +1656,16 @@ function WorkPage() {
         <div className="space-y-4">
           {/* Gallery Filter Bar */}
           <Glass className="p-4 sm:p-5">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-3">
+              <p className="text-xs font-medium text-muted-foreground">
+                Showing <span className="font-num font-semibold text-foreground">{filteredShowcase.length}</span> deliverables
+                <span className="mx-2 text-border">·</span>
+                <span className="font-num text-foreground">{filteredShowcase.filter((item) => item.media.length > 0).length}</span> with files
+                <span className="mx-2 text-border">·</span>
+                <span className="font-num text-foreground">{filteredShowcase.filter((item) => item.completed).length}</span> completed
+              </p>
+              <span className="text-[0.7rem] text-muted-foreground">Counts update with your filters</span>
+            </div>
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
               <div className="flex flex-wrap items-center gap-2">
                 <SlidingTabs
