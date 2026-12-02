@@ -257,6 +257,10 @@ function parseBulkWorkText(raw: string, existingCodes: string[]): WorkTask[] {
       notes,
       media: [],
       featured: false,
+      version: cols[7]?.trim() || "v1",
+      dimensions: cols[8]?.trim() || "",
+      fileFormats: cols[9]?.trim() || "",
+      productionSpec: cols[10]?.trim() || "",
     });
   });
 
@@ -541,7 +545,11 @@ function WorkPage() {
       status: stage,
       projectName: proj,
       company: proj,
-      artworkCount: Math.max(1, Number(next.artworkCount) || 1),
+      artworkCount: Math.max(1, Math.floor(Number(next.artworkCount) || 1)),
+      version: next.version?.trim() || "",
+      dimensions: next.dimensions?.trim() || "",
+      fileFormats: next.fileFormats?.trim() || "",
+      productionSpec: next.productionSpec?.trim() || "",
       completedDate:
         stage === "Completed"
           ? next.completedDate || today()
@@ -2305,7 +2313,9 @@ function WorkTaskDrawer({
                 const current = (draft.version || "v1").trim();
                 const match = current.match(/^v?(\d+)(?:\.(\d+))?$/i);
                 const next = match
-                  ? `v${Number(match[1])}.${Number(match[2] ?? 0) + 1}`
+                  ? match[2] === undefined
+                    ? `v${Number(match[1]) + 1}`
+                    : `v${Number(match[1])}.${Number(match[2]) + 1}`
                   : "v2";
                 setField("version", next);
               }}
