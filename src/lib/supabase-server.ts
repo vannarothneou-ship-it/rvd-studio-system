@@ -528,8 +528,14 @@ export async function handleSupabaseRequest(
     }
 
     if (reqData.action === "pushSnapshot") {
-      const nowIso = new Date().toISOString();
       const hasBaseline = Boolean(reqData.expectedUpdatedAt);
+      const nextTimestamp = Math.max(
+        Date.now(),
+        reqData.expectedUpdatedAt
+          ? Date.parse(reqData.expectedUpdatedAt) + 1
+          : 0,
+      );
+      const nowIso = new Date(nextTimestamp).toISOString();
       const url = hasBaseline
         ? `${cfg.url}/rest/v1/rv_ledger_snapshots?user_id=eq.${encodeURIComponent(
             user.id,
