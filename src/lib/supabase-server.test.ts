@@ -176,10 +176,13 @@ describe("supabase-server proxy", () => {
     const fetchSpy = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(
-        new Response(JSON.stringify({ id: "550e8400-e29b-41d4-a716-446655440000" }), {
-          status: 200,
-          headers: { "content-type": "application/json" },
-        }),
+        new Response(
+          JSON.stringify({ id: "550e8400-e29b-41d4-a716-446655440000" }),
+          {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          },
+        ),
       )
       .mockResolvedValueOnce(
         new Response("[]", {
