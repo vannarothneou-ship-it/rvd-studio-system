@@ -31,7 +31,7 @@ const supabaseActionSchema = z.discriminatedUnion("action", [
     action: z.literal("pushSnapshot"),
     snapshot: z.record(z.unknown()),
     schemaVersion: z.number().int().positive().max(100).optional(),
-    expectedUpdatedAt: z.string().datetime().nullable().optional(),
+    expectedUpdatedAt: z.string().datetime({ offset: true }).nullable().optional(),
   }),
   z.object({
     action: z.literal("pullSnapshot"),
