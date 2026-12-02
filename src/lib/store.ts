@@ -267,6 +267,10 @@ export interface WorkTask {
   notes: string;
   media: DesignMedia[];
   featured?: boolean;
+  version?: string;
+  dimensions?: string;
+  fileFormats?: string;
+  productionSpec?: string;
 }
 
 export type ProjectHealthStatus = "healthy" | "at-risk" | "delayed";
@@ -352,7 +356,10 @@ export type ProjectWorkflowStepKey =
   | "done";
 
 export type ProjectWorkflowStepStatus =
-  "pending" | "active" | "completed" | "skipped";
+  | "pending"
+  | "active"
+  | "completed"
+  | "skipped";
 
 export interface ProjectWorkflowState {
   stepStates?:
@@ -391,10 +398,19 @@ export interface Item {
   price: number;
   serviceId?: string;
 }
+export type DocumentImageSize = "sm" | "md" | "lg" | "full";
+export type DocumentImageFit = "contain" | "cover";
+export type DocumentImageRatio = "auto" | "1:1" | "4:3" | "16:9" | "3:4";
 export interface Img {
   id: string;
   src: string;
   caption: string;
+  size?: DocumentImageSize | undefined;
+  fit?: DocumentImageFit | undefined;
+  ratio?: DocumentImageRatio | undefined;
+  itemId?: string | undefined;
+  bgRemoved?: boolean | undefined;
+  originalSrc?: string | undefined;
 }
 export const DOCUMENT_TYPES = [
   "Invoice",
@@ -650,7 +666,10 @@ export interface Settings {
 }
 export type CaseStudyTheme = "obsidian" | "paper" | "slate";
 export type CaseStudyAspect =
-  "sheet" | "social-4x5" | "square-1x1" | "slide-16x9";
+  | "sheet"
+  | "social-4x5"
+  | "square-1x1"
+  | "slide-16x9";
 export type CaseStudyBlockType =
   | "header"
   | "subheader"
@@ -687,7 +706,11 @@ export interface CaseStudyDoc {
 }
 
 export type ReminderCategory =
-  "car-odo" | "birthday" | "special" | "bill" | "general";
+  | "car-odo"
+  | "birthday"
+  | "special"
+  | "bill"
+  | "general";
 
 export interface CalendarReminder {
   id: string;
@@ -3628,6 +3651,10 @@ export interface ShowcaseWorkItem {
   media: DesignMedia[];
   notes: string;
   featured: boolean;
+  version?: string;
+  dimensions?: string;
+  fileFormats?: string;
+  productionSpec?: string;
 }
 
 export function designOutputSummary(db: DB) {
@@ -3655,6 +3682,10 @@ export function designOutputSummary(db: DB) {
       media: Array.isArray(t.media) ? t.media : [],
       notes: t.notes || "",
       featured: Boolean(t.featured),
+      ...(t.version ? { version: t.version } : {}),
+      ...(t.dimensions ? { dimensions: t.dimensions } : {}),
+      ...(t.fileFormats ? { fileFormats: t.fileFormats } : {}),
+      ...(t.productionSpec ? { productionSpec: t.productionSpec } : {}),
     });
   }
 

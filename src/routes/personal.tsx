@@ -176,7 +176,12 @@ const PERSONAL_RANGES: { id: PersonalRange; label: string; desc: string }[] = [
 
 type LedgerView = "all" | "spending" | "income";
 type CombinedPersFilter =
-  "all" | "studio" | "personal" | "transfer" | "income" | "expense";
+  | "all"
+  | "studio"
+  | "personal"
+  | "transfer"
+  | "income"
+  | "expense";
 const PERSONAL_RANGE_IDS: readonly PersonalRange[] = [
   "today",
   "week",

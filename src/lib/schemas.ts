@@ -125,6 +125,10 @@ export const taskSchema = z.object({
   notes: z.string(),
   media: z.array(designMediaSchema),
   featured: z.boolean().optional(),
+  version: z.string().optional(),
+  dimensions: z.string().optional(),
+  fileFormats: z.string().optional(),
+  productionSpec: z.string().optional(),
   scope: accountScopeSchema.optional(),
   priority: z.enum(["low", "normal", "high"]).optional(),
 });
@@ -249,10 +253,26 @@ export const documentItemSchema = z.object({
   serviceId: z.string().optional(),
 });
 
+export const documentImageSizeSchema = z.enum(["sm", "md", "lg", "full"]);
+export const documentImageFitSchema = z.enum(["contain", "cover"]);
+export const documentImageRatioSchema = z.enum([
+  "auto",
+  "1:1",
+  "4:3",
+  "16:9",
+  "3:4",
+]);
+
 export const documentImageSchema = z.object({
   id: z.string().min(1),
   src: z.string(),
   caption: z.string(),
+  size: documentImageSizeSchema.optional(),
+  fit: documentImageFitSchema.optional(),
+  ratio: documentImageRatioSchema.optional(),
+  itemId: z.string().optional(),
+  bgRemoved: z.boolean().optional(),
+  originalSrc: z.string().optional(),
 });
 
 export const paymentModeSchema = z.enum([

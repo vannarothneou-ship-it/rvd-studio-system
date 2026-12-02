@@ -185,7 +185,12 @@ const STUDIO_RANGES: { id: CashRange; label: string; desc: string }[] = [
 
 type FinanceView = "studio" | "combined";
 type CombinedFilter =
-  "all" | "studio" | "personal" | "transfer" | "income" | "expense";
+  | "all"
+  | "studio"
+  | "personal"
+  | "transfer"
+  | "income"
+  | "expense";
 
 const STUDIO_RANGE_IDS: readonly CashRange[] = [
   "today",

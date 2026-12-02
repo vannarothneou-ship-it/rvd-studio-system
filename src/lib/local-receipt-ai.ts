@@ -602,7 +602,9 @@ function extractBreakdownFields(
     } else if (/\b(?:vat|tax|gst)\b|ពន្ធ/.test(lower) && tax === undefined) {
       tax = extractValOnLine(line);
     } else if (
-      /\b(?:change|cash\s*back|balance\s*due\s*change)\b|ប្រាក់អាប់/.test(lower) &&
+      /\b(?:change|cash\s*back|balance\s*due\s*change)\b|ប្រាក់អាប់/.test(
+        lower,
+      ) &&
       change === undefined
     ) {
       change = extractValOnLine(line);

@@ -198,7 +198,9 @@ export function inferSubCategory(category: string, rawText: string): string {
       ) {
         return "Ride-hailing (Grab / PassApp)";
       }
-      if (/(?:\b(?:park|parking|toll|expressway|highway)\b|ចំណត)/i.test(lower)) {
+      if (
+        /(?:\b(?:park|parking|toll|expressway|highway)\b|ចំណត)/i.test(lower)
+      ) {
         return "Parking & Tolls";
       }
       if (/\b(?:bus|train|flight|airport|ferry|ticket|boat)\b/i.test(lower)) {
@@ -208,7 +210,9 @@ export function inferSubCategory(category: string, rawText: string): string {
     }
 
     case "Prius 2012": {
-      if (/(?:\b(?:oil|fluid|coolant|filter|atf)\b|ប្រេងម៉ាស៊ីន)/i.test(lower)) {
+      if (
+        /(?:\b(?:oil|fluid|coolant|filter|atf)\b|ប្រេងម៉ាស៊ីន)/i.test(lower)
+      ) {
         return "Oil & Fluids";
       }
       if (/\b(?:wash|detail|polish|wax|clean)\b/i.test(lower)) {

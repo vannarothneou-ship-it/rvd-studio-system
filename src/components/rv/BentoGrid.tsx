@@ -493,10 +493,10 @@ export function EditLayoutButton({
         {...handlers}
         aria-pressed={editing}
         className={cn(
-          "ios-tap inline-flex min-h-[38px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors",
+          "ios-tap inline-flex min-h-[38px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors",
           editing
-            ? "border-primary bg-primary text-primary-foreground shadow-sm"
-            : "border-border bg-secondary/75 text-muted-foreground hover:border-primary/50 hover:text-foreground",
+            ? "border-primary bg-primary text-primary-foreground shadow-xs"
+            : "border-border bg-card text-muted-foreground hover:border-border hover:bg-surface-2 hover:text-foreground",
         )}
       >
         {editing ? (
@@ -591,9 +591,9 @@ export function EditableBentoGrid({
             onClick={toggleEdit}
             aria-label="Rearrange bento cards"
             {...arrangeTipHandlers}
-            className="ios-tap inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-card px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:border-primary/45 hover:text-foreground"
+            className="ios-tap inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground"
           >
-            <LayoutGrid className="h-3.5 w-3.5 text-primary" />
+            <LayoutGrid className="h-3.5 w-3.5 text-accent-blue" />
             <span>Arrange</span>
           </button>
           {arrangeTipBubble}

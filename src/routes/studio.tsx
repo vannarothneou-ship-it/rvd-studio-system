@@ -530,19 +530,19 @@ function StudioDashboard() {
             <div>
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2">
-                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-border bg-secondary text-primary">
+                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-border bg-secondary text-accent-blue">
                     <FileText className="h-4 w-4" />
                   </span>
-                  <h2 className="truncate font-display text-base font-bold">
+                  <h2 className="truncate font-display text-base font-semibold tracking-[-0.025em]">
                     Client follow-ups{" "}
-                    <span className="font-num text-primary">
+                    <span className="font-num text-accent-blue">
                       {followUps.length}
                     </span>
                   </h2>
                 </div>
                 <Link
                   to="/invoices"
-                  className="shrink-0 text-xs font-medium text-primary hover:underline"
+                  className="shrink-0 text-xs font-medium text-accent-blue hover:underline"
                 >
                   Documents →
                 </Link>
@@ -581,13 +581,13 @@ function StudioDashboard() {
                       <Link
                         to="/invoices/$id"
                         params={{ id: i.id }}
-                        className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs transition-colors hover:text-primary"
+                        className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs transition-colors hover:text-accent-blue"
                       >
                         <span className="truncate font-medium">
                           {db.clients.find((c) => c.id === i.clientId)?.name} ·{" "}
                           {i.no}
                         </span>
-                        <span className="font-num shrink-0 text-primary">
+                        <span className="font-num shrink-0 text-accent-blue">
                           Follow up · {shortDate(i.followUp ?? "")} →
                         </span>
                       </Link>
@@ -611,11 +611,11 @@ function StudioDashboard() {
           <Glass className="flex h-full flex-col justify-between">
             <div>
               <div className="mb-2 flex items-center gap-2">
-                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-border bg-secondary text-primary">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-border bg-secondary text-accent-blue">
                   <Briefcase className="h-4 w-4" />
                 </span>
                 <div className="min-w-0">
-                  <h2 className="truncate font-display text-base font-bold leading-tight">
+                  <h2 className="truncate font-display text-base font-semibold leading-tight tracking-[-0.025em]">
                     Studio Net Profit
                   </h2>
                   <p className="text-xs text-muted-foreground">
@@ -706,10 +706,10 @@ function StudioDashboard() {
             <div>
               <div className="mb-3 flex items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2">
-                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-border bg-secondary text-primary">
+                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-border bg-secondary text-accent-blue">
                     <Activity className="h-4 w-4" />
                   </span>
-                  <h2 className="truncate font-display text-base font-bold leading-tight">
+                  <h2 className="truncate font-display text-base font-semibold leading-tight tracking-[-0.025em]">
                     Cash Flow
                   </h2>
                 </div>
@@ -805,7 +805,7 @@ function StudioDashboard() {
           <Glass delay={120} className="h-full">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Briefcase className="h-4 w-4 text-primary" />
+                <Briefcase className="h-4 w-4 text-accent-blue" />
                 <h2 className="font-medium">
                   Studio expenses · {studioCatsScopeLabel}
                 </h2>
@@ -816,7 +816,7 @@ function StudioDashboard() {
                   onClick={() => openScanner("Studio")}
                   className="px-2.5 py-1 text-xs whitespace-nowrap shrink-0"
                 >
-                  <ScanLine className="h-3.5 w-3.5 text-primary" />
+                  <ScanLine className="h-3.5 w-3.5 text-accent-blue" />
                   Scan
                 </Btn>
                 <Btn
@@ -895,7 +895,7 @@ function StudioDashboard() {
             )}
             <Link
               to="/finance"
-              className="mt-3 block text-xs text-primary hover:underline"
+              className="mt-3 block text-xs text-accent-blue hover:underline"
             >
               Open full Studio Finance ledger →
             </Link>
@@ -967,7 +967,7 @@ function StudioDashboard() {
         render: () => (
           <Glass delay={200} className="h-full">
             <div className="mb-3 flex items-center justify-between gap-2">
-              <h2 className="font-display text-base font-bold">
+              <h2 className="font-display text-base font-semibold tracking-[-0.025em]">
                 Recent studio activity
               </h2>
               <div className="flex items-center gap-2">
@@ -981,7 +981,7 @@ function StudioDashboard() {
                 </Btn>
                 <Link
                   to="/finance"
-                  className="text-xs font-medium text-primary hover:underline"
+                  className="text-xs font-medium text-accent-blue hover:underline"
                 >
                   Studio finance →
                 </Link>
@@ -998,7 +998,7 @@ function StudioDashboard() {
                       className={cn(
                         "grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-border bg-muted",
                         a.kind === "in" && "text-positive",
-                        a.kind === "out" && "text-primary",
+                        a.kind === "out" && "text-accent-blue",
                       )}
                     >
                       {a.kind === "in" ? (
@@ -1014,7 +1014,7 @@ function StudioDashboard() {
                         <button
                           type="button"
                           onClick={() => setPaymentDraft(a.payment)}
-                          className="block w-full truncate text-left text-sm font-medium hover:text-primary"
+                          className="block w-full truncate text-left text-sm font-medium hover:text-accent-blue"
                         >
                           {a.title}
                         </button>
@@ -1022,7 +1022,7 @@ function StudioDashboard() {
                         <button
                           type="button"
                           onClick={() => setStudioIncomeDraft(a.studioIncome)}
-                          className="block w-full truncate text-left text-sm font-medium hover:text-primary"
+                          className="block w-full truncate text-left text-sm font-medium hover:text-accent-blue"
                         >
                           {a.title}
                         </button>
@@ -1030,7 +1030,7 @@ function StudioDashboard() {
                         <button
                           type="button"
                           onClick={() => setExpenseDraft(a.expense)}
-                          className="block w-full truncate text-left text-sm font-medium hover:text-primary"
+                          className="block w-full truncate text-left text-sm font-medium hover:text-accent-blue"
                         >
                           {a.title}
                         </button>
@@ -1070,14 +1070,14 @@ function StudioDashboard() {
           <Glass delay={260} className="h-full">
             <div className="mb-4 flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <FolderKanban className="h-4 w-4 text-primary" />
-                <h2 className="font-display text-base font-bold">
+                <FolderKanban className="h-4 w-4 text-accent-blue" />
+                <h2 className="font-display text-base font-semibold tracking-[-0.025em]">
                   Project pipeline
                 </h2>
               </div>
               <Link
                 to="/projects"
-                className="text-xs font-medium text-primary hover:underline"
+                className="text-xs font-medium text-accent-blue hover:underline"
               >
                 Open board →
               </Link>
@@ -1097,9 +1097,9 @@ function StudioDashboard() {
               ))}
               <Link
                 to="/projects"
-                className="ios-card-tap rounded-xl border border-primary/45 bg-primary/12 p-4 text-primary"
+                className="ios-card-tap rounded-xl border border-accent-blue/40 bg-accent-blue/12 p-4 text-accent-blue"
               >
-                <p className="label-mono text-primary">Ready to close</p>
+                <p className="label-mono text-accent-blue">Ready to close</p>
                 <p className="font-num text-3xl font-extrabold">
                   {readyToClose}
                 </p>
@@ -1116,12 +1116,12 @@ function StudioDashboard() {
           <Glass className="h-full">
             <div className="mb-3 flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <FileText className="h-4 w-4 text-primary" />
+                <FileText className="h-4 w-4 text-accent-blue" />
                 <h2 className="font-medium">Invoices due & overdue</h2>
               </div>
               <Link
                 to="/invoices"
-                className="text-xs text-primary hover:underline"
+                className="text-xs text-accent-blue hover:underline"
               >
                 All invoices →
               </Link>
@@ -1142,7 +1142,7 @@ function StudioDashboard() {
                       <Link
                         to="/invoices/$id"
                         params={{ id: i.id }}
-                        className="min-w-0 flex-1 hover:text-primary"
+                        className="min-w-0 flex-1 hover:text-accent-blue"
                       >
                         <p className="font-num truncate font-medium">
                           {i.no} · {client?.name ?? "Client"}
@@ -1162,7 +1162,7 @@ function StudioDashboard() {
                             onClick={() =>
                               quickPayInvoice(i.id, i.no, v.balance, i.currency)
                             }
-                            className="inline-flex min-h-[28px] shrink-0 items-center rounded-md border border-positive/40 bg-positive/12 px-2 text-[0.68rem] font-semibold text-positive transition-colors hover:bg-positive hover:text-white active:scale-95"
+                            className="inline-flex min-h-[28px] shrink-0 items-center rounded-full border border-positive/40 bg-positive/12 px-2.5 text-[0.68rem] font-semibold text-positive transition-colors hover:bg-positive hover:text-white active:scale-95"
                           >
                             Pay
                           </button>
@@ -1184,12 +1184,12 @@ function StudioDashboard() {
           <Glass className="h-full">
             <div className="mb-3 flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Users className="h-4 w-4 text-primary" />
+                <Users className="h-4 w-4 text-accent-blue" />
                 <h2 className="font-medium">Top studio clients</h2>
               </div>
               <Link
                 to="/clients"
-                className="text-xs text-primary hover:underline"
+                className="text-xs text-accent-blue hover:underline"
               >
                 Directory →
               </Link>
@@ -1302,7 +1302,7 @@ function StudioDashboard() {
             <Link
               to="/invoices/$id"
               params={{ id: "new" }}
-              className="ios-tap inline-flex min-h-[42px] shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-xs hover:bg-[var(--primary-hover,var(--primary))] sm:min-h-[38px]"
+              className="ios-tap inline-flex min-h-[42px] shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-xs hover:bg-[var(--primary-hover,var(--primary))] sm:min-h-[38px]"
             >
               <Plus className="h-4 w-4" />
               New invoice
@@ -1311,7 +1311,7 @@ function StudioDashboard() {
         }
       />
 
-      <WorkspaceBalanceCard workspace="studio" />
+      <WorkspaceBalanceCard workspace="studio" spotlight="magenta" />
 
       {/* Dashboard Tabs Strip + Add New Tab */}
       <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
@@ -1323,10 +1323,10 @@ function StudioDashboard() {
               setEditingLayout(false);
             }}
             className={cn(
-              "min-h-[36px] rounded-lg border px-3.5 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors",
+              "min-h-[36px] rounded-full border px-4 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors",
               activeTab === "overview"
                 ? "border-primary bg-primary text-primary-foreground shadow-xs"
-                : "border-border bg-secondary text-muted-foreground hover:text-foreground",
+                : "border-border bg-card text-muted-foreground hover:bg-surface-2 hover:text-foreground",
             )}
           >
             Studio Overview
@@ -1335,10 +1335,10 @@ function StudioDashboard() {
             <div
               key={tab.id}
               className={cn(
-                "inline-flex min-h-[36px] shrink-0 items-center rounded-lg border text-xs font-medium transition-colors",
+                "inline-flex min-h-[36px] shrink-0 items-center rounded-full border text-xs font-medium transition-colors",
                 activeTab === tab.id
                   ? "border-primary bg-primary text-primary-foreground shadow-xs"
-                  : "border-border bg-secondary text-muted-foreground hover:text-foreground",
+                  : "border-border bg-card text-muted-foreground hover:bg-surface-2 hover:text-foreground",
               )}
             >
               <button
@@ -1359,7 +1359,7 @@ function StudioDashboard() {
                   if (activeTab === tab.id) setActiveTab("overview");
                 }}
                 className={cn(
-                  "mr-1.5 rounded-md p-1 transition-colors",
+                  "mr-1.5 rounded-full p-1 transition-colors",
                   activeTab === tab.id
                     ? "hover:bg-black/15"
                     : "hover:bg-destructive/15 hover:text-destructive",
@@ -1372,7 +1372,7 @@ function StudioDashboard() {
           <button
             type="button"
             onClick={() => setNewTabOpen(true)}
-            className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-dashed border-border px-3 py-1.5 text-xs text-muted-foreground whitespace-nowrap shrink-0 transition-colors hover:border-primary/60 hover:text-foreground"
+            className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-dashed border-border px-3.5 py-1.5 text-xs text-muted-foreground whitespace-nowrap shrink-0 transition-colors hover:border-accent-blue/60 hover:text-foreground"
           >
             <Plus className="h-3.5 w-3.5" />
             New tab

@@ -14,20 +14,25 @@ import {
 } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
 import {
-  ArrowUp,
+  ArrowLeft,
+  ArrowRight,
+  Check,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
+  CreditCard,
   Download,
+  Eraser,
   FilePlus2,
   FileText,
   GripVertical,
+  Image as ImageIcon,
   ImagePlus,
   Maximize2,
   MoreHorizontal,
   Pencil,
   Plus,
+  RefreshCw,
   Share2,
+  SlidersHorizontal,
   Trash2,
   Upload,
   Wallet,
@@ -40,6 +45,7 @@ import {
   CanvasDate,
   CanvasDndProvider,
   CanvasDiscountLabel,
+  CanvasImages,
   CanvasItemRows,
   CanvasNotes,
   CanvasPaymentTermsEditor,
@@ -54,6 +60,7 @@ import { PaymentEditorDrawer } from "@/components/rv/PaymentEditorDrawer";
 import { ProjectWorkflowPipeline } from "@/components/rv/ProjectWorkflowPipeline";
 import { ServicePicker } from "@/components/rv/ServicePicker";
 import { shareDocument } from "@/lib/doc-share";
+import { removeImageBackgroundDataUrl } from "@/lib/image-bg";
 import { buildLocalDraft } from "@/ai/brief-and-suggestions";
 import { requestDraftWithGemini } from "@/ai/client";
 import type { DraftKind } from "@/ai/types";
@@ -97,7 +104,10 @@ import {
   updatePayment,
   updateProject,
   useDB,
+  type DocumentImageRatio,
+  type DocumentImageSize,
   type DocumentType,
+  type Img,
   type Invoice,
   type Item,
   type Payment,
@@ -145,23 +155,14 @@ export const Route = createFileRoute("/invoices/$id")({
   component: Editor,
 });
 
-type SectionKey =
-  | "details"
-  | "signatures"
-  | "items"
-  | "photos"
-  | "totals"
-  | "payments"
-  | "options";
-
-const DEFAULT_SECTION_ORDER: readonly SectionKey[] = [
+const DEFAULT_SECTION_ORDER = [
   "details",
   "items",
   "totals",
   "payments",
   "signatures",
   "photos",
-];
+] as const;
 
 type CanvasZoom = "fit" | 0.75 | 1 | 1.15;
 
@@ -244,7 +245,15 @@ function Editor() {
     if (stored) setDraft(stored);
   }, [stored]);
 
+  type InspectorTab = "setup" | "payments" | "media";
   const [tab, setTab] = useState<"form" | "preview">("form");
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>("setup");
+  const [previewPhotoId, setPreviewPhotoId] = useState<string | null>(null);
+  const [bgBusyId, setBgBusyId] = useState<string | null>(null);
+  const [uploadTargetItemId, setUploadTargetItemId] = useState<string>(
+    () => (stored ?? makeNew(search)).items[0]?.id ?? "__general__",
+  );
+  const addPhotoItemIdRef = useRef<string | null>(null);
   const isDesktop = useMediaQuery("(min-width: 1024px)");
   const [canvasScale, setCanvasScale] = useState(1);
   const [canvasZoom, setCanvasZoom] = useState<CanvasZoom>("fit");
@@ -256,31 +265,15 @@ function Editor() {
   const [followNote, setFollowNote] = useState("");
   const [draftBusy, setDraftBusy] = useState<string | null>(null);
   const kind = documentKind(draft);
+  const effectiveInspectorTab: InspectorTab =
+    !isInvoice(draft) && inspectorTab === "payments" ? "setup" : inspectorTab;
+  const effectiveUploadTargetItemId =
+    uploadTargetItemId === "__general__"
+      ? "__general__"
+      : draft.items.some((it) => it.id === uploadTargetItemId)
+        ? uploadTargetItemId
+        : (draft.items[0]?.id ?? "__general__");
 
-  const [openSections, setOpenSections] = useState<Record<SectionKey, boolean>>(
-    {
-      // Saved documents open with details collapsed (the summary line shows
-      // client + due date); new documents need them filled in first.
-      details: !stored,
-      signatures: kind === "Agreement" || kind === "Delivery note",
-      items: true,
-      photos: false,
-      totals: true,
-      payments: true,
-      options: true,
-    },
-  );
-  // The store hydrates just after first paint on a full reload, so `stored`
-  // can be undefined during the initial render. Collapse the details card
-  // once the saved document arrives (never for brand-new documents).
-  const detailsCollapsedRef = useRef(false);
-  useEffect(() => {
-    if (id === "new" || !stored || detailsCollapsedRef.current) return;
-    detailsCollapsedRef.current = true;
-    setOpenSections((prev) => ({ ...prev, details: false }));
-  }, [id, stored]);
-  const toggleSection = (key: SectionKey) =>
-    setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
   const resetKey = `${id}|${search.kind ?? ""}|${search.client ?? ""}|${search.project ?? ""}|${search.service ?? ""}`;
   const prevResetKeyRef = useRef<string>(resetKey);
   useEffect(() => {
@@ -316,8 +309,16 @@ function Editor() {
 
   const save = (extra: Partial<Invoice> = {}) => {
     const inv = { ...draft, ...extra };
-    if (!inv.clientId || !inv.items.some((it) => it.description.trim())) {
-      toast.error("Choose a client and add an item description.");
+    if (!inv.clientId) {
+      setInspectorTab("setup");
+      setTab("form");
+      toast.error("Choose a client in Setup before saving.");
+      return undefined;
+    }
+    if (!inv.items.some((it) => it.description.trim())) {
+      setInspectorTab("setup");
+      setTab("form");
+      toast.error("Add at least one line item description before saving.");
       return undefined;
     }
     try {
@@ -515,21 +516,127 @@ function Editor() {
     }
   };
 
-  const addImages = async (files: FileList | null) => {
-    if (!files) return;
+  const addImages = async (files: FileList | null, targetItemId?: string) => {
+    if (!files || files.length === 0) return;
     const room = 6 - draft.images.length;
+    if (room <= 0) {
+      toast.message("Maximum of 6 reference photos per document.");
+      return;
+    }
     const list = Array.from(files)
       .filter((f) => f.type.startsWith("image/"))
       .slice(0, room);
-    const imgs = await Promise.all(
-      list.map(async (f) => ({
-        id: uid(),
-        src: await fileToDataUrl(f, 1000),
-        caption: "",
-      })),
-    );
-    up({ images: [...draft.images, ...imgs] });
-    if (files.length > room) toast("Up to 6 photos per invoice.");
+    if (list.length === 0) {
+      toast.error("Please choose valid image files.");
+      return;
+    }
+    const chosenTarget = targetItemId ?? effectiveUploadTargetItemId;
+    const resolvedItemId =
+      chosenTarget && chosenTarget !== "__general__" ? chosenTarget : undefined;
+    try {
+      const imgs: Img[] = await Promise.all(
+        list.map(async (f) => ({
+          id: uid(),
+          src: await fileToDataUrl(f, 1200),
+          caption: "",
+          size: "md" as const,
+          fit: "contain" as const,
+          ratio: "auto" as const,
+          ...(resolvedItemId ? { itemId: resolvedItemId } : {}),
+        })),
+      );
+      up({ images: [...draft.images, ...imgs] });
+      if (files.length > room) toast("Up to 6 photos per document.");
+    } catch {
+      toast.error("Could not read one of the selected images.");
+    }
+  };
+
+  const replaceImage = async (imgId: string, file: File) => {
+    if (!file.type.startsWith("image/")) {
+      toast.error("Please select an image file.");
+      return;
+    }
+    try {
+      const src = await fileToDataUrl(file, 1200);
+      up({
+        images: draft.images.map((x) =>
+          x.id === imgId
+            ? { ...x, src, bgRemoved: false, originalSrc: undefined }
+            : x,
+        ),
+      });
+    } catch {
+      toast.error("Could not load replacement image.");
+    }
+  };
+
+  const updateImage = (imgId: string, patch: Partial<Img>) =>
+    up({
+      images: draft.images.map((x) =>
+        x.id === imgId ? { ...x, ...patch } : x,
+      ),
+    });
+
+  const applyBgRemoval = async (img: Img, tolerance = 30) => {
+    setBgBusyId(img.id);
+    const baseSrc = img.originalSrc ?? img.src;
+    try {
+      const cleaned = await removeImageBackgroundDataUrl(baseSrc, tolerance);
+      updateImage(img.id, {
+        src: cleaned,
+        originalSrc: baseSrc,
+        bgRemoved: true,
+      });
+      toast.success("Background cleaned");
+    } catch {
+      toast.error("Could not remove background from this image.");
+    } finally {
+      setBgBusyId((cur) => (cur === img.id ? null : cur));
+    }
+  };
+
+  const restoreOriginalBg = (img: Img) => {
+    if (!img.originalSrc) return;
+    updateImage(img.id, {
+      src: img.originalSrc,
+      originalSrc: undefined,
+      bgRemoved: false,
+    });
+  };
+
+  const toggleBgRemove = (img: Img) => {
+    if (img.bgRemoved && img.originalSrc) {
+      restoreOriginalBg(img);
+    } else {
+      void applyBgRemoval(img, 30);
+    }
+  };
+
+  const itemIdSet = useMemo(
+    () => new Set(draft.items.map((it) => it.id)),
+    [draft.items],
+  );
+
+  const photoGroupKey = (im: Img) =>
+    im.itemId && itemIdSet.has(im.itemId) ? im.itemId : "";
+
+  const movePhotoInGroup = (imgId: string, delta: -1 | 1) => {
+    const idx = draft.images.findIndex((x) => x.id === imgId);
+    if (idx < 0) return;
+    const key = photoGroupKey(draft.images[idx]!);
+    const groupIndices = draft.images
+      .map((im, i) => (photoGroupKey(im) === key ? i : -1))
+      .filter((i) => i >= 0);
+    const pos = groupIndices.indexOf(idx);
+    const neighborPos = pos + delta;
+    const neighborIdx = groupIndices[neighborPos];
+    if (pos < 0 || neighborIdx === undefined) return;
+    const copy = [...draft.images];
+    const tmp = copy[idx]!;
+    copy[idx] = copy[neighborIdx]!;
+    copy[neighborIdx] = tmp;
+    up({ images: copy });
   };
 
   const move = <T,>(arr: T[], i: number, d: number) => {
@@ -599,1080 +706,1302 @@ function Editor() {
     nav({ to: "/invoices" });
   };
 
-  const SectionToggleHeader = ({
-    section,
-    title,
-    summary,
-    rightExtra,
-  }: {
-    section: SectionKey;
-    title: string;
-    summary: string;
-    rightExtra?: React.ReactNode;
-  }) => {
-    const isOpen = openSections[section];
-    return (
-      <div
-        className={cn(
-          "flex flex-wrap items-center justify-between gap-2",
-          isOpen && "mb-3 border-b border-border/60 pb-2.5",
-        )}
-      >
-        <button
-          type="button"
-          onClick={() => toggleSection(section)}
-          className="flex min-w-0 flex-1 items-center gap-2 text-left"
+  const replacePhotoRef = useRef<HTMLInputElement>(null);
+  const replaceTargetIdRef = useRef<string | null>(null);
+
+  const inlineEdit = isDesktop && kind !== "Agreement";
+  const showSetupItemsAndTotals = !inlineEdit;
+
+  const detailsCard = (
+    <Glass className="p-4">
+      <div className="mb-3 flex items-center justify-between gap-2 border-b border-border/60 pb-2">
+        <h2 className="text-sm font-semibold text-foreground">
+          Document details
+        </h2>
+        <span className="font-num text-xs text-muted-foreground">{kind}</span>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <F label="Document type">
+          <Sel
+            value={kind}
+            onChange={(x) => {
+              const k = x as DocumentType;
+              if (!isNew) return;
+              up({
+                kind: k,
+                no: nextInvoiceNo(draft.issue, db.invoices, k),
+                showSchedule: k !== "Delivery note",
+              });
+            }}
+            options={isNew ? [...DOCUMENT_TYPES] : [kind]}
+          />
+        </F>
+        <F label="Document no.">
+          <input
+            className="field font-num"
+            value={draft.no}
+            onChange={(e) => up({ no: e.target.value })}
+          />
+        </F>
+        <F label="Currency">
+          <Sel
+            value={draft.currency}
+            onChange={(x) => {
+              const currency = x as "USD" | "KHR";
+              if (currency === draft.currency) return;
+              const rate = safeKhrRate(
+                draft.exchangeRate ?? db.settings.khrRate,
+              );
+              up({
+                currency,
+                exchangeRate: rate,
+                items: draft.items.map((it) => ({
+                  ...it,
+                  price:
+                    currency === "KHR"
+                      ? Math.round(it.price * rate)
+                      : Math.round((it.price / rate) * 100) / 100,
+                })),
+              });
+            }}
+            options={["USD", "KHR"]}
+          />
+        </F>
+        <F label="Client">
+          <div className="flex min-w-0 gap-2">
+            <div className="min-w-0 flex-1">
+              <Sel
+                value={draft.clientId}
+                onChange={(x) => {
+                  const currentProj = db.projects.find(
+                    (p) => p.id === draft.projectId,
+                  );
+                  up({
+                    clientId: x,
+                    ...(currentProj && currentProj.clientId !== x
+                      ? { projectId: "" }
+                      : {}),
+                  });
+                }}
+                placeholder="Choose client"
+                options={db.clients.map((c) => ({
+                  value: c.id,
+                  label: c.name,
+                }))}
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => setNewClient(true)}
+              className="shrink-0 rounded-xl border border-border px-3 hover:bg-accent"
+              aria-label="Add client"
+            >
+              <Plus className="h-4 w-4" />
+            </button>
+          </div>
+        </F>
+        <F
+          label="Project (auto-created on send if blank)"
+          className="sm:col-span-2"
         >
-          <span className="font-semibold text-foreground">{title}</span>
-          {!isOpen && summary && (
-            <span className="font-num truncate text-xs text-muted-foreground">
-              · {summary}
-            </span>
-          )}
-        </button>
-        <div className="flex shrink-0 items-center gap-1.5">
-          {rightExtra}
-          <button
-            type="button"
-            onClick={() => toggleSection(section)}
-            className={cn(
-              "inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[0.7rem] font-medium transition-colors",
-              isOpen
-                ? "border-border bg-muted/60 text-muted-foreground hover:text-foreground"
-                : "border-primary/40 bg-primary/12 text-primary hover:bg-primary/20",
-            )}
+          <Sel
+            value={draft.projectId}
+            onChange={(x) => {
+              const p = db.projects.find((proj) => proj.id === x);
+              const s = db.services.find((svc) => svc.id === p?.serviceId);
+              up({
+                projectId: x,
+                ...(p ? { clientId: p.clientId } : {}),
+                ...(s && !draft.items.some((i) => i.description.trim())
+                  ? {
+                      items: [
+                        {
+                          ...serviceItem(
+                            s,
+                            draft.currency,
+                            safeKhrRate(db.settings.khrRate),
+                          ),
+                          price: p?.quote
+                            ? draft.currency === "KHR"
+                              ? Math.round(
+                                  p.quote * safeKhrRate(db.settings.khrRate),
+                                )
+                              : p.quote
+                            : serviceItem(
+                                s,
+                                draft.currency,
+                                safeKhrRate(db.settings.khrRate),
+                              ).price,
+                        },
+                      ],
+                    }
+                  : {}),
+              });
+            }}
+            placeholder="None (auto-create on send)"
+            options={db.projects
+              .filter((p) => !draft.clientId || p.clientId === draft.clientId)
+              .map((p) => ({
+                value: p.id,
+                label: `${p.code} · ${p.name}`,
+              }))}
+          />
+        </F>
+        <F label="Issue date">
+          <input
+            type="date"
+            className="field font-num"
+            value={draft.issue}
+            onChange={(e) => {
+              const issue = e.target.value;
+              up({
+                issue,
+                due: addDays(issue, db.settings.dueDays),
+                ...(isNew
+                  ? { no: nextInvoiceNo(issue, db.invoices, kind) }
+                  : {}),
+              });
+            }}
+          />
+        </F>
+        <F
+          label={
+            kind === "Quotation"
+              ? "Valid until"
+              : kind === "Delivery note"
+                ? "Delivery date"
+                : "Due date"
+          }
+        >
+          <input
+            type="date"
+            className="field font-num"
+            value={draft.due}
+            onChange={(e) => up({ due: e.target.value })}
+          />
+        </F>
+      </div>
+    </Glass>
+  );
+
+  const optionsCard = (
+    <Glass className="p-4">
+      <p className="label-mono mb-2.5">Show on document</p>
+      <div className="grid gap-2">
+        {(
+          [
+            ...(kind === "Delivery note"
+              ? []
+              : ([
+                  ["showSchedule", "50% deposit / 50% balance amounts"],
+                  ["includeTerms", "Design terms"],
+                  ["includeRates", "Extra service rates"],
+                ] as const)),
+          ] as readonly (readonly [
+            "showSchedule" | "includeTerms" | "includeRates",
+            string,
+          ])[]
+        ).map(([k, l]) => (
+          <label
+            key={k}
+            className="flex min-h-[36px] cursor-pointer items-center gap-3 text-sm"
           >
-            {isOpen ? (
-              <>
-                <ChevronUp className="h-3 w-3" />
-                Hide
-              </>
-            ) : (
-              <>
-                <ChevronDown className="h-3 w-3" />
-                Show
-              </>
-            )}
-          </button>
+            <input
+              type="checkbox"
+              className="h-4 w-4 accent-[var(--primary)]"
+              checked={draft[k]}
+              onChange={(e) => up({ [k]: e.target.checked })}
+            />
+            {l}
+          </label>
+        ))}
+      </div>
+      {kind !== "Delivery note" && (
+        <div className="mt-3 rounded-xl border border-border/70 bg-muted/30 p-2.5 text-xs">
+          {hasDocTextOverrides(draft) ? (
+            <>
+              <p className="font-medium text-foreground">
+                Terms &amp; wording customised for this document
+              </p>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => up({ texts: undefined })}
+                  className="min-h-[34px] rounded-lg border border-border px-2.5 hover:border-primary/50"
+                >
+                  Reset to studio default
+                </button>
+                <button
+                  type="button"
+                  onClick={makeTextsStudioDefault}
+                  className="min-h-[34px] rounded-lg border border-primary/40 bg-primary/10 px-2.5 text-primary"
+                >
+                  Use for all documents
+                </button>
+              </div>
+            </>
+          ) : (
+            <p className="text-muted-foreground">
+              Terms and wording use your studio defaults. Click directly on the
+              document page to customize for <b>this document only</b>.
+            </p>
+          )}
+        </div>
+      )}
+      {draft.currency === "KHR" && (
+        <p className="mt-2 text-xs text-muted-foreground">
+          Rate 1 USD = {safeKhrRate(draft.exchangeRate ?? db.settings.khrRate)}{" "}
+          KHR
+        </p>
+      )}
+    </Glass>
+  );
+
+  const itemsCard = (
+    <Glass className="p-4">
+      <div className="mb-3 flex items-center justify-between gap-2 border-b border-border/60 pb-2">
+        <h2 className="text-sm font-semibold text-foreground">
+          Line items ({draft.items.length})
+        </h2>
+        <span className="font-num text-xs text-muted-foreground">
+          {money(v.subtotal, draft.currency)}
+        </span>
+      </div>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          <ServicePicker
+            services={db.services}
+            triggerLabel="+ Pick from services"
+            title="Add service to document"
+            onSelect={(s) =>
+              up({
+                items: [
+                  ...draft.items.filter((x) => x.description || x.price),
+                  serviceItem(
+                    s,
+                    draft.currency,
+                    safeKhrRate(draft.exchangeRate ?? db.settings.khrRate),
+                  ),
+                ],
+              })
+            }
+          />
+        </div>
+        <Btn
+          type="button"
+          onClick={() => up({ items: [...draft.items, blankItem()] })}
+          className="min-h-[40px] py-2 text-xs"
+        >
+          <Plus className="h-3.5 w-3.5" />
+          Custom
+        </Btn>
+      </div>
+
+      <DndContext
+        sensors={dndSensors}
+        collisionDetection={closestCenter}
+        onDragEnd={handleItemDragEnd}
+      >
+        <div className="space-y-3">
+          {draft.items.map((it, i) => (
+            <DraggableLineItemRow
+              key={it.id}
+              item={it}
+              index={i}
+              currency={draft.currency}
+              onRemove={() =>
+                up({
+                  items: draft.items.filter((x) => x.id !== it.id),
+                })
+              }
+              onChange={(patch) => upItem(it.id, patch)}
+            />
+          ))}
+        </div>
+      </DndContext>
+    </Glass>
+  );
+
+  const totalsCard = (
+    <Glass className="p-4">
+      <div className="mb-3 flex items-center justify-between gap-2 border-b border-border/60 pb-2">
+        <h2 className="text-sm font-semibold text-foreground">
+          Totals, discount &amp; notes
+        </h2>
+        <span className="font-num text-xs font-semibold text-foreground">
+          {money(v.total, draft.currency)}
+        </span>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <F label="Discount (%)">
+          <input
+            className="field font-num"
+            type="number"
+            min={0}
+            max={100}
+            value={draft.discount}
+            onChange={(e) => up({ discount: Number(e.target.value) })}
+          />
+        </F>
+        <F label="Notes">
+          <div className="space-y-1.5">
+            <input
+              className="field"
+              value={draft.notes}
+              onChange={(e) => up({ notes: e.target.value })}
+            />
+            <button
+              type="button"
+              disabled={draftBusy === "notes"}
+              onClick={() => void writeNote()}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 text-xs font-medium text-primary disabled:opacity-60"
+            >
+              <Wand2 className="h-3.5 w-3.5" />
+              {draftBusy === "notes"
+                ? "Writing…"
+                : draft.notes.trim()
+                  ? "Polish note"
+                  : "Write note"}
+            </button>
+          </div>
+        </F>
+      </div>
+      <div className="mt-4 space-y-1 text-sm">
+        <div className="flex justify-between">
+          <span className="text-muted-foreground">Subtotal</span>
+          <span className="font-num">{money(v.subtotal, draft.currency)}</span>
+        </div>
+        <div className="flex justify-between">
+          <span className="text-muted-foreground">Discount</span>
+          <span className="font-num">
+            −{money(v.discountAmt, draft.currency)}
+          </span>
+        </div>
+        <div className="flex items-end justify-between border-t border-border pt-2">
+          <span>Grand total</span>
+          <span className="font-num text-xl font-extrabold">
+            {money(v.total, draft.currency)}
+          </span>
         </div>
       </div>
-    );
-  };
+    </Glass>
+  );
 
-  const renderSectionCard = (key: SectionKey) => {
-    switch (key) {
-      case "details":
-        return (
-          <Glass key="details" className="p-4">
-            <SectionToggleHeader
-              section="details"
-              title="Document details"
-              summary={`${kind} · ${client?.name || "No client"} · Due ${shortDate(draft.due)}`}
+  const photoAssignOptions = [
+    ...draft.items.map((it, idx) => ({
+      value: it.id,
+      label: `Item ${String(idx + 1).padStart(2, "0")} · ${it.description.trim() || "Untitled item"}`,
+    })),
+    { value: "__general__", label: "General (above bottom divider)" },
+  ];
+
+  const photosCard = (
+    <Glass className="p-4">
+      <div className="mb-3 flex items-center justify-between gap-2 border-b border-border/60 pb-2">
+        <div>
+          <h2 className="text-sm font-semibold text-foreground">
+            Reference photos ({draft.images.length}/6)
+          </h2>
+          <p className="text-[0.7rem] text-muted-foreground">
+            Attach per service item, pick ratio (Auto / 1:1 / 4:3), or remove
+            solid/grey backgrounds.
+          </p>
+        </div>
+        <Btn
+          type="button"
+          onClick={() => {
+            addPhotoItemIdRef.current = effectiveUploadTargetItemId;
+            fileRef.current?.click();
+          }}
+          disabled={draft.images.length >= 6}
+          className="min-h-[34px] px-3 py-1 text-xs"
+        >
+          <ImagePlus className="h-3.5 w-3.5" />
+          Add
+        </Btn>
+      </div>
+
+      {draft.items.length > 0 && draft.images.length < 6 && (
+        <div className="mb-3">
+          <F label="Attach new uploads to">
+            <Sel
+              value={effectiveUploadTargetItemId}
+              onChange={setUploadTargetItemId}
+              options={photoAssignOptions}
             />
-            {openSections.details && (
-              <div className="grid gap-3 sm:grid-cols-2">
-                <F label="Document type">
-                  <Sel
-                    value={kind}
-                    onChange={(x) => {
-                      const k = x as DocumentType;
-                      if (!isNew) return;
-                      up({
-                        kind: k,
-                        no: nextInvoiceNo(draft.issue, db.invoices, k),
-                        showSchedule: k !== "Delivery note",
-                      });
-                    }}
-                    options={isNew ? [...DOCUMENT_TYPES] : [kind]}
-                  />
-                </F>
-                <F label="Document no.">
-                  <input
-                    className="field font-num"
-                    value={draft.no}
-                    onChange={(e) => up({ no: e.target.value })}
-                  />
-                </F>
-                <F label="Currency">
-                  <Sel
-                    value={draft.currency}
-                    onChange={(x) => {
-                      const currency = x as "USD" | "KHR";
-                      if (currency === draft.currency) return;
-                      const rate = safeKhrRate(
-                        draft.exchangeRate ?? db.settings.khrRate,
-                      );
-                      up({
-                        currency,
-                        exchangeRate: rate,
-                        items: draft.items.map((it) => ({
-                          ...it,
-                          price:
-                            currency === "KHR"
-                              ? Math.round(it.price * rate)
-                              : Math.round((it.price / rate) * 100) / 100,
-                        })),
-                      });
-                    }}
-                    options={["USD", "KHR"]}
-                  />
-                </F>
-                <F label="Client">
-                  <div className="flex min-w-0 gap-2">
-                    <div className="min-w-0 flex-1">
-                      <Sel
-                        value={draft.clientId}
-                        onChange={(x) => {
-                          const currentProj = db.projects.find(
-                            (p) => p.id === draft.projectId,
-                          );
-                          up({
-                            clientId: x,
-                            ...(currentProj && currentProj.clientId !== x
-                              ? { projectId: "" }
-                              : {}),
-                          });
-                        }}
-                        placeholder="Choose client"
-                        options={db.clients.map((c) => ({
-                          value: c.id,
-                          label: c.name,
-                        }))}
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setNewClient(true)}
-                      className="shrink-0 rounded-xl border border-border px-3 hover:bg-accent"
-                      aria-label="Add client"
-                    >
-                      <Plus className="h-4 w-4" />
-                    </button>
-                  </div>
-                </F>
-                <F label="Project (auto-created on send if blank)">
-                  <Sel
-                    value={draft.projectId}
-                    onChange={(x) => {
-                      const p = db.projects.find((proj) => proj.id === x);
-                      const s = db.services.find(
-                        (svc) => svc.id === p?.serviceId,
-                      );
-                      up({
-                        projectId: x,
-                        ...(p ? { clientId: p.clientId } : {}),
-                        ...(s && !draft.items.some((i) => i.description.trim())
-                          ? {
-                              items: [
-                                {
-                                  ...serviceItem(
-                                    s,
-                                    draft.currency,
-                                    safeKhrRate(db.settings.khrRate),
-                                  ),
-                                  price: p?.quote
-                                    ? draft.currency === "KHR"
-                                      ? Math.round(
-                                          p.quote *
-                                            safeKhrRate(db.settings.khrRate),
-                                        )
-                                      : p.quote
-                                    : serviceItem(
-                                        s,
-                                        draft.currency,
-                                        safeKhrRate(db.settings.khrRate),
-                                      ).price,
-                                },
-                              ],
-                            }
-                          : {}),
-                      });
-                    }}
-                    placeholder="None (auto-create on send)"
-                    options={db.projects
-                      .filter(
-                        (p) => !draft.clientId || p.clientId === draft.clientId,
-                      )
-                      .map((p) => ({
-                        value: p.id,
-                        label: `${p.code} · ${p.name}`,
-                      }))}
-                  />
-                </F>
-                <F label="Issue date">
-                  <input
-                    type="date"
-                    className="field font-num"
-                    value={draft.issue}
-                    onChange={(e) => {
-                      const issue = e.target.value;
-                      up({
-                        issue,
-                        due: addDays(issue, db.settings.dueDays),
-                        ...(isNew
-                          ? { no: nextInvoiceNo(issue, db.invoices, kind) }
-                          : {}),
-                      });
-                    }}
-                  />
-                </F>
-                <F
-                  label={
-                    kind === "Quotation"
-                      ? "Valid until"
-                      : kind === "Delivery note"
-                        ? "Delivery date"
-                        : "Due date"
-                  }
-                >
-                  <input
-                    type="date"
-                    className="field font-num"
-                    value={draft.due}
-                    onChange={(e) => up({ due: e.target.value })}
-                  />
-                </F>
-              </div>
-            )}
-          </Glass>
-        );
+          </F>
+        </div>
+      )}
 
-      case "signatures":
-        return (
-          <Glass key="signatures" className="p-4">
-            <SectionToggleHeader
-              section="signatures"
-              title={
-                kind === "Quotation"
-                  ? "Response, follow-up & signature"
-                  : kind === "Agreement"
-                    ? "Agreement & signatures"
-                    : kind === "Delivery note"
-                      ? "Delivery & receipt signatures"
-                      : "Client signature & confirmation"
-              }
-              summary={
-                draft.confirmedBy
-                  ? `Signed by ${draft.confirmedBy}`
-                  : draft.response || "Optional"
-              }
-            />
-            {openSections.signatures && (
-              <>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {!isInvoice(draft) && (
-                    <F label="Client response">
-                      <Sel
-                        value={draft.response ?? "Pending"}
-                        onChange={(x) =>
-                          up({
-                            response: x as "Pending" | "Accepted" | "Declined",
-                          })
-                        }
-                        options={[
-                          { value: "Pending", label: "Awaiting response" },
-                          {
-                            value: "Accepted",
-                            label:
-                              kind === "Agreement"
-                                ? "Signed (recorded)"
-                                : kind === "Delivery note"
-                                  ? "Received"
-                                  : "Accepted",
-                          },
-                          { value: "Declined", label: "Declined" },
-                        ]}
-                      />
-                    </F>
-                  )}
-                  {kind === "Quotation" && (
-                    <F label="Next follow-up">
-                      <input
-                        type="date"
-                        className="field font-num"
-                        value={draft.followUp ?? ""}
-                        onChange={(e) => up({ followUp: e.target.value })}
-                      />
-                    </F>
-                  )}
-                  <F
-                    label={
-                      kind === "Delivery note"
-                        ? "Received by (client signatory)"
-                        : "Client signatory"
-                    }
-                  >
-                    <input
-                      className="field"
-                      placeholder={
-                        client?.contact ||
-                        client?.name ||
-                        "Authorized representative"
-                      }
-                      value={draft.confirmedBy ?? ""}
-                      onChange={(e) => up({ confirmedBy: e.target.value })}
-                    />
-                  </F>
-                  <F
-                    label={
-                      kind === "Delivery note"
-                        ? "Received on"
-                        : "Signed / confirmed on"
-                    }
-                  >
-                    <input
-                      type="date"
-                      className="field font-num"
-                      value={draft.confirmedOn ?? ""}
-                      onChange={(e) => up({ confirmedOn: e.target.value })}
-                    />
-                  </F>
-                  <F
-                    label="Client signature image (optional)"
-                    className="sm:col-span-2"
-                  >
-                    <div className="flex flex-wrap items-center gap-3">
-                      <div className="grid h-14 w-32 shrink-0 place-items-center overflow-hidden rounded-xl border border-dashed border-border bg-muted">
-                        {draft.clientSignature ? (
-                          <img
-                            src={draft.clientSignature}
-                            alt="Client signature"
-                            className="h-full w-full object-contain"
-                          />
-                        ) : (
-                          <Upload className="h-4 w-4 text-muted-foreground" />
-                        )}
-                      </div>
-                      <input
-                        ref={sigRef}
-                        type="file"
-                        accept="image/*"
-                        hidden
-                        onChange={async (e) => {
-                          const f = e.target.files?.[0];
-                          if (f) {
-                            up({
-                              clientSignature: await fileToDataUrl(f, 500),
-                            });
-                            e.target.value = "";
-                          }
-                        }}
-                      />
-                      <Btn
-                        type="button"
-                        onClick={() => sigRef.current?.click()}
-                        className="text-xs"
-                      >
-                        Upload signature
-                      </Btn>
-                      {draft.clientSignature && (
-                        <Btn
-                          type="button"
-                          variant="danger"
-                          onClick={() => up({ clientSignature: "" })}
-                          className="text-xs"
-                        >
-                          Remove
-                        </Btn>
-                      )}
-                    </div>
-                  </F>
-                  {kind === "Agreement" && (
-                    <F
-                      label="Additional agreement clauses"
-                      className="sm:col-span-2"
-                    >
-                      <div className="space-y-1.5">
-                        <textarea
-                          className="field min-h-32"
-                          value={draft.agreementText ?? ""}
-                          onChange={(e) =>
-                            up({ agreementText: e.target.value })
-                          }
-                        />
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const res = buildLocalDraft(
-                                {
-                                  kind: "agreement-clauses",
-                                  docNo: draft.no,
-                                  clientName: client?.name,
-                                  projectName: project?.name,
-                                  dueDate: draft.due,
-                                },
-                                db,
-                              );
-                              up({ agreementText: res.text });
-                            }}
-                            className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-primary/35 bg-primary/10 px-2.5 text-xs font-medium text-primary hover:bg-primary/15"
-                          >
-                            <Wand2 className="h-3 w-3" />
-                            <span>Suggest clauses</span>
-                          </button>
-                        </div>
-                      </div>
-                    </F>
-                  )}
-                  {kind === "Delivery note" && (
-                    <>
-                      <F label="Delivery method">
-                        <Sel
-                          value={draft.deliveryMethod ?? "Email"}
-                          onChange={(x) => up({ deliveryMethod: x })}
-                          options={[
-                            "Email",
-                            "Telegram",
-                            "Cloud drive",
-                            "Physical handover",
-                            "Other",
-                          ]}
-                        />
-                      </F>
-                      <F label="File link / handover reference">
-                        <input
-                          className="field"
-                          value={draft.deliveryLink ?? ""}
-                          onChange={(e) => up({ deliveryLink: e.target.value })}
-                        />
-                      </F>
-                    </>
-                  )}
-                </div>
-                {kind === "Quotation" && (
-                  <div className="mt-4 space-y-3">
-                    <F label="Follow-up note">
-                      <div className="space-y-1.5">
-                        <input
-                          className="field"
-                          value={followNote}
-                          onChange={(e) => setFollowNote(e.target.value)}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const res = buildLocalDraft(
-                              {
-                                kind: "follow-up-message",
-                                docNo: draft.no,
-                                clientName: client?.name,
-                                projectName: project?.name,
-                                dueDate: draft.due,
-                              },
-                              db,
-                            );
-                            setFollowNote(res.text);
-                          }}
-                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-primary/35 bg-primary/10 px-2.5 text-xs font-medium text-primary hover:bg-primary/15"
-                        >
-                          <Wand2 className="h-3 w-3" />
-                          <span>Suggest follow-up</span>
-                        </button>
-                      </div>
-                    </F>
-                    <Btn
-                      disabled={!followNote.trim()}
-                      onClick={() => {
-                        const saved = save({
-                          followUps: [
-                            ...(draft.followUps ?? []),
-                            { date: today(), note: followNote.trim() },
-                          ],
-                        });
-                        if (saved) {
-                          setFollowNote("");
-                          toast.success("Follow-up recorded");
-                        }
-                      }}
-                    >
-                      Log follow-up
-                    </Btn>
-                    {draft.followUps?.map((f, i) => (
-                      <p
-                        key={i}
-                        className="break-words text-sm text-muted-foreground"
-                      >
-                        {shortDate(f.date)} · {f.note}
-                      </p>
-                    ))}
-                  </div>
-                )}
-              </>
-            )}
-          </Glass>
-        );
+      {draft.images.length < 6 && (
+        <div
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault();
+            void addImages(e.dataTransfer.files, effectiveUploadTargetItemId);
+          }}
+          onClick={() => {
+            addPhotoItemIdRef.current = effectiveUploadTargetItemId;
+            fileRef.current?.click();
+          }}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              addPhotoItemIdRef.current = effectiveUploadTargetItemId;
+              fileRef.current?.click();
+            }
+          }}
+          className={cn(
+            "flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-border bg-muted/35 text-center transition-colors hover:border-primary/50 hover:bg-muted/60",
+            draft.images.length === 0
+              ? "min-h-28 px-4 py-6"
+              : "mb-3 px-3 py-2.5",
+          )}
+        >
+          <p className="text-xs font-medium text-foreground">
+            {draft.images.length === 0
+              ? "Drop reference images here or click to upload"
+              : "Drop or click to add another photo"}
+          </p>
+          {draft.images.length === 0 && (
+            <p className="mt-1 text-[0.7rem] text-muted-foreground">
+              Original proportions kept automatically (square stays 1:1) with no
+              grey frame.
+            </p>
+          )}
+        </div>
+      )}
 
-      case "items":
-        return (
-          <Glass key="items" className="p-4">
-            <SectionToggleHeader
-              section="items"
-              title={`Line items (${draft.items.length})`}
-              summary={`${money(v.subtotal, draft.currency)}`}
-            />
-            {openSections.items && (
-              <>
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  <div className="min-w-0 flex-1">
-                    <ServicePicker
-                      services={db.services}
-                      triggerLabel="+ Pick from services"
-                      title="Add service to document"
-                      onSelect={(s) =>
-                        up({
-                          items: [
-                            ...draft.items.filter(
-                              (x) => x.description || x.price,
-                            ),
-                            serviceItem(
-                              s,
-                              draft.currency,
-                              safeKhrRate(
-                                draft.exchangeRate ?? db.settings.khrRate,
-                              ),
-                            ),
-                          ],
-                        })
-                      }
-                    />
-                  </div>
-                  <Btn
-                    type="button"
-                    onClick={() => up({ items: [...draft.items, blankItem()] })}
-                    className="min-h-[40px] py-2 text-xs"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Custom
-                  </Btn>
-                </div>
-
-                <DndContext
-                  sensors={dndSensors}
-                  collisionDetection={closestCenter}
-                  onDragEnd={handleItemDragEnd}
-                >
-                  <div className="space-y-3">
-                    {draft.items.map((it, i) => (
-                      <DraggableLineItemRow
-                        key={it.id}
-                        item={it}
-                        index={i}
-                        currency={draft.currency}
-                        onRemove={() =>
-                          up({
-                            items: draft.items.filter((x) => x.id !== it.id),
-                          })
-                        }
-                        onChange={(patch) => upItem(it.id, patch)}
-                      />
-                    ))}
-                  </div>
-                </DndContext>
-              </>
-            )}
-          </Glass>
-        );
-
-      case "photos":
-        return (
-          <Glass key="photos" className="p-4">
-            <SectionToggleHeader
-              section="photos"
-              title={`Reference photos (${draft.images.length}/6)`}
-              summary={
-                draft.images.length > 0
-                  ? `${draft.images.length} attached`
-                  : "None"
-              }
-              rightExtra={
-                openSections.photos ? (
-                  <Btn
-                    type="button"
-                    onClick={() => fileRef.current?.click()}
-                    disabled={draft.images.length >= 6}
-                    className="py-1 text-xs"
-                  >
-                    <ImagePlus className="h-3.5 w-3.5" />
-                    Add
-                  </Btn>
-                ) : undefined
-              }
-            />
-            {openSections.photos && (
-              <>
-                <div className="mb-2 flex justify-end">
-                  <input
-                    ref={fileRef}
-                    type="file"
-                    accept="image/*"
-                    multiple
-                    hidden
-                    onChange={(e) => {
-                      addImages(e.target.files);
-                      e.target.value = "";
-                    }}
-                  />
-                </div>
+      {draft.images.length > 0 && (
+        <div className="space-y-3">
+          {draft.images.map((im, i) => {
+            const size: DocumentImageSize = im.size ?? "md";
+            const fit = im.fit ?? "contain";
+            const ratio: DocumentImageRatio = im.ratio ?? "auto";
+            const currentGroup = photoGroupKey(im);
+            const groupPos = draft.images.filter(
+              (x) => photoGroupKey(x) === currentGroup,
+            );
+            const idxInGroup = groupPos.findIndex((x) => x.id === im.id);
+            const isBusy = bgBusyId === im.id;
+            return (
+              <div
+                key={im.id}
+                className="rounded-xl border border-border bg-muted/30 p-2.5"
+              >
                 <div
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    addImages(e.dataTransfer.files);
-                  }}
-                  className="grid min-h-24 grid-cols-3 gap-2 rounded-2xl border border-dashed border-border p-2 sm:grid-cols-6"
-                >
-                  {draft.images.length === 0 && (
-                    <p className="col-span-full self-center text-center text-xs text-muted-foreground">
-                      Drop images here
-                    </p>
+                  className={cn(
+                    "relative overflow-hidden rounded-lg border border-border/80",
+                    im.bgRemoved
+                      ? "bg-white bg-[radial-gradient(#d4d4d8_1px,transparent_1px)] [background-size:10px_10px]"
+                      : "bg-white",
                   )}
-                  {draft.images.map((im, i) => (
-                    <div key={im.id} className="group relative">
-                      <img
-                        src={im.src}
-                        alt=""
-                        className="h-20 w-full rounded-xl object-cover"
-                      />
-                      <div className="absolute inset-x-1 top-1 flex justify-between opacity-0 transition-opacity group-hover:opacity-100">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            up({ images: move(draft.images, i, -1) })
-                          }
-                          className="rounded-md bg-background/80 p-1"
-                        >
-                          <ArrowUp className="h-3 w-3 -rotate-90" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            up({
-                              images: draft.images.filter(
-                                (x) => x.id !== im.id,
-                              ),
-                            })
-                          }
-                          className="rounded-md bg-background/80 p-1 text-destructive"
-                        >
-                          <Trash2 className="h-3 w-3" />
-                        </button>
-                      </div>
-                      <input
-                        className="mt-1 w-full bg-transparent text-base outline-none sm:text-xs"
-                        placeholder="Caption"
-                        value={im.caption}
-                        onChange={(e) =>
-                          up({
-                            images: draft.images.map((x) =>
-                              x.id === im.id
-                                ? { ...x, caption: e.target.value }
-                                : x,
-                            ),
+                >
+                  <button
+                    type="button"
+                    onClick={() => setPreviewPhotoId(im.id)}
+                    aria-label={`Inspect photo ${i + 1} full size`}
+                    className="block w-full cursor-zoom-in p-1.5"
+                  >
+                    <img
+                      src={im.src}
+                      alt={im.caption || `Reference photo ${i + 1}`}
+                      referrerPolicy="no-referrer"
+                      className={cn(
+                        "h-36 w-full rounded",
+                        fit === "cover" && ratio !== "auto"
+                          ? "object-cover"
+                          : "object-contain",
+                      )}
+                    />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewPhotoId(im.id)}
+                    aria-label={`Enlarge photo ${i + 1}`}
+                    className="absolute right-2 top-2 grid h-7 w-7 place-items-center rounded-lg border border-border bg-popover/90 text-foreground shadow-sm hover:border-primary/50"
+                  >
+                    <Maximize2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                {draft.items.length > 0 && (
+                  <div className="mt-2.5">
+                    <F label="Show under item">
+                      <Sel
+                        value={
+                          im.itemId && itemIdSet.has(im.itemId)
+                            ? im.itemId
+                            : "__general__"
+                        }
+                        onChange={(val) =>
+                          updateImage(im.id, {
+                            itemId: val === "__general__" ? undefined : val,
                           })
                         }
+                        options={photoAssignOptions}
                       />
-                    </div>
-                  ))}
-                </div>
-              </>
-            )}
-          </Glass>
-        );
-
-      case "options":
-        return (
-          <Glass key="options" className="p-4">
-            <p className="label-mono mb-2.5">Show on document</p>
-            <div className="grid gap-2">
-              {(
-                [
-                  ...(kind === "Delivery note"
-                    ? []
-                    : ([
-                        ["showSchedule", "50% deposit / 50% balance amounts"],
-                        ["includeTerms", "Design terms"],
-                        ["includeRates", "Extra service rates"],
-                      ] as const)),
-                ] as readonly (readonly [
-                  "showSchedule" | "includeTerms" | "includeRates",
-                  string,
-                ])[]
-              ).map(([k, l]) => (
-                <label
-                  key={k}
-                  className="flex min-h-[36px] cursor-pointer items-center gap-3 text-sm"
-                >
-                  <input
-                    type="checkbox"
-                    className="h-4 w-4 accent-[var(--primary)]"
-                    checked={draft[k]}
-                    onChange={(e) => up({ [k]: e.target.checked })}
-                  />
-                  {l}
-                </label>
-              ))}
-            </div>
-            {kind !== "Delivery note" && (
-              <div className="mt-3 rounded-xl border border-border/70 bg-muted/30 p-2.5 text-xs">
-                {hasDocTextOverrides(draft) ? (
-                  <>
-                    <p className="font-medium text-foreground">
-                      Terms &amp; wording customised for this document
-                    </p>
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => up({ texts: undefined })}
-                        className="min-h-[34px] rounded-lg border border-border px-2.5 hover:border-primary/50"
-                      >
-                        Reset to studio default
-                      </button>
-                      <button
-                        type="button"
-                        onClick={makeTextsStudioDefault}
-                        className="min-h-[34px] rounded-lg border border-primary/40 bg-primary/10 px-2.5 text-primary"
-                      >
-                        Use for all documents
-                      </button>
-                    </div>
-                  </>
-                ) : (
-                  <p className="text-muted-foreground">
-                    Terms and wording use your studio defaults. Edit them on the
-                    page to change <b>this document only</b>.
-                  </p>
+                    </F>
+                  </div>
                 )}
-              </div>
-            )}
-            {draft.currency === "KHR" && (
-              <p className="mt-2 text-xs text-muted-foreground">
-                Rate 1 USD ={" "}
-                {safeKhrRate(draft.exchangeRate ?? db.settings.khrRate)} KHR
-              </p>
-            )}
-          </Glass>
-        );
 
-      case "totals":
-        return (
-          <Glass key="totals" className="p-4">
-            <SectionToggleHeader
-              section="totals"
-              title="Totals, discount & terms"
-              summary={`Total ${money(v.total, draft.currency)}`}
-            />
-            {openSections.totals && (
-              <>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <F label="Discount (%)">
-                    <input
-                      className="field font-num"
-                      type="number"
-                      min={0}
-                      max={100}
-                      value={draft.discount}
-                      onChange={(e) => up({ discount: Number(e.target.value) })}
-                    />
-                  </F>
-                  <F label="Notes">
-                    <div className="space-y-1.5">
-                      <input
-                        className="field"
-                        value={draft.notes}
-                        onChange={(e) => up({ notes: e.target.value })}
-                      />
+                {/* Ratio & Size controls */}
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1">
+                    {(
+                      [
+                        { id: "sm", label: "S" },
+                        { id: "md", label: "M" },
+                        { id: "lg", label: "L" },
+                        { id: "full", label: "XL" },
+                      ] as const
+                    ).map((opt) => (
                       <button
+                        key={opt.id}
                         type="button"
-                        disabled={draftBusy === "notes"}
-                        onClick={() => void writeNote()}
-                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 text-xs font-medium text-primary disabled:opacity-60"
+                        onClick={() => updateImage(im.id, { size: opt.id })}
+                        aria-pressed={size === opt.id}
+                        aria-label={`Photo ${i + 1} size ${opt.label}`}
+                        className={cn(
+                          "font-num min-h-[30px] min-w-[30px] rounded-lg border px-2 text-xs font-semibold transition-colors",
+                          size === opt.id
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "border-border bg-secondary text-muted-foreground hover:text-foreground",
+                        )}
                       >
-                        <Wand2 className="h-3.5 w-3.5" />
-                        {draftBusy === "notes"
-                          ? "Writing…"
-                          : draft.notes.trim()
-                            ? "Polish note"
-                            : "Write note"}
+                        {opt.label}
                       </button>
-                    </div>
-                  </F>
+                    ))}
+                  </div>
+
+                  <div className="inline-flex rounded-lg border border-border bg-secondary p-0.5">
+                    {(
+                      [
+                        { id: "contain", label: "Fit" },
+                        { id: "cover", label: "Fill" },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() =>
+                          updateImage(im.id, {
+                            ...(ratio === "auto" && opt.id === "cover"
+                              ? { ratio: "1:1", fit: "cover" }
+                              : { fit: opt.id }),
+                          })
+                        }
+                        aria-pressed={fit === opt.id}
+                        className={cn(
+                          "min-h-[26px] rounded-md px-2 text-[0.7rem] font-semibold transition-colors",
+                          fit === opt.id
+                            ? "bg-primary text-primary-foreground"
+                            : "text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-                <div className="mt-4 space-y-1 text-sm">
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Subtotal</span>
-                    <span className="font-num">
-                      {money(v.subtotal, draft.currency)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Discount</span>
-                    <span className="font-num">
-                      −{money(v.discountAmt, draft.currency)}
-                    </span>
-                  </div>
-                  <div className="flex items-end justify-between border-t border-border pt-2">
-                    <span>Grand total</span>
-                    <span className="font-num text-2xl font-extrabold">
-                      {money(v.total, draft.currency)}
-                    </span>
-                  </div>
-                  {draft.currency === "KHR" && (
-                    <p className="text-right text-xs text-muted-foreground">
-                      Rate 1 USD ={" "}
-                      {safeKhrRate(draft.exchangeRate ?? db.settings.khrRate)}{" "}
-                      KHR
-                    </p>
-                  )}
-                </div>
-                <div className="mt-4 grid gap-2">
+
+                {/* Aspect ratio presets */}
+                <div className="mt-2 flex flex-wrap items-center gap-1">
                   {(
                     [
-                      [
-                        "showSchedule",
-                        "Show 50% deposit and 50% balance amounts",
-                      ],
-                      ["includeTerms", "Include Design Terms"],
-                      ["includeRates", "Include Extra Service Rates"],
+                      { id: "auto", label: "Auto" },
+                      { id: "1:1", label: "1:1" },
+                      { id: "4:3", label: "4:3" },
+                      { id: "16:9", label: "16:9" },
+                      { id: "3:4", label: "3:4" },
                     ] as const
-                  ).map(([k, l]) => (
-                    <label
-                      key={k}
-                      className="flex cursor-pointer items-center gap-3 text-sm"
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() =>
+                        updateImage(im.id, {
+                          ratio: opt.id,
+                          ...(opt.id === "auto" ? { fit: "contain" } : {}),
+                        })
+                      }
+                      aria-pressed={ratio === opt.id}
+                      className={cn(
+                        "font-num min-h-[26px] rounded-md border px-2 text-[0.68rem] font-medium transition-colors",
+                        ratio === opt.id
+                          ? "border-primary bg-primary/15 text-primary"
+                          : "border-border bg-secondary text-muted-foreground hover:text-foreground",
+                      )}
                     >
-                      <input
-                        type="checkbox"
-                        className="h-4 w-4 accent-[var(--primary)]"
-                        checked={draft[k]}
-                        onChange={(e) => up({ [k]: e.target.checked })}
-                      />
-                      {l}
-                    </label>
+                      {opt.label}
+                    </button>
                   ))}
                 </div>
-              </>
-            )}
-          </Glass>
-        );
 
-      case "payments":
-        if (!isInvoice(draft)) return null;
-        return (
-          <Glass key="payments" className="p-4">
-            <SectionToggleHeader
-              section="payments"
-              title="Payments & completion tracking"
-              summary={`${v.paymentStatusLabel} · ${money(v.totalPaid, draft.currency)} paid`}
-              rightExtra={<Pill s={v.paymentStatusLabel} />}
-            />
-            {openSections.payments && (
-              <div className="space-y-3.5">
-                {/* Total Paid / Remaining Balance Bar */}
-                <div className="rounded-xl border border-border bg-muted/40 p-3">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-muted-foreground">
-                      Paid:{" "}
-                      <b className="font-num text-positive">
-                        {money(v.totalPaid, draft.currency)}
-                      </b>{" "}
-                      <span className="font-num">({v.paidPct}%)</span>
-                    </span>
-                    <span className="text-muted-foreground">
-                      Balance:{" "}
-                      <b className="font-num text-foreground">
-                        {money(v.remainingBalance, draft.currency)}
-                      </b>
-                    </span>
-                  </div>
-                  <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-border/60">
-                    <div
-                      className="h-full rounded-full bg-positive transition-[width] duration-300"
-                      style={{ width: `${v.paidPct}%` }}
-                    />
-                  </div>
-
-                  {/* Quick Deposit / Balance Milestone Actions */}
-                  {v.remainingBalance > 0.005 && (
-                    <div className="mt-3 flex flex-wrap gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          openNewPaymentDrawer(0.3, "Deposit", "30% deposit")
-                        }
-                        className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-primary/40 bg-primary/12 px-2.5 text-[0.7rem] font-semibold text-primary transition-colors hover:bg-primary/20"
-                      >
-                        <Plus className="h-3 w-3" />
-                        30% Deposit
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          openNewPaymentDrawer(0.5, "Deposit", "50% deposit")
-                        }
-                        className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-primary/40 bg-primary/12 px-2.5 text-[0.7rem] font-semibold text-primary transition-colors hover:bg-primary/20"
-                      >
-                        <Plus className="h-3 w-3" />
-                        50% Deposit
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          openNewPaymentDrawer(
-                            undefined,
-                            pays.length > 0 ? "Final Balance" : "Completed",
-                            pays.length > 0 ? "Final balance" : "Full payment",
-                          )
-                        }
-                        className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-positive/40 bg-positive/12 px-2.5 text-[0.7rem] font-semibold text-positive transition-colors hover:bg-positive hover:text-primary-foreground"
-                      >
-                        <Wallet className="h-3 w-3" />
-                        Record balance (
-                        {money(v.remainingBalance, draft.currency)})
-                      </button>
+                {/* Background knockout actions */}
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5">
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => toggleBgRemove(im)}
+                    className={cn(
+                      "inline-flex min-h-[30px] items-center gap-1.5 rounded-lg border px-2.5 text-[0.72rem] font-medium transition-colors disabled:opacity-50",
+                      im.bgRemoved
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border bg-secondary text-foreground hover:border-primary/50",
+                    )}
+                  >
+                    <Eraser className="h-3.5 w-3.5" />
+                    {isBusy
+                      ? "Cleaning…"
+                      : im.bgRemoved
+                        ? "Restore BG"
+                        : "Remove grey BG"}
+                  </button>
+                  {im.bgRemoved && (
+                    <div className="flex items-center gap-1">
+                      {(
+                        [
+                          { label: "Soft", tol: 18 },
+                          { label: "Std", tol: 30 },
+                          { label: "Strong", tol: 46 },
+                        ] as const
+                      ).map((preset) => (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void applyBgRemoval(im, preset.tol)}
+                          className="min-h-[26px] rounded-md border border-border bg-secondary px-2 text-[0.68rem] font-medium text-muted-foreground hover:text-foreground disabled:opacity-50"
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
                     </div>
                   )}
                 </div>
 
-                {/* Payment Mode & Status Override */}
-                <div className="grid gap-3">
-                  <F label="Payment structure">
-                    <Sel
-                      value={draft.paymentMode ?? "standard"}
-                      onChange={(val) =>
-                        up({ paymentMode: val as PaymentMode })
-                      }
-                      options={PAYMENT_MODES.map((m) => ({
-                        value: m,
-                        label:
-                          m === "pay-upon-completion"
-                            ? "Pay Upon Completion"
-                            : m === "deposit"
-                              ? "Deposit & Milestones"
-                              : "Standard Invoice",
-                      }))}
-                    />
-                  </F>
+                <div className="mt-2 flex items-center gap-1.5">
+                  <input
+                    className="field min-h-[34px] flex-1 py-1 text-xs"
+                    placeholder="Caption (optional)"
+                    value={im.caption}
+                    aria-label={`Inspector photo ${i + 1} caption`}
+                    onChange={(e) =>
+                      updateImage(im.id, { caption: e.target.value })
+                    }
+                  />
+                  <button
+                    type="button"
+                    disabled={idxInGroup <= 0}
+                    aria-label={`Move photo ${i + 1} earlier`}
+                    onClick={() => movePhotoInGroup(im.id, -1)}
+                    className="grid h-[34px] w-[34px] shrink-0 place-items-center rounded-lg border border-border bg-secondary text-muted-foreground hover:text-foreground disabled:opacity-35"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={idxInGroup >= groupPos.length - 1}
+                    aria-label={`Move photo ${i + 1} later`}
+                    onClick={() => movePhotoInGroup(im.id, 1)}
+                    className="grid h-[34px] w-[34px] shrink-0 place-items-center rounded-lg border border-border bg-secondary text-muted-foreground hover:text-foreground disabled:opacity-35"
+                  >
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Replace photo ${i + 1}`}
+                    onClick={() => {
+                      replaceTargetIdRef.current = im.id;
+                      replacePhotoRef.current?.click();
+                    }}
+                    className="grid h-[34px] w-[34px] shrink-0 place-items-center rounded-lg border border-border bg-secondary text-muted-foreground hover:text-foreground"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Delete photo ${i + 1}`}
+                    onClick={() =>
+                      up({
+                        images: draft.images.filter((x) => x.id !== im.id),
+                      })
+                    }
+                    className="grid h-[34px] w-[34px] shrink-0 place-items-center rounded-lg border border-border bg-secondary text-destructive hover:bg-destructive/10"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
                 </div>
-                <details className="rounded-xl border border-border/70 px-3 py-2 text-xs">
-                  <summary className="cursor-pointer text-muted-foreground">
-                    Advanced: override status label
-                  </summary>
-                  <div className="mt-2">
-                    <F label="Payment status display (does not change money)">
-                      <Sel
-                        value={draft.paymentStatusOverride ?? "Auto"}
-                        onChange={(val) =>
-                          up({
-                            paymentStatusOverride: val as PaymentStatusOverride,
-                          })
-                        }
-                        options={[...PAYMENT_STATUS_OVERRIDES]}
-                      />
-                    </F>
-                  </div>
-                </details>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </Glass>
+  );
 
-                {/* Recorded Payments List */}
-                {isNew ? (
-                  <p className="text-xs text-muted-foreground">
-                    Save this invoice first or click a milestone preset above to
-                    record a payment.
-                  </p>
-                ) : pays.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">
-                    No payments recorded yet.
-                    {draft.paymentMode === "pay-upon-completion"
-                      ? " Set as Pay Upon Completion."
-                      : ""}
-                  </p>
-                ) : (
-                  <ul className="divide-y divide-border rounded-xl border border-border bg-card/50">
-                    {pays.map((p) => (
-                      <li
-                        key={p.id}
-                        className="flex items-center justify-between gap-2 px-3 py-2.5 text-xs"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-num font-semibold text-foreground">
-                              {shortDate(p.date)}
-                            </span>
-                            <span className="text-muted-foreground">
-                              · {p.method}
-                            </span>
-                            {p.status && (
-                              <span className="rounded border border-border bg-muted px-1.5 py-0.5 text-[0.65rem] font-medium text-muted-foreground">
-                                {p.status}
-                              </span>
-                            )}
-                          </div>
-                          {(p.reference || p.note) && (
-                            <p className="mt-0.5 truncate text-[0.7rem] text-muted-foreground">
-                              {[p.reference, p.note]
-                                .filter(Boolean)
-                                .join(" · ")}
-                            </p>
-                          )}
-                        </div>
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          <span className="font-num font-bold text-positive">
-                            +{money(p.amount, p.currency)}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setPaymentDrawerState({
-                                payment: p,
-                                isExisting: true,
-                              })
-                            }
-                            aria-label={`Edit payment ${shortDate(p.date)}`}
-                            className="grid h-8 w-8 place-items-center rounded-lg border border-border bg-secondary text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const removed = p;
-                              setDB((d) => deletePayment(d, removed.id));
-                              showUndoToast(
-                                `Deleted ${money(removed.amount, removed.currency)} payment`,
-                                () => setDB((d) => restorePayment(d, removed)),
-                              );
-                            }}
-                            className="grid h-8 w-8 place-items-center rounded-lg border border-border bg-secondary text-muted-foreground transition-colors hover:border-destructive/50 hover:text-destructive"
-                            aria-label="Delete payment"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                )}
+  const signaturesCard = (
+    <Glass className="p-4">
+      <div className="mb-3 flex items-center justify-between gap-2 border-b border-border/60 pb-2">
+        <h2 className="text-sm font-semibold text-foreground">
+          {kind === "Quotation"
+            ? "Response, follow-up & signature"
+            : kind === "Agreement"
+              ? "Agreement & signatures"
+              : kind === "Delivery note"
+                ? "Delivery & receipt signatures"
+                : "Client signature & confirmation"}
+        </h2>
+        <span className="text-xs text-muted-foreground">
+          {draft.confirmedBy || draft.response || "Optional"}
+        </span>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {!isInvoice(draft) && (
+          <F label="Client response">
+            <Sel
+              value={draft.response ?? "Pending"}
+              onChange={(x) =>
+                up({
+                  response: x as "Pending" | "Accepted" | "Declined",
+                })
+              }
+              options={[
+                { value: "Pending", label: "Awaiting response" },
+                {
+                  value: "Accepted",
+                  label:
+                    kind === "Agreement"
+                      ? "Signed (recorded)"
+                      : kind === "Delivery note"
+                        ? "Received"
+                        : "Accepted",
+                },
+                { value: "Declined", label: "Declined" },
+              ]}
+            />
+          </F>
+        )}
+        {kind === "Quotation" && (
+          <F label="Next follow-up">
+            <input
+              type="date"
+              className="field font-num"
+              value={draft.followUp ?? ""}
+              onChange={(e) => up({ followUp: e.target.value })}
+            />
+          </F>
+        )}
+        <F
+          label={
+            kind === "Delivery note"
+              ? "Received by (client signatory)"
+              : "Client signatory"
+          }
+        >
+          <input
+            className="field"
+            placeholder={
+              client?.contact || client?.name || "Authorized representative"
+            }
+            value={draft.confirmedBy ?? ""}
+            onChange={(e) => up({ confirmedBy: e.target.value })}
+          />
+        </F>
+        <F
+          label={
+            kind === "Delivery note" ? "Received on" : "Signed / confirmed on"
+          }
+        >
+          <input
+            type="date"
+            className="field font-num"
+            value={draft.confirmedOn ?? ""}
+            onChange={(e) => up({ confirmedOn: e.target.value })}
+          />
+        </F>
+        <F label="Client signature image (optional)" className="sm:col-span-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="grid h-14 w-32 shrink-0 place-items-center overflow-hidden rounded-xl border border-dashed border-border bg-muted">
+              {draft.clientSignature ? (
+                <img
+                  src={draft.clientSignature}
+                  alt="Client signature"
+                  className="h-full w-full object-contain"
+                />
+              ) : (
+                <Upload className="h-4 w-4 text-muted-foreground" />
+              )}
+            </div>
+            <input
+              ref={sigRef}
+              type="file"
+              accept="image/*"
+              hidden
+              onChange={async (e) => {
+                const f = e.target.files?.[0];
+                if (f) {
+                  up({
+                    clientSignature: await fileToDataUrl(f, 500),
+                  });
+                  e.target.value = "";
+                }
+              }}
+            />
+            <Btn
+              type="button"
+              onClick={() => sigRef.current?.click()}
+              className="text-xs"
+            >
+              Upload signature
+            </Btn>
+            {draft.clientSignature && (
+              <Btn
+                type="button"
+                variant="danger"
+                onClick={() => up({ clientSignature: "" })}
+                className="text-xs"
+              >
+                Remove
+              </Btn>
+            )}
+          </div>
+        </F>
+        {kind === "Agreement" && (
+          <F label="Additional agreement clauses" className="sm:col-span-2">
+            <div className="space-y-1.5">
+              <textarea
+                className="field min-h-32"
+                value={draft.agreementText ?? ""}
+                onChange={(e) => up({ agreementText: e.target.value })}
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const res = buildLocalDraft(
+                    {
+                      kind: "agreement-clauses",
+                      docNo: draft.no,
+                      clientName: client?.name,
+                      projectName: project?.name,
+                      dueDate: draft.due,
+                    },
+                    db,
+                  );
+                  up({ agreementText: res.text });
+                }}
+                className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-primary/35 bg-primary/10 px-2.5 text-xs font-medium text-primary hover:bg-primary/15"
+              >
+                <Wand2 className="h-3 w-3" />
+                <span>Suggest clauses</span>
+              </button>
+            </div>
+          </F>
+        )}
+        {kind === "Delivery note" && (
+          <>
+            <F label="Delivery method">
+              <Sel
+                value={draft.deliveryMethod ?? "Email"}
+                onChange={(x) => up({ deliveryMethod: x })}
+                options={[
+                  "Email",
+                  "Telegram",
+                  "Cloud drive",
+                  "Physical handover",
+                  "Other",
+                ]}
+              />
+            </F>
+            <F label="File link / handover reference">
+              <input
+                className="field"
+                value={draft.deliveryLink ?? ""}
+                onChange={(e) => up({ deliveryLink: e.target.value })}
+              />
+            </F>
+          </>
+        )}
+      </div>
+      {kind === "Quotation" && (
+        <div className="mt-4 space-y-3 border-t border-border/60 pt-3">
+          <F label="Follow-up note">
+            <div className="space-y-1.5">
+              <input
+                className="field"
+                value={followNote}
+                onChange={(e) => setFollowNote(e.target.value)}
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const res = buildLocalDraft(
+                    {
+                      kind: "follow-up-message",
+                      docNo: draft.no,
+                      clientName: client?.name,
+                      projectName: project?.name,
+                      dueDate: draft.due,
+                    },
+                    db,
+                  );
+                  setFollowNote(res.text);
+                }}
+                className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-primary/35 bg-primary/10 px-2.5 text-xs font-medium text-primary hover:bg-primary/15"
+              >
+                <Wand2 className="h-3 w-3" />
+                <span>Suggest follow-up</span>
+              </button>
+            </div>
+          </F>
+          <Btn
+            disabled={!followNote.trim()}
+            onClick={() => {
+              const saved = save({
+                followUps: [
+                  ...(draft.followUps ?? []),
+                  { date: today(), note: followNote.trim() },
+                ],
+              });
+              if (saved) {
+                setFollowNote("");
+                toast.success("Follow-up recorded");
+              }
+            }}
+          >
+            Log follow-up
+          </Btn>
+          {draft.followUps?.map((f, i) => (
+            <p key={i} className="break-words text-sm text-muted-foreground">
+              {shortDate(f.date)} · {f.note}
+            </p>
+          ))}
+        </div>
+      )}
+    </Glass>
+  );
+
+  const paymentsCard = isInvoice(draft) ? (
+    <div className="space-y-3.5">
+      <Glass className="p-4">
+        <div className="mb-3 flex items-center justify-between gap-2 border-b border-border/60 pb-2">
+          <h2 className="text-sm font-semibold text-foreground">
+            Payments &amp; completion
+          </h2>
+          <Pill s={v.paymentStatusLabel} />
+        </div>
+        <div className="space-y-3.5">
+          <div className="rounded-xl border border-border bg-muted/40 p-3">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-muted-foreground">
+                Paid:{" "}
+                <b className="font-num text-positive">
+                  {money(v.totalPaid, draft.currency)}
+                </b>{" "}
+                <span className="font-num">({v.paidPct}%)</span>
+              </span>
+              <span className="text-muted-foreground">
+                Balance:{" "}
+                <b className="font-num text-foreground">
+                  {money(v.remainingBalance, draft.currency)}
+                </b>
+              </span>
+            </div>
+            <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-border/60">
+              <div
+                className="h-full rounded-full bg-positive transition-[width] duration-300"
+                style={{ width: `${v.paidPct}%` }}
+              />
+            </div>
+
+            {v.remainingBalance > 0.005 && (
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    openNewPaymentDrawer(0.3, "Deposit", "30% deposit")
+                  }
+                  className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-primary/40 bg-primary/12 px-2.5 text-[0.7rem] font-semibold text-primary transition-colors hover:bg-primary/20"
+                >
+                  <Plus className="h-3 w-3" />
+                  30% Deposit
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    openNewPaymentDrawer(0.5, "Deposit", "50% deposit")
+                  }
+                  className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-primary/40 bg-primary/12 px-2.5 text-[0.7rem] font-semibold text-primary transition-colors hover:bg-primary/20"
+                >
+                  <Plus className="h-3 w-3" />
+                  50% Deposit
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    openNewPaymentDrawer(
+                      undefined,
+                      pays.length > 0 ? "Final Balance" : "Completed",
+                      pays.length > 0 ? "Final balance" : "Full payment",
+                    )
+                  }
+                  className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-positive/40 bg-positive/12 px-2.5 text-[0.7rem] font-semibold text-positive transition-colors hover:bg-positive hover:text-primary-foreground"
+                >
+                  <Wallet className="h-3 w-3" />
+                  Record balance ({money(v.remainingBalance, draft.currency)})
+                </button>
               </div>
             )}
-          </Glass>
-        );
-    }
-  };
+          </div>
 
-  // Desktop edits text directly on the paper, so the side panel only keeps
-  // settings. Phones (and Agreements, which render a different document)
-  // keep the full form because a scaled A4 page is not tappable.
-  const inlineEdit = isDesktop && kind !== "Agreement";
-  const panelSections: SectionKey[] = inlineEdit
-    ? isInvoice(draft)
-      ? ["details", "payments", "options", "signatures", "photos"]
-      : ["details", "options", "signatures", "photos"]
-    : isInvoice(draft)
-      ? ["details", "items", "totals", "payments", "signatures", "photos"]
-      : ["details", "items", "totals", "signatures", "photos"];
+          <F label="Payment structure">
+            <Sel
+              value={draft.paymentMode ?? "standard"}
+              onChange={(val) => up({ paymentMode: val as PaymentMode })}
+              options={PAYMENT_MODES.map((m) => ({
+                value: m,
+                label:
+                  m === "pay-upon-completion"
+                    ? "Pay Upon Completion"
+                    : m === "deposit"
+                      ? "Deposit & Milestones"
+                      : "Standard Invoice",
+              }))}
+            />
+          </F>
+
+          <details className="rounded-xl border border-border/70 px-3 py-2 text-xs">
+            <summary className="cursor-pointer text-muted-foreground">
+              Advanced: override status label
+            </summary>
+            <div className="mt-2">
+              <F label="Payment status display (does not change money)">
+                <Sel
+                  value={draft.paymentStatusOverride ?? "Auto"}
+                  onChange={(val) =>
+                    up({
+                      paymentStatusOverride: val as PaymentStatusOverride,
+                    })
+                  }
+                  options={[...PAYMENT_STATUS_OVERRIDES]}
+                />
+              </F>
+            </div>
+          </details>
+
+          {isNew ? (
+            <p className="text-xs text-muted-foreground">
+              Save this invoice first or click a milestone preset above to
+              record a payment.
+            </p>
+          ) : pays.length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              No payments recorded yet.
+              {draft.paymentMode === "pay-upon-completion"
+                ? " Set as Pay Upon Completion."
+                : ""}
+            </p>
+          ) : (
+            <ul className="divide-y divide-border rounded-xl border border-border bg-card/50">
+              {pays.map((p) => (
+                <li
+                  key={p.id}
+                  className="flex items-center justify-between gap-2 px-3 py-2.5 text-xs"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-num font-semibold text-foreground">
+                        {shortDate(p.date)}
+                      </span>
+                      <span className="text-muted-foreground">
+                        · {p.method}
+                      </span>
+                      {p.status && (
+                        <span className="rounded border border-border bg-muted px-1.5 py-0.5 text-[0.65rem] font-medium text-muted-foreground">
+                          {p.status}
+                        </span>
+                      )}
+                    </div>
+                    {(p.reference || p.note) && (
+                      <p className="mt-0.5 truncate text-[0.7rem] text-muted-foreground">
+                        {[p.reference, p.note].filter(Boolean).join(" · ")}
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <span className="font-num font-bold text-positive">
+                      +{money(p.amount, p.currency)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPaymentDrawerState({
+                          payment: p,
+                          isExisting: true,
+                        })
+                      }
+                      aria-label={`Edit payment ${shortDate(p.date)}`}
+                      className="grid h-8 w-8 place-items-center rounded-lg border border-border bg-secondary text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const removed = p;
+                        setDB((d) => deletePayment(d, removed.id));
+                        showUndoToast(
+                          `Deleted ${money(removed.amount, removed.currency)} payment`,
+                          () => setDB((d) => restorePayment(d, removed)),
+                        );
+                      }}
+                      className="grid h-8 w-8 place-items-center rounded-lg border border-border bg-secondary text-muted-foreground transition-colors hover:border-destructive/50 hover:text-destructive"
+                      aria-label="Delete payment"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </Glass>
+
+      {v.balance > 0.005 && (
+        <Glass className="flex flex-wrap items-center justify-between gap-4 p-4">
+          <div className="min-w-0 flex-1 space-y-1">
+            <p className="label-mono">Bakong KHQR pay block</p>
+            <p className="text-sm font-semibold text-foreground">
+              {db.settings.bakongAccountId
+                ? `${draft.no} · ${money(v.balance > 0.005 ? v.balance : v.total, draft.currency)}`
+                : "Set Bakong Account ID in Settings to generate dynamic KHQR"}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {db.settings.bakongAccountId
+                ? `Account: ${db.settings.bakongAccountId} · Included automatically on PDF & print`
+                : db.settings.khqr
+                  ? "Using uploaded static KHQR image fallback on PDF."
+                  : "Supports USD (840) and KHR (116) dynamic amount codes."}
+            </p>
+            {db.settings.bakongAccountId && (
+              <BakongPayActions
+                bakongAccountId={db.settings.bakongAccountId}
+                merchantName={
+                  db.settings.bakongMerchantName ||
+                  db.settings.abaName ||
+                  db.settings.businessName
+                }
+                merchantCity={db.settings.bakongCity || "Phnom Penh"}
+                currency={draft.currency}
+                amount={v.balance > 0.005 ? v.balance : v.total}
+                billNumber={draft.no}
+                isPaidInFull={v.balance <= 0.005}
+                onPaymentDetected={(tx) => {
+                  const fresh = getDB();
+                  const freshInv = fresh.invoices.find(
+                    (i) => i.id === draft.id,
+                  );
+                  if (!freshInv) return;
+                  const balance = invoiceView(freshInv, fresh).balance;
+                  if (balance <= 0.005) return;
+                  if (
+                    fresh.payments.some(
+                      (p) =>
+                        p.invoiceId === draft.id &&
+                        p.reference === tx.reference,
+                    )
+                  ) {
+                    toast.message("This KHQR payment is already recorded.");
+                    return;
+                  }
+                  const rate = safeKhrRate(
+                    draft.exchangeRate ?? db.settings.khrRate,
+                  );
+                  const received =
+                    tx.currency === draft.currency
+                      ? tx.amount
+                      : draft.currency === "KHR"
+                        ? Math.round(tx.amount * rate)
+                        : Math.round((tx.amount / rate) * 100) / 100;
+                  const amt = Math.min(balance, received);
+                  if (!(amt > 0)) return;
+                  const paymentId = uid();
+                  const nextPayment: Payment = {
+                    id: paymentId,
+                    invoiceId: draft.id,
+                    date: today(),
+                    amount:
+                      draft.currency === "KHR"
+                        ? Math.round(amt)
+                        : Math.round(amt * 100) / 100,
+                    currency: draft.currency,
+                    exchangeRate: rate,
+                    method: "KHQR",
+                    reference: tx.reference,
+                    status: "Completed",
+                    note: "KHQR verified",
+                  };
+                  try {
+                    if (!draft.sent) save({ sent: true });
+                    setDB((d) => recordPayment(d, nextPayment));
+                  } catch (err) {
+                    toast.error(
+                      `Bank confirmed ${tx.reference}, but it could not be recorded: ${
+                        err instanceof Error ? err.message : "unknown error"
+                      }. Add it manually under Payments.`,
+                      { duration: 12000 },
+                    );
+                    return;
+                  }
+                  showUndoToast(
+                    `KHQR payment verified & recorded (${money(nextPayment.amount, nextPayment.currency)})`,
+                    () => setDB((d) => deletePayment(d, paymentId)),
+                    { variant: "success" },
+                  );
+                }}
+              />
+            )}
+          </div>
+          <KHQRCard
+            compact
+            showMd5
+            bakongAccountId={db.settings.bakongAccountId}
+            merchantName={
+              db.settings.bakongMerchantName ||
+              db.settings.abaName ||
+              db.settings.businessName
+            }
+            merchantCity={db.settings.bakongCity || "Phnom Penh"}
+            currency={draft.currency}
+            amount={v.balance > 0.005 ? v.balance : v.total}
+            billNumber={draft.no}
+            fallbackImage={db.settings.khqr}
+          />
+        </Glass>
+      )}
+    </div>
+  ) : null;
+
+  const inspectorOptions = [
+    { id: "setup" as const, label: "Setup", icon: SlidersHorizontal },
+    ...(isInvoice(draft)
+      ? [{ id: "payments" as const, label: "Payments", icon: CreditCard }]
+      : []),
+    {
+      id: "media" as const,
+      label: "Photos & Sign",
+      icon: ImageIcon,
+      ...(draft.images.length > 0 ? { badge: `${draft.images.length}/6` } : {}),
+    },
+  ];
 
   const leftInspector = (
     <div className="space-y-3.5">
-      {inlineEdit && kind !== "Delivery note" && (
+      {kind !== "Delivery note" && (
         <Glass className="p-4">
           <div className="flex items-start justify-between gap-3">
             <div>
@@ -1720,127 +2049,32 @@ function Editor() {
           </dl>
         </Glass>
       )}
-      {panelSections.map(renderSectionCard)}
 
-      {/* Bakong KHQR Pay Block */}
-      {kind === "Invoice" && v.balance > 0.005 && (
-        <Glass className="flex flex-wrap items-center justify-between gap-4 p-4">
-          <div className="min-w-0 flex-1 space-y-1">
-            <p className="label-mono">Bakong KHQR pay block</p>
-            <p className="text-sm font-semibold text-foreground">
-              {db.settings.bakongAccountId
-                ? `${draft.no} · ${money(v.balance > 0.005 ? v.balance : v.total, draft.currency)}`
-                : "Set Bakong Account ID in Settings to generate dynamic KHQR"}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              {db.settings.bakongAccountId
-                ? `Account: ${db.settings.bakongAccountId} · Included automatically on PDF & print`
-                : db.settings.khqr
-                  ? "Using uploaded static KHQR image fallback on PDF."
-                  : "Supports USD (840) and KHR (116) dynamic amount codes."}
-            </p>
-            {db.settings.bakongAccountId && (
-              <BakongPayActions
-                bakongAccountId={db.settings.bakongAccountId}
-                merchantName={
-                  db.settings.bakongMerchantName ||
-                  db.settings.abaName ||
-                  db.settings.businessName
-                }
-                merchantCity={db.settings.bakongCity || "Phnom Penh"}
-                currency={draft.currency}
-                amount={v.balance > 0.005 ? v.balance : v.total}
-                billNumber={draft.no}
-                isPaidInFull={v.balance <= 0.005}
-                onPaymentDetected={(tx) => {
-                  // Read fresh state: `v` can be stale if the bank check took a
-                  // few seconds and another payment was recorded meanwhile.
-                  const fresh = getDB();
-                  const freshInv = fresh.invoices.find(
-                    (i) => i.id === draft.id,
-                  );
-                  if (!freshInv) return;
-                  const balance = invoiceView(freshInv, fresh).balance;
-                  if (balance <= 0.005) return;
-                  // Never record the same bank confirmation twice.
-                  if (
-                    fresh.payments.some(
-                      (p) =>
-                        p.invoiceId === draft.id &&
-                        p.reference === tx.reference,
-                    )
-                  ) {
-                    toast.message("This KHQR payment is already recorded.");
-                    return;
-                  }
-                  const rate = safeKhrRate(
-                    draft.exchangeRate ?? db.settings.khrRate,
-                  );
-                  // Convert what the bank actually received into the invoice
-                  // currency instead of assuming it paid the full balance.
-                  const received =
-                    tx.currency === draft.currency
-                      ? tx.amount
-                      : draft.currency === "KHR"
-                        ? Math.round(tx.amount * rate)
-                        : Math.round((tx.amount / rate) * 100) / 100;
-                  const amt = Math.min(balance, received);
-                  if (!(amt > 0)) return;
-                  const paymentId = uid();
-                  const nextPayment: Payment = {
-                    id: paymentId,
-                    invoiceId: draft.id,
-                    date: today(),
-                    amount:
-                      draft.currency === "KHR"
-                        ? Math.round(amt)
-                        : Math.round(amt * 100) / 100,
-                    currency: draft.currency,
-                    exchangeRate: rate,
-                    method: "KHQR",
-                    reference: tx.reference,
-                    status: "Completed",
-                    note: "KHQR verified",
-                  };
-                  try {
-                    if (!draft.sent) save({ sent: true });
-                    setDB((d) => recordPayment(d, nextPayment));
-                  } catch (err) {
-                    // The bank confirmed money, but the ledger refused it. Say so
-                    // plainly (with the reference) so it can be reconciled by hand.
-                    toast.error(
-                      `Bank confirmed ${tx.reference}, but it could not be recorded: ${
-                        err instanceof Error ? err.message : "unknown error"
-                      }. Add it manually under Payments.`,
-                      { duration: 12000 },
-                    );
-                    return;
-                  }
-                  showUndoToast(
-                    `KHQR payment verified & recorded (${money(nextPayment.amount, nextPayment.currency)})`,
-                    () => setDB((d) => deletePayment(d, paymentId)),
-                    { variant: "success" },
-                  );
-                }}
-              />
-            )}
-          </div>
-          <KHQRCard
-            compact
-            showMd5
-            bakongAccountId={db.settings.bakongAccountId}
-            merchantName={
-              db.settings.bakongMerchantName ||
-              db.settings.abaName ||
-              db.settings.businessName
-            }
-            merchantCity={db.settings.bakongCity || "Phnom Penh"}
-            currency={draft.currency}
-            amount={v.balance > 0.005 ? v.balance : v.total}
-            billNumber={draft.no}
-            fallbackImage={db.settings.khqr}
-          />
-        </Glass>
+      <SlidingTabs
+        layoutGroup="invoice-inspector-tabs"
+        stretch
+        size="sm"
+        value={effectiveInspectorTab}
+        onChange={setInspectorTab}
+        options={inspectorOptions}
+      />
+
+      {effectiveInspectorTab === "setup" && (
+        <div className="space-y-3.5">
+          {detailsCard}
+          {showSetupItemsAndTotals && itemsCard}
+          {showSetupItemsAndTotals && totalsCard}
+          {optionsCard}
+        </div>
+      )}
+
+      {effectiveInspectorTab === "payments" && paymentsCard}
+
+      {effectiveInspectorTab === "media" && (
+        <div className="space-y-3.5">
+          {photosCard}
+          {signaturesCard}
+        </div>
       )}
     </div>
   );
@@ -1941,6 +2175,10 @@ function Editor() {
     );
   };
 
+  const generalImages = draft.images.filter(
+    (im) => !im.itemId || !itemIdSet.has(im.itemId),
+  );
+
   const editSlots: InvoiceDocSlots | undefined = inlineEdit
     ? {
         items: (
@@ -1950,6 +2188,38 @@ function Editor() {
             delivery={kind === "Delivery note"}
             onChange={upItem}
             onRemove={removeLine}
+            photoCount={draft.images.length}
+            onAddPhotoForItem={(itemId) => {
+              addPhotoItemIdRef.current = itemId;
+              fileRef.current?.click();
+            }}
+            renderItemImages={(itemId) => {
+              const itemImgs = draft.images.filter(
+                (im) => im.itemId === itemId,
+              );
+              if (itemImgs.length === 0) return null;
+              return (
+                <CanvasImages
+                  images={itemImgs}
+                  totalPhotoCount={draft.images.length}
+                  hideAddButton
+                  onUpdate={updateImage}
+                  onMove={(index, delta) => {
+                    const target = itemImgs[index];
+                    if (target) movePhotoInGroup(target.id, delta);
+                  }}
+                  onRemove={(imgId) =>
+                    up({ images: draft.images.filter((x) => x.id !== imgId) })
+                  }
+                  onAddFiles={(files) => void addImages(files, itemId)}
+                  onReplaceImage={(imgId, file) =>
+                    void replaceImage(imgId, file)
+                  }
+                  onPreview={(im) => setPreviewPhotoId(im.id)}
+                  onToggleBgRemove={toggleBgRemove}
+                />
+              );
+            }}
           />
         ),
         afterItems: (
@@ -2041,11 +2311,74 @@ function Editor() {
             busy={draftBusy === "notes"}
           />
         ),
+        images: (
+          <CanvasImages
+            images={generalImages}
+            totalPhotoCount={draft.images.length}
+            hideAddButton
+            onUpdate={updateImage}
+            onMove={(index, delta) => {
+              const target = generalImages[index];
+              if (target) movePhotoInGroup(target.id, delta);
+            }}
+            onRemove={(imgId) =>
+              up({ images: draft.images.filter((x) => x.id !== imgId) })
+            }
+            onAddFiles={(files) => void addImages(files, "__general__")}
+            onReplaceImage={(imgId, file) => void replaceImage(imgId, file)}
+            onPreview={(im) => setPreviewPhotoId(im.id)}
+            onToggleBgRemove={toggleBgRemove}
+          />
+        ),
       }
     : undefined;
 
+  const headerStatusLabel = isNew
+    ? "Draft"
+    : isInvoice(draft) && v.status !== "Draft" && v.status !== "Overdue"
+      ? v.paymentStatusLabel
+      : v.status;
+  const headerSubStatus =
+    isInvoice(draft) &&
+    v.status === "Overdue" &&
+    (v.paidPct > 0 || v.paymentStatusLabel === "Pay Upon Completion")
+      ? v.paymentStatusLabel
+      : null;
+
+  const previewPhotoIndex = previewPhotoId
+    ? draft.images.findIndex((im) => im.id === previewPhotoId)
+    : -1;
+  const previewPhoto =
+    previewPhotoIndex >= 0 ? draft.images[previewPhotoIndex] : undefined;
+
   return (
     <>
+      <input
+        ref={fileRef}
+        type="file"
+        accept="image/*"
+        multiple
+        hidden
+        onChange={(e) => {
+          const target = addPhotoItemIdRef.current ?? undefined;
+          addPhotoItemIdRef.current = null;
+          void addImages(e.target.files, target);
+          e.target.value = "";
+        }}
+      />
+      <input
+        ref={replacePhotoRef}
+        type="file"
+        accept="image/*"
+        hidden
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          const targetId = replaceTargetIdRef.current;
+          if (f && targetId) void replaceImage(targetId, f);
+          e.target.value = "";
+        }}
+      />
+
       {/* Workspace Header */}
       <div className="rise mb-3 flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
@@ -2067,9 +2400,11 @@ function Editor() {
             <h1 className="truncate font-display text-2xl font-bold sm:text-3xl">
               {draft.no}
             </h1>
-            <Pill s={isNew ? "Draft" : v.status} />
-            {isInvoice(draft) && v.paymentStatusLabel !== v.status && (
-              <Pill s={v.paymentStatusLabel} />
+            <Pill s={headerStatusLabel} />
+            {headerSubStatus && (
+              <span className="text-xs font-medium text-muted-foreground">
+                · {headerSubStatus}
+              </span>
             )}
           </div>
         </div>
@@ -2086,7 +2421,7 @@ function Editor() {
                   to="/invoices/$id"
                   params={{ id: existing.id }}
                   className={cn(
-                    "font-num inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors",
+                    "font-num inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors",
                     active
                       ? "border-primary bg-primary text-primary-foreground shadow-xs"
                       : "border-border bg-secondary text-foreground hover:border-primary/50",
@@ -2104,7 +2439,7 @@ function Editor() {
                 type="button"
                 onClick={() => switchNewKind(docType)}
                 className={cn(
-                  "inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors",
+                  "inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors",
                   active
                     ? "border-primary bg-primary text-primary-foreground"
                     : "border-dashed border-border bg-muted/40 text-muted-foreground hover:border-primary/45 hover:text-foreground",
@@ -2131,7 +2466,7 @@ function Editor() {
                   toast.success(`Created ${docType} ${copy.no}`);
                   nav({ to: "/invoices/$id", params: { id: copy.id } });
                 }}
-                className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-dashed border-border bg-muted/40 px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:border-primary/45 hover:text-foreground"
+                className="inline-flex min-h-[34px] shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-dashed border-border bg-muted/40 px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:border-primary/45 hover:text-foreground"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>{docType}</span>
@@ -2175,13 +2510,15 @@ function Editor() {
         </div>
       )}
 
-      {/* Action bar: one clear next step, everything else tucked away */}
-      <div className="no-print mb-4 flex flex-wrap items-center gap-2 sm:sticky sm:top-16 sm:z-30 sm:rounded-2xl sm:border sm:border-border/75 sm:bg-background/90 sm:p-2.5 sm:backdrop-blur-md">
-        <div className="hidden min-w-0 items-center gap-2 pl-1 pr-2 xl:flex">
+      {/* Docked command bar: opaque full-bleed strip beneath Shell so paper never peeks or overlaps */}
+      <div className="no-print mb-4 flex flex-wrap items-center gap-2 sm:sticky sm:top-[57px] sm:z-30 sm:-mx-5 sm:border-y sm:border-border/80 sm:bg-background sm:px-5 sm:py-2.5">
+        <div className="hidden min-w-0 items-center gap-2 pr-2 xl:flex">
           <span className="font-num truncate text-sm font-semibold">
             {draft.no}
           </span>
-          {kind === "Invoice" && <Pill s={v.paymentStatusLabel} />}
+          <span className="text-xs text-muted-foreground">
+            {dirty ? "· Unsaved" : "· Saved"}
+          </span>
         </div>
         <Btn
           variant="gold"
@@ -2226,7 +2563,7 @@ function Editor() {
               to="/print/$id"
               params={{ id: draft.id }}
               onClick={() => save()}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-border bg-secondary px-3 text-sm font-medium text-foreground hover:border-primary/50"
+              className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-border bg-secondary px-3 text-sm font-medium text-foreground hover:border-primary/50"
             >
               <Download className="h-4 w-4 text-primary" />
               PDF
@@ -2291,11 +2628,11 @@ function Editor() {
         />
       </div>
 
-      {/* Desktop: the document is the hero; settings live in a slim side panel */}
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_380px]">
+      {/* Desktop: wide A4 Document Canvas paired with clean 3-tab Bento Inspector */}
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_370px] xl:grid-cols-[minmax(0,1fr)_410px]">
         <div
           className={cn(
-            "min-w-0 lg:order-2 lg:sticky lg:top-32 lg:max-h-[calc(100vh-9rem)] lg:self-start lg:overflow-y-auto lg:pr-1",
+            "min-w-0 lg:order-2 lg:sticky lg:top-[122px] lg:max-h-[calc(100dvh-8.5rem)] lg:self-start lg:overflow-y-auto lg:pr-1",
             tab === "preview" && "hidden lg:block",
           )}
         >
@@ -2315,6 +2652,11 @@ function Editor() {
             editing={inlineEdit}
             slots={editSlots}
             items={draft.items}
+            photoCount={draft.images.length}
+            onAddPhoto={() => {
+              addPhotoItemIdRef.current = effectiveUploadTargetItemId;
+              fileRef.current?.click();
+            }}
             onReorder={(from, to) =>
               up({ items: arrayMove(draft.items, from, to) })
             }
@@ -2360,6 +2702,267 @@ function Editor() {
           }
         />
       )}
+
+      <Modal
+        open={Boolean(previewPhoto)}
+        onClose={() => setPreviewPhotoId(null)}
+        title={
+          previewPhoto
+            ? `Reference photo (${previewPhotoIndex + 1} of ${draft.images.length})`
+            : "Reference photo"
+        }
+      >
+        {previewPhoto && (
+          <div className="space-y-4">
+            <div
+              className={cn(
+                "overflow-hidden rounded-xl border border-border p-3",
+                previewPhoto.bgRemoved
+                  ? "bg-white bg-[radial-gradient(#d4d4d8_1px,transparent_1px)] [background-size:12px_12px]"
+                  : "bg-white",
+              )}
+            >
+              <img
+                src={previewPhoto.src}
+                alt={
+                  previewPhoto.caption ||
+                  `Reference photo ${previewPhotoIndex + 1}`
+                }
+                referrerPolicy="no-referrer"
+                className={cn(
+                  "mx-auto max-h-[46vh] w-full rounded",
+                  (previewPhoto.fit ?? "contain") === "cover" &&
+                    (previewPhoto.ratio ?? "auto") !== "auto"
+                    ? "object-cover"
+                    : "object-contain",
+                )}
+              />
+            </div>
+
+            {draft.items.length > 0 && (
+              <F label="Show under item">
+                <Sel
+                  value={
+                    previewPhoto.itemId && itemIdSet.has(previewPhoto.itemId)
+                      ? previewPhoto.itemId
+                      : "__general__"
+                  }
+                  onChange={(val) =>
+                    updateImage(previewPhoto.id, {
+                      itemId: val === "__general__" ? undefined : val,
+                    })
+                  }
+                  options={photoAssignOptions}
+                />
+              </F>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1">
+                {(
+                  [
+                    { id: "sm", label: "S" },
+                    { id: "md", label: "M" },
+                    { id: "lg", label: "L" },
+                    { id: "full", label: "XL" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() =>
+                      updateImage(previewPhoto.id, { size: opt.id })
+                    }
+                    className={cn(
+                      "font-num min-h-[34px] min-w-[34px] rounded-lg border px-2.5 text-xs font-semibold transition-colors",
+                      (previewPhoto.size ?? "md") === opt.id
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border bg-secondary text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="inline-flex rounded-lg border border-border bg-secondary p-0.5">
+                {(
+                  [
+                    { id: "contain", label: "Fit (uncropped)" },
+                    { id: "cover", label: "Fill frame" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() =>
+                      updateImage(previewPhoto.id, {
+                        ...((previewPhoto.ratio ?? "auto") === "auto" &&
+                        opt.id === "cover"
+                          ? { ratio: "1:1", fit: "cover" }
+                          : { fit: opt.id }),
+                      })
+                    }
+                    className={cn(
+                      "min-h-[30px] rounded-md px-2.5 text-xs font-semibold transition-colors",
+                      (previewPhoto.fit ?? "contain") === opt.id
+                        ? "bg-primary text-primary-foreground"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1">
+                {(
+                  [
+                    { id: "auto", label: "Auto ratio" },
+                    { id: "1:1", label: "1:1 Square" },
+                    { id: "4:3", label: "4:3" },
+                    { id: "16:9", label: "16:9" },
+                    { id: "3:4", label: "3:4" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() =>
+                      updateImage(previewPhoto.id, {
+                        ratio: opt.id,
+                        ...(opt.id === "auto" ? { fit: "contain" } : {}),
+                      })
+                    }
+                    className={cn(
+                      "font-num min-h-[30px] rounded-lg border px-2.5 text-xs font-medium transition-colors",
+                      (previewPhoto.ratio ?? "auto") === opt.id
+                        ? "border-primary bg-primary/15 text-primary"
+                        : "border-border bg-secondary text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                disabled={bgBusyId === previewPhoto.id}
+                onClick={() => toggleBgRemove(previewPhoto)}
+                className={cn(
+                  "inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors disabled:opacity-50",
+                  previewPhoto.bgRemoved
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-border bg-secondary text-foreground hover:border-primary/50",
+                )}
+              >
+                <Eraser className="h-3.5 w-3.5" />
+                {bgBusyId === previewPhoto.id
+                  ? "Cleaning background…"
+                  : previewPhoto.bgRemoved
+                    ? "Restore original background"
+                    : "Remove grey/solid background"}
+              </button>
+              {previewPhoto.bgRemoved && (
+                <div className="flex items-center gap-1">
+                  {(
+                    [
+                      { label: "Soft", tol: 18 },
+                      { label: "Standard", tol: 30 },
+                      { label: "Strong", tol: 46 },
+                    ] as const
+                  ).map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      disabled={bgBusyId === previewPhoto.id}
+                      onClick={() =>
+                        void applyBgRemoval(previewPhoto, preset.tol)
+                      }
+                      className="min-h-[30px] rounded-lg border border-border bg-secondary px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground disabled:opacity-50"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <F label="Caption on document">
+              <input
+                className="field"
+                placeholder="Add caption (optional)"
+                value={previewPhoto.caption}
+                onChange={(e) =>
+                  updateImage(previewPhoto.id, { caption: e.target.value })
+                }
+              />
+            </F>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+              <div className="flex items-center gap-1.5">
+                <Btn
+                  type="button"
+                  disabled={previewPhotoIndex <= 0}
+                  onClick={() => {
+                    const prev = draft.images[previewPhotoIndex - 1];
+                    if (prev) setPreviewPhotoId(prev.id);
+                  }}
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  Prev
+                </Btn>
+                <Btn
+                  type="button"
+                  disabled={previewPhotoIndex >= draft.images.length - 1}
+                  onClick={() => {
+                    const next = draft.images[previewPhotoIndex + 1];
+                    if (next) setPreviewPhotoId(next.id);
+                  }}
+                >
+                  Next
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Btn>
+              </div>
+              <div className="flex items-center gap-2">
+                <Btn
+                  type="button"
+                  onClick={() => {
+                    replaceTargetIdRef.current = previewPhoto.id;
+                    replacePhotoRef.current?.click();
+                  }}
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Replace
+                </Btn>
+                <Btn
+                  type="button"
+                  className="text-destructive hover:border-destructive/50"
+                  onClick={() => {
+                    const remaining = draft.images.filter(
+                      (x) => x.id !== previewPhoto.id,
+                    );
+                    up({ images: remaining });
+                    setPreviewPhotoId(
+                      remaining[
+                        Math.min(previewPhotoIndex, remaining.length - 1)
+                      ]?.id ?? null,
+                    );
+                  }}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Delete
+                </Btn>
+              </div>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       <QuickClient
         open={newClient}
@@ -2524,6 +3127,8 @@ function CanvasPreview({
   editing,
   slots,
   items,
+  photoCount,
+  onAddPhoto,
   onReorder,
 }: {
   inv: Invoice;
@@ -2534,6 +3139,8 @@ function CanvasPreview({
   editing: boolean;
   slots: InvoiceDocSlots | undefined;
   items: Item[];
+  photoCount: number;
+  onAddPhoto?: () => void;
   onReorder: (fromIndex: number, toIndex: number) => void;
 }) {
   const db = useDB((d) => d);
@@ -2578,9 +3185,9 @@ function CanvasPreview({
   return (
     <div className="rounded-2xl border border-border/80 bg-muted/45 p-3 sm:p-4">
       <div className="no-print mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2.5">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="label-mono">
-            {editing ? "Click any text to edit" : "Document preview"}
+            {editing ? "Click paper to edit" : "Document preview"}
           </span>
           <span className="font-num rounded-md border border-border bg-card px-2 py-0.5 text-[0.68rem] text-muted-foreground">
             {pageCount} A4 {pageCount === 1 ? "page" : "pages"} ·{" "}
@@ -2588,6 +3195,16 @@ function CanvasPreview({
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
+          {onAddPhoto && kind !== "Agreement" && photoCount < 6 && (
+            <button
+              type="button"
+              onClick={onAddPhoto}
+              className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-xs font-medium text-foreground transition-colors hover:border-primary/50"
+            >
+              <ImagePlus className="h-3.5 w-3.5 text-primary" />
+              Photo ({photoCount}/6)
+            </button>
+          )}
           {(
             [
               { id: "fit", label: "Fit" },

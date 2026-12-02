@@ -435,7 +435,8 @@ export function DashboardCalendarCard({
       invoiceId: item.invoiceId ?? item.sourceId,
       date: item.date,
       kind: (item.source === "invoice-due" ? "invoice" : "follow-up") as
-        "invoice" | "follow-up",
+        | "invoice"
+        | "follow-up",
       overdue: item.overdue,
       title: item.title,
       subtitle: item.subtitle,

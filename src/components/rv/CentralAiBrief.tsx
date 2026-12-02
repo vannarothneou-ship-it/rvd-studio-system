@@ -69,7 +69,7 @@ function insightIcon(sev: CentralInsight["severity"]) {
 
 function insightTone(sev: CentralInsight["severity"]) {
   if (sev === "critical") return "text-destructive";
-  if (sev === "warn") return "text-primary";
+  if (sev === "warn") return "text-accent-blue";
   if (sev === "good") return "text-positive";
   return "text-muted-foreground";
 }
@@ -257,12 +257,12 @@ export function CentralAiBrief({
       {/* Header + Tab Navigation */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 items-center gap-2.5">
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary">
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-accent-blue/25 bg-accent-blue/12 text-accent-blue">
             <Activity className="h-4.5 w-4.5" />
           </span>
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <h2 className="truncate font-display text-base font-bold sm:text-lg">
+              <h2 className="truncate font-display text-base font-semibold tracking-[-0.025em] sm:text-lg">
                 Studio insights
               </h2>
               <span className="font-num hidden text-[0.68rem] text-muted-foreground sm:inline">
@@ -334,14 +334,14 @@ export function CentralAiBrief({
       {tab === "brief" && (
         <div className="mt-3 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
-            <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5">
+            <div className="inline-flex rounded-full border border-border bg-background/85 p-0.5">
               {(["daily", "weekly"] as const).map((r) => (
                 <button
                   key={r}
                   type="button"
                   onClick={() => setBriefRange(r)}
                   className={cn(
-                    "min-h-[34px] rounded-md px-3 text-xs font-semibold capitalize transition-colors",
+                    "min-h-[34px] rounded-full px-3.5 text-xs font-medium capitalize transition-colors",
                     briefRange === r
                       ? "bg-primary text-primary-foreground"
                       : "text-muted-foreground hover:text-foreground",
@@ -356,10 +356,10 @@ export function CentralAiBrief({
                 type="button"
                 disabled={dispatchBusy !== null}
                 onClick={() => void handleDispatchBrief("push")}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-border bg-secondary px-2.5 text-xs font-semibold text-foreground hover:border-primary/45 disabled:opacity-50 sm:min-h-[36px]"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-surface-2 disabled:opacity-50 sm:min-h-[36px]"
                 title="Send Daily Brief notification"
               >
-                <Bell className="h-3.5 w-3.5 text-primary" />
+                <Bell className="h-3.5 w-3.5 text-accent-blue" />
                 <span>
                   {dispatchBusy === "push" ? "Sending…" : "Push Brief"}
                 </span>
@@ -368,10 +368,10 @@ export function CentralAiBrief({
                 type="button"
                 disabled={dispatchBusy !== null}
                 onClick={() => void handleDispatchBrief("telegram")}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-border bg-secondary px-2.5 text-xs font-semibold text-foreground hover:border-primary/45 disabled:opacity-50 sm:min-h-[36px]"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-surface-2 disabled:opacity-50 sm:min-h-[36px]"
                 title="Send Daily Brief to Telegram"
               >
-                <Send className="h-3.5 w-3.5 text-primary" />
+                <Send className="h-3.5 w-3.5 text-accent-blue" />
                 <span>
                   {dispatchBusy === "telegram" ? "Sending…" : "Telegram"}
                 </span>
@@ -380,7 +380,7 @@ export function CentralAiBrief({
                 type="button"
                 disabled={briefBusy}
                 onClick={() => void handleSummarizeBrief()}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-primary/35 bg-primary/10 px-3 text-xs font-semibold text-primary hover:bg-primary/15 disabled:opacity-50 sm:min-h-[36px]"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-accent-blue/35 bg-accent-blue/12 px-3.5 text-xs font-semibold text-accent-blue hover:bg-accent-blue/20 disabled:opacity-50 sm:min-h-[36px]"
               >
                 <Sparkles className="h-3.5 w-3.5" />
                 <span>
@@ -417,7 +417,7 @@ export function CentralAiBrief({
             )}
             {aiBriefCopy && aiBriefCopy.kind === briefRange && (
               <div className="mt-2.5 border-t border-border/50 pt-2.5">
-                <p className="font-semibold text-primary">
+                <p className="font-semibold text-accent-blue">
                   {aiBriefCopy.summary}
                 </p>
                 {aiBriefCopy.bullets.length > 0 && (
@@ -437,9 +437,9 @@ export function CentralAiBrief({
                 <Link
                   key={s.id}
                   to={s.to ?? "/"}
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-border/80 bg-secondary/50 px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:border-primary/45"
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1 text-xs font-medium text-foreground transition-colors hover:bg-surface-2"
                 >
-                  <ArrowRight className="h-3 w-3 shrink-0 text-primary" />
+                  <ArrowRight className="h-3 w-3 shrink-0 text-accent-blue" />
                   <span className="truncate">{s.title}</span>
                 </Link>
               ))}
@@ -476,10 +476,7 @@ export function CentralAiBrief({
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                           <span
-                            className={cn(
-                              "text-[0.68rem] font-semibold uppercase tracking-wider",
-                              toneCls,
-                            )}
+                            className={cn("text-xs font-semibold", toneCls)}
                           >
                             {ins.area}
                           </span>
@@ -507,18 +504,18 @@ export function CentralAiBrief({
                       <button
                         type="button"
                         onClick={() => onInspectCategory?.(categoryTarget)}
-                        className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1 self-start rounded-lg border border-border bg-secondary/75 px-3.5 text-xs font-medium text-foreground transition-colors hover:border-primary/45 hover:bg-accent sm:self-center"
+                        className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1 self-start rounded-full border border-border bg-card px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-surface-2 sm:self-center"
                       >
                         <span>{ins.actionLabel ?? "Inspect"}</span>
-                        <ArrowRight className="h-3.5 w-3.5 text-primary" />
+                        <ArrowRight className="h-3.5 w-3.5 text-accent-blue" />
                       </button>
                     ) : ins.actionTo ? (
                       <Link
                         to={ins.actionTo}
-                        className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1 self-start rounded-lg border border-border bg-secondary/75 px-3.5 text-xs font-medium text-foreground transition-colors hover:border-primary/45 hover:bg-accent sm:self-center"
+                        className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1 self-start rounded-full border border-border bg-card px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-surface-2 sm:self-center"
                       >
                         <span>{ins.actionLabel ?? "Open"}</span>
-                        <ArrowRight className="h-3.5 w-3.5 text-primary" />
+                        <ArrowRight className="h-3.5 w-3.5 text-accent-blue" />
                       </Link>
                     ) : null}
                   </div>
@@ -545,7 +542,7 @@ export function CentralAiBrief({
                     {mask(money(activePoint.baselineUSD))}
                   </span>{" "}
                   → Scenario{" "}
-                  <span className="font-semibold text-primary">
+                  <span className="font-semibold text-accent-blue">
                     {mask(money(activePoint.scenarioUSD))}
                   </span>
                 </p>
@@ -581,12 +578,12 @@ export function CentralAiBrief({
                 <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
                   <stop
                     offset="0%"
-                    stopColor="var(--primary)"
+                    stopColor="var(--accent-blue)"
                     stopOpacity="0.28"
                   />
                   <stop
                     offset="100%"
-                    stopColor="var(--primary)"
+                    stopColor="var(--accent-blue)"
                     stopOpacity="0.01"
                   />
                 </linearGradient>
@@ -636,7 +633,7 @@ export function CentralAiBrief({
                 <path
                   d={chartGeom.scenPath}
                   fill="none"
-                  stroke="var(--primary)"
+                  stroke="var(--accent-blue)"
                   strokeWidth={2.6}
                   strokeLinecap="round"
                   strokeLinejoin="round"
@@ -666,7 +663,7 @@ export function CentralAiBrief({
                       cx={pt.x}
                       cy={pt.yScen}
                       r={isSelected ? 5 : 3}
-                      fill="var(--primary)"
+                      fill="var(--accent-blue)"
                       stroke="var(--background)"
                       strokeWidth={1.5}
                     />
@@ -691,7 +688,7 @@ export function CentralAiBrief({
                 <span className="font-medium text-foreground">
                   Monthly save boost
                 </span>
-                <span className="font-num font-semibold text-primary">
+                <span className="font-num font-semibold text-accent-blue">
                   +{money(monthlySaveBoostUSD)}/mo
                 </span>
               </div>
@@ -702,7 +699,7 @@ export function CentralAiBrief({
                 step={25}
                 value={monthlySaveBoostUSD}
                 onChange={(e) => setMonthlySaveBoostUSD(Number(e.target.value))}
-                className="h-9 w-full cursor-pointer accent-primary"
+                className="h-9 w-full cursor-pointer accent-accent-blue"
               />
             </label>
 
@@ -728,7 +725,7 @@ export function CentralAiBrief({
                 step={10}
                 value={collectOverduePct}
                 onChange={(e) => setCollectOverduePct(Number(e.target.value))}
-                className="h-9 w-full cursor-pointer accent-primary"
+                className="h-9 w-full cursor-pointer accent-accent-blue"
               />
             </label>
           </div>
@@ -751,7 +748,7 @@ export function CentralAiBrief({
                   className="flex items-center justify-between gap-3 py-2 text-xs"
                 >
                   <div className="flex min-w-0 items-center gap-2">
-                    <Target className="h-3.5 w-3.5 shrink-0 text-primary" />
+                    <Target className="h-3.5 w-3.5 shrink-0 text-accent-blue" />
                     <div className="min-w-0">
                       <p className="truncate font-semibold text-foreground">
                         {g.name}
@@ -792,13 +789,13 @@ export function CentralAiBrief({
                 c.status === "over"
                   ? "bg-destructive"
                   : c.status === "watch"
-                    ? "bg-primary"
+                    ? "bg-accent-blue"
                     : "bg-positive";
               const rowContent = (
                 <div className="w-full space-y-1.5 py-2.5 text-left">
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <span className="flex min-w-0 items-center gap-2 font-semibold text-foreground">
-                      <Icon className="h-3.5 w-3.5 shrink-0 text-primary" />
+                      <Icon className="h-3.5 w-3.5 shrink-0 text-accent-blue" />
                       <span className="truncate">{c.category}</span>
                     </span>
                     <span className="font-num shrink-0 text-muted-foreground">
@@ -883,7 +880,7 @@ export function CentralAiBrief({
             </div>
             <button
               type="submit"
-              className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-xl bg-primary px-4 text-xs font-bold text-primary-foreground transition-transform active:scale-95 sm:min-h-[42px]"
+              className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-full bg-primary px-5 text-xs font-medium text-primary-foreground transition-transform hover:bg-[var(--primary-hover,var(--primary))] active:scale-95 sm:min-h-[42px]"
             >
               Ask
             </button>
@@ -891,7 +888,7 @@ export function CentralAiBrief({
               type="button"
               disabled={askBusy}
               onClick={() => void handleAskGemini()}
-              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-primary/35 bg-primary/10 px-3 text-xs font-semibold text-primary hover:bg-primary/15 disabled:opacity-50 sm:min-h-[42px]"
+              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-full border border-accent-blue/35 bg-accent-blue/12 px-4 text-xs font-semibold text-accent-blue hover:bg-accent-blue/20 disabled:opacity-50 sm:min-h-[42px]"
             >
               <Sparkles className="h-3.5 w-3.5" />
               <span>{askBusy ? "Asking…" : "Gemini"}</span>
@@ -911,10 +908,10 @@ export function CentralAiBrief({
                   setGeminiAnswer(null);
                 }}
                 className={cn(
-                  "min-h-[38px] rounded-lg border px-3 text-xs font-medium transition-colors",
+                  "min-h-[38px] rounded-full border px-3.5 text-xs font-medium transition-colors",
                   askedQuery === q
-                    ? "border-primary bg-primary/15 text-primary"
-                    : "border-border bg-secondary/70 text-muted-foreground hover:text-foreground",
+                    ? "border-accent-blue/45 bg-accent-blue/15 text-accent-blue"
+                    : "border-border bg-card text-muted-foreground hover:bg-surface-2 hover:text-foreground",
                 )}
               >
                 {q}
@@ -954,7 +951,7 @@ export function CentralAiBrief({
               <div>
                 <Link
                   to={qaResult.routeHint.to}
-                  className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold text-primary hover:underline"
+                  className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold text-accent-blue hover:underline"
                 >
                   <span>{qaResult.routeHint.label}</span>
                   <ArrowRight className="h-3.5 w-3.5" />
