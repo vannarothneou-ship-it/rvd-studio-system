@@ -31,6 +31,7 @@ const supabaseActionSchema = z.discriminatedUnion("action", [
     action: z.literal("pushSnapshot"),
     snapshot: z.record(z.unknown()),
     schemaVersion: z.number().int().positive().max(100).optional(),
+    expectedUpdatedAt: z.string().datetime().nullable().optional(),
   }),
   z.object({
     action: z.literal("pullSnapshot"),
@@ -528,16 +529,24 @@ export async function handleSupabaseRequest(
 
     if (reqData.action === "pushSnapshot") {
       const nowIso = new Date().toISOString();
-      const upstream = await fetch(`${cfg.url}/rest/v1/rv_ledger_snapshots`, {
-        method: "POST",
+      const hasBaseline = Boolean(reqData.expectedUpdatedAt);
+      const url = hasBaseline
+        ? `${cfg.url}/rest/v1/rv_ledger_snapshots?user_id=eq.${encodeURIComponent(
+            user.id,
+          )}&updated_at=eq.${encodeURIComponent(reqData.expectedUpdatedAt!)}`
+        : `${cfg.url}/rest/v1/rv_ledger_snapshots`;
+      const upstream = await fetch(url, {
+        method: hasBaseline ? "PATCH" : "POST",
         headers: {
           apikey: cfg.anonKey,
           authorization: `Bearer ${token}`,
           "content-type": "application/json",
-          prefer: "resolution=merge-duplicates,return=representation",
+          prefer: hasBaseline
+            ? "return=representation"
+            : "resolution=ignore-duplicates,return=representation",
         },
         body: JSON.stringify({
-          user_id: user.id,
+          ...(hasBaseline ? {} : { user_id: user.id }),
           schema_version: reqData.schemaVersion ?? 5,
           snapshot: reqData.snapshot,
           updated_at: nowIso,
@@ -554,9 +563,25 @@ export async function handleSupabaseRequest(
         );
       }
 
+      const rows = (await upstream.json().catch(() => [])) as Array<{
+        updated_at?: string;
+      }>;
+      const savedAt = rows[0]?.updated_at;
+      if (!savedAt) {
+        return jsonReply(
+          {
+            ok: false,
+            conflict: true,
+            error:
+              "Cloud snapshot changed since your last sync. Pull the latest cloud snapshot before pushing again.",
+          },
+          409,
+        );
+      }
+
       return jsonReply({
         ok: true,
-        syncedAt: nowIso,
+        syncedAt: savedAt,
         userId: user.id,
       });
     }
