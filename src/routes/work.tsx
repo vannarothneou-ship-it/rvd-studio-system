@@ -257,6 +257,10 @@ function parseBulkWorkText(raw: string, existingCodes: string[]): WorkTask[] {
       notes,
       media: [],
       featured: false,
+      version: cols[7]?.trim() || "v1",
+      dimensions: cols[8]?.trim() || "",
+      fileFormats: cols[9]?.trim() || "",
+      productionSpec: cols[10]?.trim() || "",
     });
   });
 
@@ -525,6 +529,10 @@ function WorkPage() {
       notes: "",
       media: [],
       featured: false,
+      version: "v1",
+      dimensions: "",
+      fileFormats: "",
+      productionSpec: "",
       ...overrides,
     };
   };
@@ -537,7 +545,11 @@ function WorkPage() {
       status: stage,
       projectName: proj,
       company: proj,
-      artworkCount: Math.max(1, Number(next.artworkCount) || 1),
+      artworkCount: Math.max(1, Math.floor(Number(next.artworkCount) || 1)),
+      version: next.version?.trim() || "",
+      dimensions: next.dimensions?.trim() || "",
+      fileFormats: next.fileFormats?.trim() || "",
+      productionSpec: next.productionSpec?.trim() || "",
       completedDate:
         stage === "Completed"
           ? next.completedDate || today()
@@ -937,6 +949,9 @@ function WorkPage() {
                   </div>
                   <p className="font-num mt-0.5 truncate text-xs text-muted-foreground">
                     {t.designType}
+                    {t.version ? ` · ${t.version}` : ""}
+                    {t.dimensions ? ` · ${t.dimensions}` : ""}
+                    {t.fileFormats ? ` · ${t.fileFormats}` : ""}
                     {t.conceptOnly ? " · Concept only" : ""}
                     {t.startDate && t.dueDate && t.startDate !== t.dueDate
                       ? ` · ${shortDate(t.startDate)} → ${shortDate(t.dueDate)}`
@@ -2265,19 +2280,35 @@ function WorkTaskDrawer({
           />
         </F>
 
-        <F label="Artworks designed (pcs)" className="col-span-2 sm:col-span-1">
-          <input
-            type="number"
-            min={1}
-            className="field font-num"
-            value={draft.artworkCount}
-            onChange={(e) =>
-              setField("artworkCount", Math.max(1, Number(e.target.value) || 1))
-            }
-          />
+        <F label="Deliverable version" className="col-span-2 sm:col-span-1">
+          <div className="flex gap-2">
+            <input className="field font-num min-w-0 flex-1" placeholder="v1 or v3.1" value={draft.version ?? ""} onChange={(e) => setField("version", e.target.value.trimStart())} />
+            <Btn type="button" onClick={() => {
+              const current = (draft.version || "v1").trim();
+              const match = current.match(/^v?(\d+)(?:\.(\d+))?$/i);
+              const next = match ? (match[2] === undefined ? `v${Number(match[1]) + 1}` : `v${Number(match[1])}.${Number(match[2]) + 1}`) : "v2";
+              setField("version", next);
+            }} className="shrink-0 px-3 text-xs" title="Advance deliverable version">Next version</Btn>
+          </div>
         </F>
 
-        <F label="Task code" className="col-span-2 sm:col-span-1">
+        <F label="Pieces / artwork count" className="col-span-2 sm:col-span-1">
+          <input type="number" min={1} step={1} className="field font-num" value={draft.artworkCount} onChange={(e) => setField("artworkCount", Math.max(1, Math.floor(Number(e.target.value) || 1)))} />
+        </F>
+
+        <F label="Dimensions / size" className="col-span-2 sm:col-span-1">
+          <input className="field" placeholder="e.g. 900 × 1200 mm, A3, 1080 × 1350 px" value={draft.dimensions ?? ""} onChange={(e) => setField("dimensions", e.target.value)} />
+        </F>
+
+        <F label="File formats" className="col-span-2 sm:col-span-1">
+          <input className="field" placeholder="AI, PDF, SVG, PNG, DWG…" value={draft.fileFormats ?? ""} onChange={(e) => setField("fileFormats", e.target.value)} />
+        </F>
+
+        <F label="Production specification" className="col-span-2">
+          <textarea className="field min-h-16" placeholder="Material, finish, bleed, scale, installation notes…" value={draft.productionSpec ?? ""} onChange={(e) => setField("productionSpec", e.target.value)} />
+        </F>
+
+        <F label="Task / deliverable code" className="col-span-2 sm:col-span-1">
           <input
             className="field font-num"
             value={draft.code}
