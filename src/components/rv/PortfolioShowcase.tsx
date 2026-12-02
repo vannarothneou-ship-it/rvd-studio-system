@@ -63,6 +63,7 @@ export function PortfolioGalleryCard({
   onOpenCaseStudy?: ((item: ShowcaseWorkItem) => void) | undefined;
 }) {
   const [slideIdx, setSlideIdx] = useState(0);
+  const [failedImageId, setFailedImageId] = useState<string | null>(null);
   const accent = workProjectAccent(item.projectGroup);
   const hasMedia = item.media.length > 0;
   const slideCount = item.media.length;
@@ -86,12 +87,15 @@ export function PortfolioGalleryCard({
             density === "editorial" ? "aspect-[16/10]" : "aspect-[4/3]",
           )}
         >
-          {activeMedia?.kind === "image" && activeMedia.dataUrl ? (
+          {activeMedia?.kind === "image" &&
+          activeMedia.dataUrl &&
+          failedImageId !== activeMedia.id ? (
             <div className="relative flex h-full w-full items-center justify-center bg-muted/70 p-3 light:bg-[#efece6]">
               <img
                 src={activeMedia.dataUrl}
                 alt={`${item.title} · ${activeMedia.name}`}
                 referrerPolicy="no-referrer"
+                onError={() => setFailedImageId(activeMedia.id)}
                 className="max-h-full max-w-full rounded-lg object-contain transition-transform duration-300 ease-out group-hover:scale-[1.03]"
               />
               <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/55 via-black/15 to-transparent opacity-0 transition-opacity duration-200 group-hover:opacity-100" />
@@ -127,7 +131,7 @@ export function PortfolioGalleryCard({
             <div className="relative flex h-full w-full flex-col justify-between bg-gradient-to-br from-muted/75 via-background to-muted/40 p-4">
               <div className="flex items-center justify-between text-[0.68rem] text-muted-foreground">
                 <span className="font-num font-semibold tracking-wide text-primary">
-                  HI-RES FILE
+                  {activeMedia.kind === "image" ? "PREVIEW UNAVAILABLE" : "HI-RES FILE"}
                 </span>
                 <span className="font-num">{item.code}</span>
               </div>
@@ -140,7 +144,9 @@ export function PortfolioGalleryCard({
                     {activeMedia.name}
                   </p>
                   <p className="text-[0.7rem] text-muted-foreground">
-                    Click to inspect full image
+                    {activeMedia.kind === "image"
+                      ? "Thumbnail could not load · open editor to replace it"
+                      : "Click to inspect file"}
                   </p>
                 </div>
               </div>
