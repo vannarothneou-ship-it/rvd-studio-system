@@ -1,6 +1,9 @@
+import type { ReactNode } from "react";
+import { splitDeposit } from "@/lib/money";
 import {
   documentKind,
   invoiceTotals,
+  lineTotal,
   invoiceView,
   longDate,
   money,
@@ -11,7 +14,30 @@ import { AgreementDoc } from "./AgreementDoc";
 import { DocumentSignatures } from "./DocumentSignatures";
 import { KHQRCard } from "./KHQRCard";
 
-export function InvoiceDoc({ inv, db }: { inv: Invoice; db: DB }) {
+/**
+ * Optional replacement regions so the editor can render inputs in place of
+ * static text. Print / PDF / share never pass these, so output is unchanged.
+ */
+export interface InvoiceDocSlots {
+  /** `<tr>` rows that replace the static item rows. */
+  items?: ReactNode;
+  /** Rendered right under the items table (add-line buttons). */
+  afterItems?: ReactNode;
+  /** Replaces the "Discount (x%)" label. */
+  discountLabel?: ReactNode;
+  /** Replaces the static notes paragraph. */
+  notes?: ReactNode;
+}
+
+export function InvoiceDoc({
+  inv,
+  db,
+  slots,
+}: {
+  inv: Invoice;
+  db: DB;
+  slots?: InvoiceDocSlots | undefined;
+}) {
   const s = db.settings;
   const c = db.clients.find((x) => x.id === inv.clientId);
   const p = db.projects.find((x) => x.id === inv.projectId);
@@ -123,47 +149,49 @@ export function InvoiceDoc({ inv, db }: { inv: Invoice; db: DB }) {
             </tr>
           </thead>
           <tbody>
-            {inv.items.map((it, i) => (
-              <tr key={it.id} className="align-top border-b border-[#eee]">
-                <td className="py-2.5">{String(i + 1).padStart(2, "0")}</td>
-                <td className="py-2.5 pr-3">
-                  <b>{it.description || "—"}</b>
-                  {it.scope.trim() && (
-                    <>
-                      <div className="mt-1 grey text-[8.5pt]">
-                        Scope of work
+            {slots?.items ??
+              inv.items.map((it, i) => (
+                <tr key={it.id} className="align-top border-b border-[#eee]">
+                  <td className="py-2.5">{String(i + 1).padStart(2, "0")}</td>
+                  <td className="py-2.5 pr-3">
+                    <b>{it.description || "—"}</b>
+                    {it.scope.trim() && (
+                      <>
+                        <div className="mt-1 grey text-[8.5pt]">
+                          Scope of work
+                        </div>
+                        <ul className="list-disc pl-4">
+                          {it.scope
+                            .split("\n")
+                            .filter(Boolean)
+                            .map((l, k) => (
+                              <li key={k}>{l}</li>
+                            ))}
+                        </ul>
+                      </>
+                    )}
+                    {it.timeline && (
+                      <div className="mt-1">
+                        <span className="grey">Timeline:</span> {it.timeline}
                       </div>
-                      <ul className="list-disc pl-4">
-                        {it.scope
-                          .split("\n")
-                          .filter(Boolean)
-                          .map((l, k) => (
-                            <li key={k}>{l}</li>
-                          ))}
-                      </ul>
+                    )}
+                  </td>
+                  <td className="py-2.5 text-center">{it.qty}</td>
+                  {!delivery && (
+                    <>
+                      <td className="py-2.5 text-right">
+                        {money(it.price, cur)}
+                      </td>
+                      <td className="py-2.5 text-right font-semibold">
+                        {money(lineTotal(it, cur), cur)}
+                      </td>
                     </>
                   )}
-                  {it.timeline && (
-                    <div className="mt-1">
-                      <span className="grey">Timeline:</span> {it.timeline}
-                    </div>
-                  )}
-                </td>
-                <td className="py-2.5 text-center">{it.qty}</td>
-                {!delivery && (
-                  <>
-                    <td className="py-2.5 text-right">
-                      {money(it.price, cur)}
-                    </td>
-                    <td className="py-2.5 text-right font-semibold">
-                      {money(it.qty * it.price, cur)}
-                    </td>
-                  </>
-                )}
-              </tr>
-            ))}
+                </tr>
+              ))}
           </tbody>
         </table>
+        {slots?.afterItems}
         {inv.images.length > 0 && (
           <div className="mt-4 flex gap-2">
             {inv.images.map((im) => (
@@ -216,11 +244,12 @@ export function InvoiceDoc({ inv, db }: { inv: Invoice; db: DB }) {
                 </ul>
               </>
             )}
-            {inv.notes && (
-              <p className="mt-2">
-                <b>Notes:</b> {inv.notes}
-              </p>
-            )}
+            {slots?.notes ??
+              (inv.notes && (
+                <p className="mt-2">
+                  <b>Notes:</b> {inv.notes}
+                </p>
+              ))}
           </div>
           {!delivery && (
             <div className="w-[62mm] shrink-0 space-y-1">
@@ -229,7 +258,9 @@ export function InvoiceDoc({ inv, db }: { inv: Invoice; db: DB }) {
                 <span>{money(t.subtotal, cur)}</span>
               </div>
               <div className="flex justify-between">
-                <span>Discount ({inv.discount || 0}%)</span>
+                {slots?.discountLabel ?? (
+                  <span>Discount ({inv.discount || 0}%)</span>
+                )}
                 <span>
                   {t.discountAmt
                     ? "−" + money(t.discountAmt, cur)
@@ -275,14 +306,21 @@ export function InvoiceDoc({ inv, db }: { inv: Invoice; db: DB }) {
                 )}
               {inv.showSchedule && v.totalPaid <= 0.005 && (
                 <div className="text-[8pt] grey">
-                  <div className="flex justify-between">
-                    <span>50% deposit</span>
-                    <span>{money(t.total / 2, cur)}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>50% balance</span>
-                    <span>{money(t.total / 2, cur)}</span>
-                  </div>
+                  {(() => {
+                    const split = splitDeposit(t.total, cur);
+                    return (
+                      <>
+                        <div className="flex justify-between">
+                          <span>50% deposit</span>
+                          <span>{money(split.deposit, cur)}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span>50% balance</span>
+                          <span>{money(split.balance, cur)}</span>
+                        </div>
+                      </>
+                    );
+                  })()}
                 </div>
               )}
             </div>

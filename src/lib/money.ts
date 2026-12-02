@@ -211,3 +211,20 @@ export function buildMinorFxSnapshot(params: {
     usdMinor,
   };
 }
+
+/**
+ * Split a total into a deposit (rounded half-up to the smallest unit) and the
+ * balance, so deposit + balance always equals the total exactly.
+ */
+export function splitDeposit(
+  total: number,
+  currency: MoneyCurrency,
+  ratio = 0.5,
+): { deposit: number; balance: number } {
+  const totalMinor = toMinorUnits(total, currency);
+  const depositMinor = Math.round(totalMinor * Math.min(1, Math.max(0, ratio)));
+  return {
+    deposit: fromMinorUnits(depositMinor, currency),
+    balance: fromMinorUnits(totalMinor - depositMinor, currency),
+  };
+}

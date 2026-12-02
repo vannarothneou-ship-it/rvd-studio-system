@@ -1,8 +1,12 @@
 import { useSyncExternalStore } from "react";
 import {
+  applyDiscountMinor,
   buildMinorFxSnapshot,
   formatCompactMinorMoney,
   formatMinorMoney,
+  fromMinorUnits,
+  normalizeMajorAmount,
+  sumMinor,
   toMinorUnits,
 } from "./money";
 import type {
@@ -1556,15 +1560,34 @@ export function nextInvoiceNo(
     ) + 1;
   return prefix + String(n).padStart(2, "0");
 }
-export function invoiceTotals(inv: Pick<Invoice, "items" | "discount">) {
-  const subtotal = inv.items.reduce(
-    (s, it) =>
-      s + Math.max(0, Number(it.qty) || 0) * Math.max(0, Number(it.price) || 0),
-    0,
+/**
+ * One line item's amount, rounded to the currency's smallest unit (cents for
+ * USD, whole riel for KHR). Printed line amounts and the invoice total must
+ * both come from this so the lines on the page always add up to the total.
+ */
+export function lineTotal(
+  item: { qty: number; price: number },
+  currency: Currency = "USD",
+): number {
+  const qty = Math.max(0, Number(item.qty) || 0);
+  const price = Math.max(0, Number(item.price) || 0);
+  return fromMinorUnits(toMinorUnits(qty * price, currency), currency);
+}
+
+export function invoiceTotals(
+  inv: Pick<Invoice, "items" | "discount"> & { currency?: Currency },
+) {
+  const currency: Currency = inv.currency ?? "USD";
+  const subtotalMinor = sumMinor(
+    inv.items.map((it) => toMinorUnits(lineTotal(it, currency), currency)),
   );
   const pct = Math.min(100, Math.max(0, Number(inv.discount) || 0));
-  const discountAmt = subtotal * (pct / 100);
-  return { subtotal, discountAmt, total: subtotal - discountAmt };
+  const { discountMinor, totalMinor } = applyDiscountMinor(subtotalMinor, pct);
+  return {
+    subtotal: fromMinorUnits(subtotalMinor, currency),
+    discountAmt: fromMinorUnits(discountMinor, currency),
+    total: fromMinorUnits(totalMinor, currency),
+  };
 }
 export function safeKhrRate(rate?: number | null): number {
   return typeof rate === "number" && Number.isFinite(rate) && rate > 0
@@ -1787,9 +1810,11 @@ export function invoicePaid(inv: Invoice, payments: Payment[], rate: number) {
         ? p.amount
         : inv.currency === "USD"
           ? recordToUSD(p, payRate)
-          : p.amount * payRate;
+          : Math.round(p.amount * payRate);
   }
-  return sum;
+  return inv.currency === "KHR"
+    ? Math.round(sum)
+    : normalizeMajorAmount(sum, "USD");
 }
 export const documentKind = (inv: Invoice): DocumentType =>
   inv.kind ?? "Invoice";

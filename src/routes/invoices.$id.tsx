@@ -14,18 +14,17 @@ import {
 } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
 import {
+  ArrowUp,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Copy,
   Download,
-  Eye,
-  EyeOff,
   FilePlus2,
   FileText,
   GripVertical,
   ImagePlus,
   Maximize2,
+  MoreHorizontal,
   Pencil,
   Plus,
   Share2,
@@ -34,7 +33,16 @@ import {
   Wallet,
   Wand2,
 } from "lucide-react";
-import { InvoiceDoc } from "@/components/rv/InvoiceDoc";
+import { InvoiceDoc, type InvoiceDocSlots } from "@/components/rv/InvoiceDoc";
+import {
+  CanvasAddLine,
+  CanvasDndProvider,
+  CanvasDiscountLabel,
+  CanvasItemRows,
+  CanvasNotes,
+} from "@/components/rv/InvoiceCanvasEditor";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { BakongPayActions, KHQRCard } from "@/components/rv/KHQRCard";
 import { PaymentEditorDrawer } from "@/components/rv/PaymentEditorDrawer";
 import { ProjectWorkflowPipeline } from "@/components/rv/ProjectWorkflowPipeline";
@@ -86,6 +94,7 @@ import {
   type Payment,
   type PaymentMode,
   type PaymentStatusOverride,
+  lineTotal,
 } from "@/lib/store";
 import { showUndoToast } from "@/lib/undo";
 import { cn } from "@/lib/utils";
@@ -128,7 +137,13 @@ export const Route = createFileRoute("/invoices/$id")({
 });
 
 type SectionKey =
-  "details" | "signatures" | "items" | "photos" | "totals" | "payments";
+  | "details"
+  | "signatures"
+  | "items"
+  | "photos"
+  | "totals"
+  | "payments"
+  | "options";
 
 const DEFAULT_SECTION_ORDER: readonly SectionKey[] = [
   "details",
@@ -209,20 +224,6 @@ function makeNew(search: {
   };
 }
 
-function normalizeSectionOrder(raw?: string[]): SectionKey[] {
-  const valid = new Set<SectionKey>(DEFAULT_SECTION_ORDER);
-  const result: SectionKey[] = [];
-  for (const key of raw ?? []) {
-    if (valid.has(key as SectionKey) && !result.includes(key as SectionKey)) {
-      result.push(key as SectionKey);
-    }
-  }
-  for (const key of DEFAULT_SECTION_ORDER) {
-    if (!result.includes(key)) result.push(key);
-  }
-  return result;
-}
-
 function Editor() {
   const { id } = Route.useParams();
   const search = Route.useSearch();
@@ -235,6 +236,8 @@ function Editor() {
   }, [stored]);
 
   const [tab, setTab] = useState<"form" | "preview">("form");
+  const isDesktop = useMediaQuery("(min-width: 1024px)");
+  const [canvasScale, setCanvasScale] = useState(1);
   const [canvasZoom, setCanvasZoom] = useState<CanvasZoom>("fit");
   const [paymentDrawerState, setPaymentDrawerState] = useState<{
     payment: Payment;
@@ -247,27 +250,19 @@ function Editor() {
 
   const [openSections, setOpenSections] = useState<Record<SectionKey, boolean>>(
     {
-      details: true,
+      // Saved documents open with details collapsed (the summary line shows
+      // client + due date); new documents need them filled in first.
+      details: !stored,
       signatures: kind === "Agreement" || kind === "Delivery note",
       items: true,
       photos: false,
       totals: true,
       payments: true,
+      options: true,
     },
   );
   const toggleSection = (key: SectionKey) =>
     setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
-  const setAllSections = (open: boolean) =>
-    setOpenSections({
-      details: open,
-      signatures: open,
-      items: open,
-      photos: open,
-      totals: open,
-      payments: open,
-    });
-  const anyClosed = Object.values(openSections).some((x) => !x);
-
   const resetKey = `${id}|${search.kind ?? ""}|${search.client ?? ""}|${search.project ?? ""}|${search.service ?? ""}`;
   const prevResetKeyRef = useRef<string>(resetKey);
   useEffect(() => {
@@ -352,20 +347,6 @@ function Editor() {
     useSensor(KeyboardSensor),
   );
 
-  const sectionOrder = useMemo(
-    () => normalizeSectionOrder(draft.sectionOrder),
-    [draft.sectionOrder],
-  );
-
-  const handleSectionDragEnd = (event: DragEndEvent) => {
-    const { active, over } = event;
-    if (!over || active.id === over.id) return;
-    const fromIdx = sectionOrder.indexOf(String(active.id) as SectionKey);
-    const toIdx = sectionOrder.indexOf(String(over.id) as SectionKey);
-    if (fromIdx < 0 || toIdx < 0) return;
-    up({ sectionOrder: arrayMove(sectionOrder, fromIdx, toIdx) });
-  };
-
   const handleItemDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
     if (!over || active.id === over.id) return;
@@ -407,6 +388,84 @@ function Editor() {
         note: "",
       },
     });
+  };
+
+  /** One "write note" action: Gemini if reachable, local template otherwise. */
+  const writeNote = async () => {
+    setDraftBusy("notes");
+    const ctx = {
+      docNo: draft.no,
+      clientName: client?.name,
+      projectName: project?.name,
+      amountFormatted: money(v.total, draft.currency),
+      balanceFormatted: money(v.balance, draft.currency),
+      dueDate: draft.due,
+      currency: draft.currency,
+    };
+    try {
+      const res = await requestDraftWithGemini({
+        kind:
+          kind === "Quotation"
+            ? "quotation-notes"
+            : kind === "Invoice" && v.balance > 0.005
+              ? "payment-reminder"
+              : "invoice-notes",
+        ...ctx,
+        existingText: draft.notes,
+      });
+      up({ notes: res.text });
+    } catch {
+      const local = buildLocalDraft(
+        {
+          kind: kind === "Quotation" ? "quotation-notes" : "invoice-notes",
+          ...ctx,
+        },
+        db,
+      );
+      up({ notes: local.text });
+      toast.message("AI unavailable — used a local note template.");
+    } finally {
+      setDraftBusy(null);
+    }
+  };
+
+  const markSent = () => {
+    const prevDoc = stored;
+    const saved = save({
+      sent: true,
+      ...(kind === "Quotation" && !draft.followUp
+        ? { followUp: addDays(today(), 3) }
+        : {}),
+    });
+    if (!saved) return;
+    if (prevDoc) {
+      showUndoToast(
+        "Marked as sent",
+        () => setDB((d) => saveDocument(d, prevDoc)),
+        { variant: "success" },
+      );
+    } else {
+      toast.success("Marked as sent");
+    }
+  };
+
+  const markDelivered = () => {
+    const prevDoc = stored;
+    const saved = save({
+      sent: true,
+      response: "Accepted",
+      confirmedOn: draft.confirmedOn || today(),
+    });
+    if (!saved) return;
+    if (prevDoc) {
+      showUndoToast(
+        "Marked delivered & project updated",
+        () => setDB((d) => saveDocument(d, prevDoc)),
+        { variant: "success" },
+      );
+    } else {
+      toast.success("Marked delivered & project updated");
+    }
   };
 
   const addImages = async (files: FileList | null) => {
@@ -551,15 +610,6 @@ function Editor() {
         </div>
       </div>
     );
-  };
-
-  const sectionLabels: Record<SectionKey, string> = {
-    details: "Details",
-    signatures: "Signature",
-    items: `Items (${draft.items.length})`,
-    photos: `Photos (${draft.images.length})`,
-    totals: "Totals",
-    payments: `Payments (${pays.length})`,
   };
 
   const renderSectionCard = (key: SectionKey) => {
@@ -1183,6 +1233,48 @@ function Editor() {
           </Glass>
         );
 
+      case "options":
+        return (
+          <Glass key="options" className="p-4">
+            <p className="label-mono mb-2.5">Show on document</p>
+            <div className="grid gap-2">
+              {(
+                [
+                  ...(kind === "Delivery note"
+                    ? []
+                    : ([
+                        ["showSchedule", "50% deposit / 50% balance amounts"],
+                        ["includeTerms", "Design terms"],
+                        ["includeRates", "Extra service rates"],
+                      ] as const)),
+                ] as readonly (readonly [
+                  "showSchedule" | "includeTerms" | "includeRates",
+                  string,
+                ])[]
+              ).map(([k, l]) => (
+                <label
+                  key={k}
+                  className="flex min-h-[36px] cursor-pointer items-center gap-3 text-sm"
+                >
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 accent-[var(--primary)]"
+                    checked={draft[k]}
+                    onChange={(e) => up({ [k]: e.target.checked })}
+                  />
+                  {l}
+                </label>
+              ))}
+            </div>
+            {draft.currency === "KHR" && (
+              <p className="mt-2 text-xs text-muted-foreground">
+                Rate 1 USD ={" "}
+                {safeKhrRate(draft.exchangeRate ?? db.settings.khrRate)} KHR
+              </p>
+            )}
+          </Glass>
+        );
+
       case "totals":
         return (
           <Glass key="totals" className="p-4">
@@ -1211,82 +1303,19 @@ function Editor() {
                         value={draft.notes}
                         onChange={(e) => up({ notes: e.target.value })}
                       />
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const draftKind: DraftKind =
-                              kind === "Quotation"
-                                ? "quotation-notes"
-                                : "invoice-notes";
-                            const res = buildLocalDraft(
-                              {
-                                kind: draftKind,
-                                docNo: draft.no,
-                                clientName: client?.name,
-                                projectName: project?.name,
-                                amountFormatted: money(v.total, draft.currency),
-                                balanceFormatted: money(
-                                  v.balance,
-                                  draft.currency,
-                                ),
-                                dueDate: draft.due,
-                                currency: draft.currency,
-                              },
-                              db,
-                            );
-                            up({ notes: res.text });
-                          }}
-                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-primary/35 bg-primary/10 px-2.5 text-xs font-medium text-primary hover:bg-primary/15"
-                        >
-                          <Wand2 className="h-3 w-3" />
-                          <span>Suggest note</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={draftBusy === "notes"}
-                          onClick={async () => {
-                            setDraftBusy("notes");
-                            try {
-                              const res = await requestDraftWithGemini({
-                                kind:
-                                  kind === "Quotation"
-                                    ? "quotation-notes"
-                                    : kind === "Invoice" && v.balance > 0.005
-                                      ? "payment-reminder"
-                                      : "invoice-notes",
-                                docNo: draft.no,
-                                clientName: client?.name,
-                                projectName: project?.name,
-                                amountFormatted: money(v.total, draft.currency),
-                                balanceFormatted: money(
-                                  v.balance,
-                                  draft.currency,
-                                ),
-                                dueDate: draft.due,
-                                currency: draft.currency,
-                                existingText: draft.notes,
-                              });
-                              up({ notes: res.text });
-                              toast.success("AI draft applied");
-                            } catch (err) {
-                              toast.error(
-                                err instanceof Error
-                                  ? err.message
-                                  : "AI draft unavailable right now.",
-                              );
-                            } finally {
-                              setDraftBusy(null);
-                            }
-                          }}
-                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 text-xs font-medium text-foreground hover:border-primary/45 disabled:opacity-50"
-                        >
-                          <Wand2 className="h-3 w-3 text-primary" />
-                          <span>
-                            {draftBusy === "notes" ? "Polishing…" : "AI polish"}
-                          </span>
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        disabled={draftBusy === "notes"}
+                        onClick={() => void writeNote()}
+                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 text-xs font-medium text-primary disabled:opacity-60"
+                      >
+                        <Wand2 className="h-3.5 w-3.5" />
+                        {draftBusy === "notes"
+                          ? "Writing…"
+                          : draft.notes.trim()
+                            ? "Polish note"
+                            : "Write note"}
+                      </button>
                     </div>
                   </F>
                 </div>
@@ -1426,7 +1455,7 @@ function Editor() {
                 </div>
 
                 {/* Payment Mode & Status Override */}
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid gap-3">
                   <F label="Payment structure">
                     <Sel
                       value={draft.paymentMode ?? "standard"}
@@ -1444,18 +1473,25 @@ function Editor() {
                       }))}
                     />
                   </F>
-                  <F label="Payment status display">
-                    <Sel
-                      value={draft.paymentStatusOverride ?? "Auto"}
-                      onChange={(val) =>
-                        up({
-                          paymentStatusOverride: val as PaymentStatusOverride,
-                        })
-                      }
-                      options={[...PAYMENT_STATUS_OVERRIDES]}
-                    />
-                  </F>
                 </div>
+                <details className="rounded-xl border border-border/70 px-3 py-2 text-xs">
+                  <summary className="cursor-pointer text-muted-foreground">
+                    Advanced: override status label
+                  </summary>
+                  <div className="mt-2">
+                    <F label="Payment status display (does not change money)">
+                      <Sel
+                        value={draft.paymentStatusOverride ?? "Auto"}
+                        onChange={(val) =>
+                          up({
+                            paymentStatusOverride: val as PaymentStatusOverride,
+                          })
+                        }
+                        options={[...PAYMENT_STATUS_OVERRIDES]}
+                      />
+                    </F>
+                  </div>
+                </details>
 
                 {/* Recorded Payments List */}
                 {isNew ? (
@@ -1543,48 +1579,24 @@ function Editor() {
     }
   };
 
+  // Desktop edits text directly on the paper, so the side panel only keeps
+  // settings. Phones (and Agreements, which render a different document)
+  // keep the full form because a scaled A4 page is not tappable.
+  const inlineEdit = isDesktop && kind !== "Agreement";
+  const panelSections: SectionKey[] = inlineEdit
+    ? isInvoice(draft)
+      ? ["details", "payments", "options", "signatures", "photos"]
+      : ["details", "options", "signatures", "photos"]
+    : isInvoice(draft)
+      ? ["details", "items", "totals", "payments", "signatures", "photos"]
+      : ["details", "items", "totals", "signatures", "photos"];
+
   const leftInspector = (
     <div className="space-y-3.5">
-      {/* Reorderable Bento Section Bar */}
-      <div className="glass rounded-2xl px-3.5 py-2.5">
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <span className="label-mono">
-            Bento Inspector Sections (drag to reorder)
-          </span>
-          <button
-            type="button"
-            onClick={() => setAllSections(anyClosed)}
-            className="shrink-0 rounded-lg border border-border px-2.5 py-1 text-[0.7rem] font-medium text-muted-foreground hover:border-primary/40 hover:text-foreground"
-          >
-            {anyClosed ? "Show all" : "Hide all"}
-          </button>
-        </div>
-        <DndContext
-          sensors={dndSensors}
-          collisionDetection={closestCenter}
-          onDragEnd={handleSectionDragEnd}
-        >
-          <div className="flex flex-wrap items-center gap-1.5">
-            {sectionOrder
-              .filter((k) => k !== "payments" || isInvoice(draft))
-              .map((key) => (
-                <DraggableSectionChip
-                  key={key}
-                  sectionKey={key}
-                  label={sectionLabels[key]}
-                  active={openSections[key]}
-                  onToggle={() => toggleSection(key)}
-                />
-              ))}
-          </div>
-        </DndContext>
-      </div>
-
-      {/* Render Bento Cards in Dragged Order */}
-      {sectionOrder.map(renderSectionCard)}
+      {panelSections.map(renderSectionCard)}
 
       {/* Bakong KHQR Pay Block */}
-      {kind === "Invoice" && (
+      {kind === "Invoice" && v.balance > 0.005 && (
         <Glass className="flex flex-wrap items-center justify-between gap-4 p-4">
           <div className="min-w-0 flex-1 space-y-1">
             <p className="label-mono">Bakong KHQR pay block</p>
@@ -1614,12 +1626,39 @@ function Editor() {
                 billNumber={draft.no}
                 isPaidInFull={v.balance <= 0.005}
                 onPaymentDetected={(tx) => {
-                  if (v.balance <= 0.005) return;
-                  if (!draft.sent) save({ sent: true });
-                  const amt = Math.min(
-                    v.balance,
-                    tx.currency === draft.currency ? tx.amount : v.balance,
+                  // Read fresh state: `v` can be stale if the bank check took a
+                  // few seconds and another payment was recorded meanwhile.
+                  const fresh = getDB();
+                  const freshInv = fresh.invoices.find(
+                    (i) => i.id === draft.id,
                   );
+                  if (!freshInv) return;
+                  const balance = invoiceView(freshInv, fresh).balance;
+                  if (balance <= 0.005) return;
+                  // Never record the same bank confirmation twice.
+                  if (
+                    fresh.payments.some(
+                      (p) =>
+                        p.invoiceId === draft.id &&
+                        p.reference === tx.reference,
+                    )
+                  ) {
+                    toast.message("This KHQR payment is already recorded.");
+                    return;
+                  }
+                  const rate = safeKhrRate(
+                    draft.exchangeRate ?? db.settings.khrRate,
+                  );
+                  // Convert what the bank actually received into the invoice
+                  // currency instead of assuming it paid the full balance.
+                  const received =
+                    tx.currency === draft.currency
+                      ? tx.amount
+                      : draft.currency === "KHR"
+                        ? Math.round(tx.amount * rate)
+                        : Math.round((tx.amount / rate) * 100) / 100;
+                  const amt = Math.min(balance, received);
+                  if (!(amt > 0)) return;
                   const paymentId = uid();
                   const nextPayment: Payment = {
                     id: paymentId,
@@ -1630,15 +1669,26 @@ function Editor() {
                         ? Math.round(amt)
                         : Math.round(amt * 100) / 100,
                     currency: draft.currency,
-                    exchangeRate: safeKhrRate(
-                      draft.exchangeRate ?? db.settings.khrRate,
-                    ),
+                    exchangeRate: rate,
                     method: "KHQR",
                     reference: tx.reference,
                     status: "Completed",
                     note: "KHQR verified",
                   };
-                  setDB((d) => recordPayment(d, nextPayment));
+                  try {
+                    if (!draft.sent) save({ sent: true });
+                    setDB((d) => recordPayment(d, nextPayment));
+                  } catch (err) {
+                    // The bank confirmed money, but the ledger refused it. Say so
+                    // plainly (with the reference) so it can be reconciled by hand.
+                    toast.error(
+                      `Bank confirmed ${tx.reference}, but it could not be recorded: ${
+                        err instanceof Error ? err.message : "unknown error"
+                      }. Add it manually under Payments.`,
+                      { duration: 12000 },
+                    );
+                    return;
+                  }
                   showUndoToast(
                     `KHQR payment verified & recorded (${money(nextPayment.amount, nextPayment.currency)})`,
                     () => setDB((d) => deletePayment(d, paymentId)),
@@ -1667,24 +1717,6 @@ function Editor() {
       )}
     </div>
   );
-
-  const sortedDocuments = useMemo(() => {
-    const clientMap = new Map(db.clients.map((c) => [c.id, c.name]));
-    return [...db.invoices]
-      .sort(
-        (a, b) => b.issue.localeCompare(a.issue) || b.no.localeCompare(a.no),
-      )
-      .slice(0, 80)
-      .map((doc) => {
-        const docKind = documentKind(doc);
-        const docClient = clientMap.get(doc.clientId) || "No client";
-        const docTotal = invoiceView(doc, db).total;
-        return {
-          value: doc.id,
-          label: `${doc.no} · ${docKind} · ${docClient} (${money(docTotal, doc.currency)})`,
-        };
-      });
-  }, [db]);
 
   const switchNewKind = (k: DocumentType) => {
     up({
@@ -1715,6 +1747,106 @@ function Editor() {
       .reduce((s, p) => s + p.amount, 0);
     return Math.max(0, v.total - otherPaid);
   }, [db.payments, draft.id, paymentDrawerState, v.total]);
+
+  // One primary "what happens next" button, based on where the document is.
+  let nextAction: {
+    label: string;
+    onClick: () => void;
+    icon: typeof Wallet;
+  } | null = null;
+  if (kind === "Quotation" && !isNew) {
+    nextAction = {
+      label: "Accept & issue invoice",
+      onClick: () => acceptAndConvert("Invoice"),
+      icon: CheckCircle2,
+    };
+  } else if (kind === "Agreement" && !isNew) {
+    nextAction = {
+      label: "Signed → issue invoice",
+      onClick: () => acceptAndConvert("Invoice"),
+      icon: CheckCircle2,
+    };
+  } else if (kind === "Invoice" && !isNew) {
+    nextAction = !draft.sent
+      ? { label: "Mark as sent", onClick: markSent, icon: Share2 }
+      : v.balance > 0.005
+        ? {
+            label: "Record payment",
+            onClick: () => openNewPaymentDrawer(),
+            icon: Wallet,
+          }
+        : {
+            label: "Issue delivery note",
+            onClick: () => acceptAndConvert("Delivery note"),
+            icon: FilePlus2,
+          };
+  } else if (kind === "Delivery note" && draft.response !== "Accepted") {
+    nextAction = {
+      label: "Mark delivered",
+      onClick: markDelivered,
+      icon: CheckCircle2,
+    };
+  } else if (isNew && !draft.sent && kind !== "Delivery note") {
+    nextAction = null;
+  }
+  const showRecordPaymentToo =
+    kind === "Invoice" &&
+    !isNew &&
+    !draft.sent &&
+    v.balance > 0.005 &&
+    nextAction?.label !== "Record payment";
+
+  const editSlots: InvoiceDocSlots | undefined = inlineEdit
+    ? {
+        items: (
+          <CanvasItemRows
+            items={draft.items}
+            currency={draft.currency}
+            delivery={kind === "Delivery note"}
+            onChange={upItem}
+            onRemove={(itemId) =>
+              up({ items: draft.items.filter((x) => x.id !== itemId) })
+            }
+          />
+        ),
+        afterItems: (
+          <CanvasAddLine
+            services={db.services}
+            onPickService={(svc) =>
+              up({
+                items: [
+                  ...draft.items.filter((x) => x.description || x.price),
+                  serviceItem(
+                    svc,
+                    draft.currency,
+                    safeKhrRate(draft.exchangeRate ?? db.settings.khrRate),
+                  ),
+                ],
+              })
+            }
+            onAddBlank={() => up({ items: [...draft.items, blankItem()] })}
+          />
+        ),
+        ...(kind !== "Delivery note"
+          ? {
+              discountLabel: (
+                <CanvasDiscountLabel
+                  value={draft.discount}
+                  onCommit={(n) => up({ discount: n })}
+                />
+              ),
+            }
+          : {}),
+        notes: (
+          <CanvasNotes
+            value={draft.notes}
+            onChange={(notes) => up({ notes })}
+            onWrite={() => void writeNote()}
+            busy={draftBusy === "notes"}
+          />
+        ),
+      }
+    : undefined;
 
   return (
     <>
@@ -1813,91 +1945,6 @@ function Editor() {
         </div>
       </div>
 
-      {/* Document Switcher + Module Strip */}
-      <Glass className="no-print mb-3 p-3 sm:p-3.5">
-        <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="w-full min-w-[240px] sm:w-80">
-              <Sel
-                value={isNew ? "" : draft.id}
-                placeholder="Switch to another studio document…"
-                options={sortedDocuments}
-                onChange={(targetId) => {
-                  if (!targetId || targetId === draft.id) return;
-                  nav({ to: "/invoices/$id", params: { id: targetId } });
-                }}
-              />
-            </div>
-
-            {kind === "Quotation" && (
-              <>
-                <Btn
-                  variant="gold"
-                  onClick={() => acceptAndConvert("Agreement")}
-                  className="text-xs"
-                >
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  Win client: Agreement
-                </Btn>
-                <Btn
-                  onClick={() => acceptAndConvert("Invoice")}
-                  className="text-xs"
-                >
-                  Accept & Issue Invoice
-                </Btn>
-              </>
-            )}
-            {kind === "Agreement" && (
-              <Btn
-                variant="gold"
-                onClick={() => acceptAndConvert("Invoice")}
-                className="text-xs"
-              >
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                Signed & Issue Invoice
-              </Btn>
-            )}
-            {kind === "Invoice" && !isNew && (
-              <Btn
-                onClick={() => acceptAndConvert("Delivery note")}
-                className="text-xs"
-              >
-                Issue Delivery Note
-              </Btn>
-            )}
-            {kind === "Delivery note" && draft.response !== "Accepted" && (
-              <Btn
-                variant="gold"
-                onClick={() => {
-                  const prevDoc = stored;
-                  if (
-                    save({
-                      sent: true,
-                      response: "Accepted",
-                      confirmedOn: draft.confirmedOn || today(),
-                    })
-                  ) {
-                    if (prevDoc) {
-                      showUndoToast(
-                        "Marked delivered & project updated",
-                        () => setDB((d) => saveDocument(d, prevDoc)),
-                        { variant: "success" },
-                      );
-                    } else {
-                      toast.success("Marked delivered & project updated");
-                    }
-                  }
-                }}
-                className="text-xs"
-              >
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                Mark Delivered & Received
-              </Btn>
-            )}
-          </div>
-        </div>
-      </Glass>
-
       {/* Connected Freelance Project 11-Step Workflow Strip */}
       {project && (
         <div className="no-print mb-4">
@@ -1932,7 +1979,7 @@ function Editor() {
         </div>
       )}
 
-      {/* Action Toolbar */}
+      {/* Action bar: one clear next step, everything else tucked away */}
       <div className="no-print mb-4 flex flex-wrap items-center gap-2 sm:sticky sm:top-16 sm:z-30 sm:rounded-2xl sm:border sm:border-border/75 sm:bg-background/90 sm:p-2.5 sm:backdrop-blur-md">
         <Btn
           variant="gold"
@@ -1942,67 +1989,63 @@ function Editor() {
         >
           Save
         </Btn>
-        {!draft.sent && (
-          <Btn
-            onClick={() => {
-              const prevDoc = stored;
-              if (
-                save({
-                  sent: true,
-                  ...(kind === "Quotation" && !draft.followUp
-                    ? { followUp: addDays(today(), 3) }
-                    : {}),
-                })
-              ) {
-                if (prevDoc) {
-                  showUndoToast(
-                    "Marked as sent",
-                    () => setDB((d) => saveDocument(d, prevDoc)),
-                    { variant: "success" },
-                  );
-                } else {
-                  toast.success("Marked as sent");
-                }
-              }
-            }}
-          >
-            Mark as sent
+        {nextAction && (
+          <Btn onClick={nextAction.onClick} className="font-semibold">
+            <nextAction.icon className="h-4 w-4" />
+            {nextAction.label}
           </Btn>
         )}
-        {!isNew && isInvoice(draft) && (
-          <Btn
-            onClick={() => openNewPaymentDrawer()}
-            disabled={v.balance <= 0.005}
-          >
+        {showRecordPaymentToo && (
+          <Btn onClick={() => openNewPaymentDrawer()}>
             <Wallet className="h-4 w-4" />
-            {v.balance <= 0.005 ? "Paid in full" : "Record payment"}
+            Record payment
           </Btn>
         )}
-        {!isNew && (
-          <Btn
-            type="button"
-            onClick={() => void shareDocument(draft, client?.name ?? "", v)}
-          >
-            <Share2 className="h-4 w-4" />
-            Share
-          </Btn>
-        )}
-        <Btn onClick={telegram}>
-          <Copy className="h-4 w-4" />
-          Telegram
-        </Btn>
-        {!isNew && <Btn onClick={duplicate}>Duplicate</Btn>}
-        {!isNew && (
-          <Btn
-            variant="danger"
-            onClick={del}
-            aria-label="Delete document"
-            title="Delete document"
-            className="ml-auto"
-          >
-            <Trash2 className="h-4 w-4" />
-          </Btn>
-        )}
+        <div className="ml-auto flex items-center gap-2">
+          {!isNew && (
+            <Btn
+              type="button"
+              onClick={() => void shareDocument(draft, client?.name ?? "", v)}
+            >
+              <Share2 className="h-4 w-4" />
+              Share
+            </Btn>
+          )}
+          {!isNew && (
+            <Link
+              to="/print/$id"
+              params={{ id: draft.id }}
+              onClick={() => save()}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-border bg-secondary px-3 text-sm font-medium text-foreground hover:border-primary/50"
+            >
+              <Download className="h-4 w-4 text-primary" />
+              PDF
+            </Link>
+          )}
+          <MoreMenu
+            items={[
+              ...(kind === "Quotation"
+                ? [
+                    {
+                      label: "Client signs agreement first",
+                      onSelect: () => acceptAndConvert("Agreement"),
+                    },
+                  ]
+                : []),
+              { label: "Copy for Telegram", onSelect: telegram },
+              ...(!isNew ? [{ label: "Duplicate", onSelect: duplicate }] : []),
+              ...(!isNew
+                ? [
+                    {
+                      label: "Delete",
+                      onSelect: del,
+                      destructive: true,
+                    },
+                  ]
+                : []),
+            ]}
+          />
+        </div>
       </div>
 
       {draft.sourceId && (
@@ -2024,7 +2067,7 @@ function Editor() {
         </p>
       )}
 
-      {/* Mobile Inspector / Canvas Switch */}
+      {/* Phone: switch between the form and the document preview */}
       <div className="mb-4 lg:hidden">
         <SlidingTabs
           layoutGroup="invoice-mobile-tab"
@@ -2032,20 +2075,25 @@ function Editor() {
           onChange={setTab}
           className="w-full justify-center"
           options={[
-            { id: "form", label: "Bento Inspector" },
-            { id: "preview", label: "Document Canvas" },
+            { id: "form", label: "Edit" },
+            { id: "preview", label: "Document" },
           ]}
         />
       </div>
 
-      {/* Wide Canva-Style Bento Workspace: Left Bento Inspector + Large Center Document Canvas */}
-      <div className="grid gap-5 lg:grid-cols-[440px_minmax(0,1fr)] xl:grid-cols-[480px_minmax(0,1fr)] 2xl:grid-cols-[510px_minmax(0,1fr)]">
-        <div className={cn("min-w-0", tab === "preview" && "hidden lg:block")}>
+      {/* Desktop: the document is the hero; settings live in a slim side panel */}
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_380px]">
+        <div
+          className={cn(
+            "min-w-0 lg:order-2 lg:sticky lg:top-32 lg:max-h-[calc(100vh-9rem)] lg:self-start lg:overflow-y-auto lg:pr-1",
+            tab === "preview" && "hidden lg:block",
+          )}
+        >
           {leftInspector}
         </div>
         <div
           className={cn(
-            "min-w-0 lg:sticky lg:top-32 lg:self-start",
+            "min-w-0 lg:order-1",
             tab === "form" && "hidden lg:block",
           )}
         >
@@ -2053,8 +2101,13 @@ function Editor() {
             inv={draft}
             zoom={canvasZoom}
             onZoomChange={setCanvasZoom}
-            isNew={isNew}
-            onPrintSave={() => save()}
+            onScaleChange={setCanvasScale}
+            editing={inlineEdit}
+            slots={editSlots}
+            items={draft.items}
+            onReorder={(from, to) =>
+              up({ items: arrayMove(draft.items, from, to) })
+            }
           />
         </div>
       </div>
@@ -2104,66 +2157,6 @@ function Editor() {
         onCreated={(cid) => up({ clientId: cid, projectId: "" })}
       />
     </>
-  );
-}
-
-function DraggableSectionChip({
-  sectionKey,
-  label,
-  active,
-  onToggle,
-}: {
-  sectionKey: SectionKey;
-  label: string;
-  active: boolean;
-  onToggle: () => void;
-}) {
-  const {
-    attributes,
-    listeners,
-    setNodeRef: setDragRef,
-    transform,
-    isDragging,
-  } = useDraggable({ id: sectionKey });
-  const { setNodeRef: setDropRef, isOver } = useDroppable({ id: sectionKey });
-  const style = transform
-    ? { transform: CSS.Translate.toString(transform) }
-    : undefined;
-
-  return (
-    <div
-      ref={(node) => {
-        setDragRef(node);
-        setDropRef(node);
-      }}
-      style={style}
-      className={cn(
-        "inline-flex items-center rounded-lg border transition-colors",
-        active
-          ? "border-primary/50 bg-primary/15 text-primary"
-          : "border-border bg-muted/40 text-muted-foreground hover:text-foreground",
-        isOver && "ring-1 ring-primary",
-        isDragging && "z-20 opacity-60",
-      )}
-    >
-      <button
-        type="button"
-        {...listeners}
-        {...attributes}
-        aria-label={`Drag ${label} section`}
-        className="cursor-grab touch-none px-1.5 py-1 opacity-60 hover:opacity-100 active:cursor-grabbing"
-      >
-        <GripVertical className="h-3 w-3" />
-      </button>
-      <button
-        type="button"
-        onClick={onToggle}
-        className="inline-flex items-center gap-1 py-1 pr-2 text-[0.7rem] font-medium"
-      >
-        {active ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
-        <span>{label}</span>
-      </button>
-    </div>
   );
 }
 
@@ -2266,10 +2259,50 @@ function DraggableLineItemRow({
           />
         </div>
         <p className="font-num text-right text-sm font-semibold">
-          {money(item.qty * item.price, currency)}
+          {money(lineTotal(item, currency), currency)}
         </p>
       </div>
     </div>
+  );
+}
+
+function MoreMenu({
+  items,
+}: {
+  items: { label: string; onSelect: () => void; destructive?: boolean }[];
+}) {
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger asChild>
+        <button
+          type="button"
+          aria-label="More actions"
+          className="grid h-10 w-10 place-items-center rounded-xl border border-border bg-secondary text-muted-foreground hover:border-primary/50 hover:text-foreground"
+        >
+          <MoreHorizontal className="h-4 w-4" />
+        </button>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content
+          align="end"
+          sideOffset={6}
+          className="z-[200] min-w-52 rounded-2xl border border-[var(--glass-border)] bg-popover p-1.5 text-popover-foreground shadow-2xl"
+        >
+          {items.map((it) => (
+            <DropdownMenu.Item
+              key={it.label}
+              onSelect={it.onSelect}
+              className={cn(
+                "flex min-h-[40px] cursor-pointer select-none items-center rounded-xl px-3 text-sm outline-none data-[highlighted]:bg-accent",
+                it.destructive && "text-destructive",
+              )}
+            >
+              {it.label}
+            </DropdownMenu.Item>
+          ))}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
   );
 }
 
@@ -2277,18 +2310,25 @@ function CanvasPreview({
   inv,
   zoom,
   onZoomChange,
-  isNew,
-  onPrintSave,
+  onScaleChange,
+  editing,
+  slots,
+  items,
+  onReorder,
 }: {
   inv: Invoice;
   zoom: CanvasZoom;
   onZoomChange: (z: CanvasZoom) => void;
-  isNew: boolean;
-  onPrintSave: () => void;
+  onScaleChange: (scale: number) => void;
+  /** True when the paper is editable in place (desktop). */
+  editing: boolean;
+  slots: InvoiceDocSlots | undefined;
+  items: Item[];
+  onReorder: (fromIndex: number, toIndex: number) => void;
 }) {
   const db = useDB((d) => d);
   const ref = useRef<HTMLDivElement>(null);
-  const [fitScale, setFitScale] = useState(0.72);
+  const [fitScale, setFitScale] = useState(0.9);
   const [height, setHeight] = useState(2246);
   const pagesRef = useRef<HTMLDivElement>(null);
   const kind = documentKind(inv);
@@ -2300,7 +2340,9 @@ function CanvasPreview({
     if (!el) return;
     const measure = () => {
       const available = Math.max(300, el.clientWidth - 24);
-      setFitScale(Math.min(1.12, available / 794));
+      // Let the paper grow to fill the wide canvas: the old 1.12 cap left a
+      // desktop page at roughly 70% of the available width.
+      setFitScale(Math.min(1.35, available / 794));
       if (pagesRef.current) setHeight(pagesRef.current.scrollHeight);
     };
     measure();
@@ -2311,13 +2353,25 @@ function CanvasPreview({
   }, []);
 
   const scale = zoom === "fit" ? fitScale : zoom;
-  const doc = useMemo(() => <InvoiceDoc inv={inv} db={db} />, [inv, db]);
+  useEffect(() => {
+    onScaleChange(scale);
+  }, [scale, onScaleChange]);
+  const paper = <InvoiceDoc inv={inv} db={db} slots={slots} />;
+  const doc = editing ? (
+    <CanvasDndProvider items={items} scale={scale} onReorder={onReorder}>
+      {paper}
+    </CanvasDndProvider>
+  ) : (
+    paper
+  );
 
   return (
     <div className="rounded-2xl border border-border/80 bg-muted/45 p-3 sm:p-4">
       <div className="no-print mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2.5">
         <div className="flex items-center gap-2">
-          <span className="label-mono">Document Canvas</span>
+          <span className="label-mono">
+            {editing ? "Click any text to edit" : "Document preview"}
+          </span>
           <span className="font-num rounded-md border border-border bg-card px-2 py-0.5 text-[0.68rem] text-muted-foreground">
             {pageCount} A4 {pageCount === 1 ? "page" : "pages"} ·{" "}
             {Math.round(scale * 100)}%
@@ -2353,23 +2407,13 @@ function CanvasPreview({
               )}
             </button>
           ))}
-          {!isNew && (
-            <Link
-              to="/print/$id"
-              params={{ id: inv.id }}
-              onClick={onPrintSave}
-              className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 text-xs font-medium text-foreground hover:border-primary/50"
-            >
-              <Download className="h-3 w-3 text-primary" />
-              <span>Print / PDF</span>
-            </Link>
-          )}
         </div>
       </div>
 
+      {/* No inner scrollbar: the page scrolls, so the document is never boxed in */}
       <div
         ref={ref}
-        className="max-h-[82vh] overflow-auto rounded-xl bg-black/25 p-3 light:bg-black/5"
+        className="overflow-x-auto rounded-xl bg-black/25 p-3 light:bg-black/5"
       >
         <div
           className="mx-auto"

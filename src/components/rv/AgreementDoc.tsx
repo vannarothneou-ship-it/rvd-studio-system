@@ -1,5 +1,6 @@
 import {
   invoiceTotals,
+  lineTotal,
   longDate,
   money,
   type DB,
@@ -46,7 +47,7 @@ export function buildAgreementClauses(inv: Invoice, db: DB): Clause[] {
   const scopeLines = inv.items
     .map((item, idx) => {
       const unitPrice = money(item.price, inv.currency);
-      const lineTotal = money(item.qty * item.price, inv.currency);
+      const lineAmount = money(lineTotal(item, inv.currency), inv.currency);
       const scopeDetail = item.scope?.trim()
         ? item.scope
             .split("\n")
@@ -54,7 +55,7 @@ export function buildAgreementClauses(inv: Invoice, db: DB): Clause[] {
             .filter(Boolean)
             .join(" · ")
         : "Deliverables and specifications as confirmed in writing.";
-      return `${idx + 1}. ${item.description || "Design deliverable"} (Qty: ${item.qty} × ${unitPrice} = ${lineTotal} · Est. timeline: ${item.timeline || "As agreed"})\n   Scope & Deliverables: ${scopeDetail}`;
+      return `${idx + 1}. ${item.description || "Design deliverable"} (Qty: ${item.qty} × ${unitPrice} = ${lineAmount} · Est. timeline: ${item.timeline || "As agreed"})\n   Scope & Deliverables: ${scopeDetail}`;
     })
     .join("\n\n");
 
