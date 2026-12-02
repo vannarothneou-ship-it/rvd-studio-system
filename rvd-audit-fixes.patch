@@ -1,7 +1,7 @@
 From 3cfce43702e4942c2b293a4656ec06a5ab66524e Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 1 Dec 2026 09:55:39 +0000
-Subject: [PATCH] Fix invoice editor crash and make invoice money exact
+Subject: [PATCH 1/2] Fix invoice editor crash and make invoice money exact
 
 - invoices.$id: import ArrowUp (ReferenceError whenever an invoice has images; tsc error on main)
 - store: invoiceTotals/lineTotal round per line and total to the currency's minor unit (cents / whole riel); invoicePaid rounds cross-currency payments
@@ -398,6 +398,1902 @@ index d79d2e0..8c3fc59 100644
          </p>
        </div>
      </div>
+-- 
+2.43.0
+
+
+From c4e4b7aed6b537f2ffdf6361e10ddc560bf04f4d Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 2 Dec 2026 01:27:19 +0000
+Subject: [PATCH 2/2] Canvas-first document editor
+
+- Edit text, qty, price, discount and notes directly on the paper (desktop); phones keep the form
+- Drag-and-drop line reordering on the paper (zoom-corrected), add/remove lines in place
+- Side panel slimmed to settings; saved documents open with details collapsed
+- One action bar: Save + a single context-aware next step, Share, PDF and a More menu
+- Remove duplicate/low-value UI: document switcher dropdown, draggable bento section chips, separate Suggest note/AI polish buttons (now one Write note with local fallback)
+- Payments: KHQR block hidden once paid; manual status override moved under Advanced
+- Canvas fills the wide area and no longer scrolls inside a box
+- 50% deposit/balance always adds up to the total (splitDeposit)
+- Tests: canvas editing, print stays read-only, deposit split
+---
+ .../rv/InvoiceCanvasEditor.test.tsx           | 150 +++
+ src/components/rv/InvoiceCanvasEditor.tsx     | 359 ++++++++
+ src/components/rv/InvoiceDoc.tsx              | 139 +--
+ src/hooks/useMediaQuery.ts                    |  18 +
+ src/lib/money.ts                              |  17 +
+ src/routes/invoices.$id.tsx                   | 862 +++++++++---------
+ 6 files changed, 1065 insertions(+), 480 deletions(-)
+ create mode 100644 src/components/rv/InvoiceCanvasEditor.test.tsx
+ create mode 100644 src/components/rv/InvoiceCanvasEditor.tsx
+ create mode 100644 src/hooks/useMediaQuery.ts
+
+diff --git a/src/components/rv/InvoiceCanvasEditor.test.tsx b/src/components/rv/InvoiceCanvasEditor.test.tsx
+new file mode 100644
+index 0000000..d617a89
+--- /dev/null
++++ b/src/components/rv/InvoiceCanvasEditor.test.tsx
+@@ -0,0 +1,150 @@
++import { useState } from "react";
++import { describe, expect, it } from "vitest";
++import { fireEvent, render, screen } from "@testing-library/react";
++import { InvoiceDoc } from "./InvoiceDoc";
++import {
++  CanvasAddLine,
++  CanvasDndProvider,
++  CanvasItemRows,
++} from "./InvoiceCanvasEditor";
++import { splitDeposit } from "@/lib/money";
++import { getDB, isInvoice, resetDB, type Invoice } from "@/lib/store";
++
++function baseInvoice(): Invoice {
++  resetDB();
++  const found = getDB().invoices.find((i) => isInvoice(i));
++  if (!found) throw new Error("seed has no invoice");
++  return {
++    ...found,
++    currency: "USD",
++    discount: 0,
++    paymentStatusOverride: "Auto",
++    items: [
++      {
++        id: "it-1",
++        description: "Logo design",
++        scope: "Primary mark\nColour palette",
++        timeline: "3 Days",
++        qty: 2,
++        price: 50,
++      },
++    ],
++  };
++}
++
++function Harness({ initial }: { initial: Invoice }) {
++  const [inv, setInv] = useState(initial);
++  const db = getDB();
++  return (
++    <CanvasDndProvider items={inv.items} scale={1} onReorder={() => {}}>
++      <InvoiceDoc
++        inv={inv}
++        db={db}
++        slots={{
++          items: (
++            <CanvasItemRows
++              items={inv.items}
++              currency={inv.currency}
++              delivery={false}
++              onChange={(id, patch) =>
++                setInv((d) => ({
++                  ...d,
++                  items: d.items.map((x) =>
++                    x.id === id ? { ...x, ...patch } : x,
++                  ),
++                }))
++              }
++              onRemove={(id) =>
++                setInv((d) => ({
++                  ...d,
++                  items: d.items.filter((x) => x.id !== id),
++                }))
++              }
++            />
++          ),
++          afterItems: (
++            <CanvasAddLine
++              services={db.services}
++              onPickService={() => {}}
++              onAddBlank={() =>
++                setInv((d) => ({
++                  ...d,
++                  items: [
++                    ...d.items,
++                    {
++                      id: "it-2",
++                      description: "",
++                      scope: "",
++                      timeline: "",
++                      qty: 1,
++                      price: 0,
++                    },
++                  ],
++                }))
++              }
++            />
++          ),
++        }}
++      />
++    </CanvasDndProvider>
++  );
++}
++
++describe("invoice canvas inline editing", () => {
++  it("edits qty/price on the paper and the line + totals follow", () => {
++    render(<Harness initial={baseInvoice()} />);
++    expect(screen.getAllByText("$100.00").length).toBeGreaterThan(0);
++    fireEvent.change(screen.getByLabelText("Item 1 price"), {
++      target: { value: "75.5" },
++    });
++    // 2 x 75.50 = 151.00 on the line and in the grand total
++    expect(screen.getAllByText("$151.00").length).toBeGreaterThanOrEqual(2);
++  });
++
++  it("lets the user clear a number box without it snapping or crashing", () => {
++    render(<Harness initial={baseInvoice()} />);
++    const qty = screen.getByLabelText("Item 1 quantity") as HTMLInputElement;
++    fireEvent.focus(qty);
++    fireEvent.change(qty, { target: { value: "" } });
++    expect(qty.value).toBe("");
++    expect(screen.getAllByText("$0.00").length).toBeGreaterThan(0);
++    fireEvent.change(qty, { target: { value: "3" } });
++    expect(qty.value).toBe("3");
++    expect(screen.getAllByText("$150.00").length).toBeGreaterThanOrEqual(2);
++  });
++
++  it("adds and removes lines directly on the canvas", () => {
++    render(<Harness initial={baseInvoice()} />);
++    fireEvent.click(screen.getByText("Custom line"));
++    expect(screen.getByLabelText("Item 2 description")).toBeInTheDocument();
++    fireEvent.click(screen.getByLabelText("Remove item 2"));
++    expect(screen.queryByLabelText("Item 2 description")).toBeNull();
++  });
++
++  it("print / PDF output stays read-only (no inputs without slots)", () => {
++    const inv = baseInvoice();
++    render(<InvoiceDoc inv={inv} db={getDB()} />);
++    expect(screen.queryAllByRole("textbox")).toHaveLength(0);
++  });
++});
++
++describe("splitDeposit", () => {
++  it("always adds back up to the total", () => {
++    for (const [total, cur] of [
++      [99.99, "USD"],
++      [0.01, "USD"],
++      [12345, "KHR"],
++      [20.62, "USD"],
++    ] as const) {
++      const s = splitDeposit(total, cur);
++      expect(Math.round((s.deposit + s.balance) * 100)).toBe(
++        Math.round(total * (cur === "KHR" ? 100 : 100)),
++      );
++    }
++    expect(splitDeposit(99.99, "USD")).toEqual({ deposit: 50, balance: 49.99 });
++    expect(splitDeposit(12345, "KHR")).toEqual({
++      deposit: 6173,
++      balance: 6172,
++    });
++  });
++});
+diff --git a/src/components/rv/InvoiceCanvasEditor.tsx b/src/components/rv/InvoiceCanvasEditor.tsx
+new file mode 100644
+index 0000000..228afca
+--- /dev/null
++++ b/src/components/rv/InvoiceCanvasEditor.tsx
+@@ -0,0 +1,359 @@
++import { useEffect, useState, type ReactNode } from "react";
++import {
++  DndContext,
++  KeyboardSensor,
++  PointerSensor,
++  closestCenter,
++  useDraggable,
++  useDroppable,
++  useSensor,
++  useSensors,
++  type DragEndEvent,
++  type Modifier,
++} from "@dnd-kit/core";
++import { CSS } from "@dnd-kit/utilities";
++import { GripVertical, Plus, Trash2, Wand2 } from "lucide-react";
++import { ServicePicker } from "@/components/rv/ServicePicker";
++import {
++  lineTotal,
++  money,
++  type Currency,
++  type Item,
++  type Service,
++} from "@/lib/store";
++import { cn } from "@/lib/utils";
++
++/**
++ * Inline "edit on the paper" controls for the invoice canvas. They are passed
++ * to <InvoiceDoc slots={...}> so the paper looks the same as the printed page
++ * while every text/number on it is directly editable.
++ */
++
++const ghost =
++  "-mx-1 w-[calc(100%+0.5rem)] rounded border border-transparent bg-transparent px-1 py-0.5 outline-none transition-colors hover:border-[#d6d6d6] focus:border-[#c99a2e] focus:bg-[#fffbee] placeholder:text-[#b5b5b5]";
++
++/** Numeric field that lets the user clear / type "1." without fighting them. */
++export function NumField({
++  value,
++  onCommit,
++  max,
++  className,
++  label,
++}: {
++  value: number;
++  onCommit: (n: number) => void;
++  max?: number;
++  className?: string;
++  label: string;
++}) {
++  const [text, setText] = useState(String(value));
++  const [focused, setFocused] = useState(false);
++  useEffect(() => {
++    if (!focused) setText(String(value));
++  }, [value, focused]);
++  return (
++    <input
++      aria-label={label}
++      inputMode="decimal"
++      value={text}
++      onFocus={(e) => {
++        setFocused(true);
++        e.currentTarget.select();
++      }}
++      onBlur={() => {
++        setFocused(false);
++        setText(String(value));
++      }}
++      onChange={(e) => {
++        const t = e.target.value;
++        setText(t);
++        if (t.trim() === "") return onCommit(0);
++        const n = Number(t);
++        if (Number.isFinite(n)) {
++          const clamped = Math.max(0, max !== undefined ? Math.min(max, n) : n);
++          onCommit(clamped);
++        }
++      }}
++      className={cn(ghost, className)}
++    />
++  );
++}
++
++function ItemRow({
++  item,
++  index,
++  currency,
++  delivery,
++  onChange,
++  onRemove,
++}: {
++  item: Item;
++  index: number;
++  currency: Currency;
++  delivery: boolean;
++  onChange: (patch: Partial<Item>) => void;
++  onRemove: () => void;
++}) {
++  const {
++    attributes,
++    listeners,
++    setNodeRef: setDragRef,
++    transform,
++    isDragging,
++  } = useDraggable({ id: item.id });
++  const { setNodeRef: setDropRef, isOver } = useDroppable({ id: item.id });
++  const lines = Math.max(2, item.scope.split("\n").length);
++  return (
++    <tr
++      ref={(node) => {
++        setDragRef(node);
++        setDropRef(node);
++      }}
++      style={
++        transform ? { transform: CSS.Translate.toString(transform) } : undefined
++      }
++      className={cn(
++        "group align-top border-b border-[#eee]",
++        isOver && "bg-[#fffbee]",
++        isDragging && "relative z-20 bg-white opacity-70 shadow-xl",
++      )}
++    >
++      <td className="py-2.5">
++        <div>{String(index + 1).padStart(2, "0")}</div>
++        <div className="no-print mt-1 flex flex-col items-start gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
++          <button
++            type="button"
++            {...listeners}
++            {...attributes}
++            aria-label={`Drag item ${index + 1}`}
++            className="cursor-grab touch-none rounded p-0.5 text-[#999] hover:bg-[#eee] hover:text-[#333] active:cursor-grabbing"
++          >
++            <GripVertical className="h-3.5 w-3.5" />
++          </button>
++          <button
++            type="button"
++            onClick={onRemove}
++            aria-label={`Remove item ${index + 1}`}
++            className="rounded p-0.5 text-[#999] hover:bg-red-50 hover:text-red-600"
++          >
++            <Trash2 className="h-3.5 w-3.5" />
++          </button>
++        </div>
++      </td>
++      <td className="py-2.5 pr-3">
++        <input
++          aria-label={`Item ${index + 1} description`}
++          value={item.description}
++          placeholder="Item description"
++          onChange={(e) => onChange({ description: e.target.value })}
++          className={cn(ghost, "font-bold")}
++        />
++        <textarea
++          aria-label={`Item ${index + 1} scope of work`}
++          value={item.scope}
++          rows={lines}
++          placeholder={"Scope of work — one bullet per line"}
++          onChange={(e) => onChange({ scope: e.target.value })}
++          className={cn(ghost, "mt-1 resize-none")}
++        />
++        <div className="mt-1 flex items-center gap-1">
++          <span className="grey whitespace-nowrap">Timeline:</span>
++          <input
++            aria-label={`Item ${index + 1} timeline`}
++            value={item.timeline}
++            placeholder="e.g. 2 Days"
++            onChange={(e) => onChange({ timeline: e.target.value })}
++            className={cn(ghost, "max-w-[40mm]")}
++          />
++        </div>
++      </td>
++      <td className="py-2.5 text-center">
++        <NumField
++          label={`Item ${index + 1} quantity`}
++          value={item.qty}
++          onCommit={(n) => onChange({ qty: n })}
++          className="text-center"
++        />
++      </td>
++      {!delivery && (
++        <>
++          <td className="py-2.5 text-right">
++            <NumField
++              label={`Item ${index + 1} price`}
++              value={item.price}
++              onCommit={(n) => onChange({ price: n })}
++              className="text-right"
++            />
++          </td>
++          <td className="py-2.5 text-right font-semibold">
++            {money(lineTotal(item, currency), currency)}
++          </td>
++        </>
++      )}
++    </tr>
++  );
++}
++
++/**
++ * Drag-and-drop provider. It must wrap the whole paper (not the <tbody>):
++ * dnd-kit renders hidden helper <div>s that are invalid inside a table.
++ */
++export function CanvasDndProvider({
++  items,
++  scale,
++  onReorder,
++  children,
++}: {
++  items: Item[];
++  /** Canvas zoom, so drag distance matches the pointer on a scaled page. */
++  scale: number;
++  onReorder: (fromIndex: number, toIndex: number) => void;
++  children: ReactNode;
++}) {
++  const sensors = useSensors(
++    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
++    useSensor(KeyboardSensor),
++  );
++  const unscale: Modifier = ({ transform }) => ({
++    ...transform,
++    x: transform.x / scale,
++    y: transform.y / scale,
++  });
++  const onDragEnd = (e: DragEndEvent) => {
++    if (!e.over || e.active.id === e.over.id) return;
++    const from = items.findIndex((it) => it.id === String(e.active.id));
++    const to = items.findIndex((it) => it.id === String(e.over?.id));
++    if (from >= 0 && to >= 0) onReorder(from, to);
++  };
++  return (
++    <DndContext
++      sensors={sensors}
++      collisionDetection={closestCenter}
++      modifiers={[unscale]}
++      onDragEnd={onDragEnd}
++    >
++      {children}
++    </DndContext>
++  );
++}
++
++/** Editable <tr> rows; render inside <CanvasDndProvider>. */
++export function CanvasItemRows({
++  items,
++  currency,
++  delivery,
++  onChange,
++  onRemove,
++}: {
++  items: Item[];
++  currency: Currency;
++  delivery: boolean;
++  onChange: (id: string, patch: Partial<Item>) => void;
++  onRemove: (id: string) => void;
++}) {
++  return (
++    <>
++      {items.map((it, i) => (
++        <ItemRow
++          key={it.id}
++          item={it}
++          index={i}
++          currency={currency}
++          delivery={delivery}
++          onChange={(patch) => onChange(it.id, patch)}
++          onRemove={() => onRemove(it.id)}
++        />
++      ))}
++    </>
++  );
++}
++
++export function CanvasAddLine({
++  services,
++  onPickService,
++  onAddBlank,
++}: {
++  services: Service[];
++  onPickService: (s: Service) => void;
++  onAddBlank: () => void;
++}) {
++  return (
++    <div className="no-print mt-2 flex flex-wrap items-center gap-2">
++      <div className="min-w-[180px]">
++        <ServicePicker
++          services={services}
++          triggerLabel="+ Add from services"
++          title="Add service to document"
++          onSelect={onPickService}
++        />
++      </div>
++      <button
++        type="button"
++        onClick={onAddBlank}
++        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-dashed border-[#c99a2e] px-3 text-[9pt] font-medium text-[#8a6a1c] hover:bg-[#fffbee]"
++      >
++        <Plus className="h-3.5 w-3.5" />
++        Custom line
++      </button>
++    </div>
++  );
++}
++
++export function CanvasDiscountLabel({
++  value,
++  onCommit,
++}: {
++  value: number;
++  onCommit: (n: number) => void;
++}) {
++  return (
++    <span className="flex items-center">
++      Discount (
++      <NumField
++        label="Discount percent"
++        value={value}
++        max={100}
++        onCommit={onCommit}
++        className="mx-0 !w-9 text-center"
++      />
++      %)
++    </span>
++  );
++}
++
++export function CanvasNotes({
++  value,
++  onChange,
++  onWrite,
++  busy,
++}: {
++  value: string;
++  onChange: (v: string) => void;
++  onWrite: () => void;
++  busy: boolean;
++}) {
++  return (
++    <div className="mt-2">
++      <div className="flex items-center justify-between gap-2">
++        <b>Notes:</b>
++        <button
++          type="button"
++          onClick={onWrite}
++          disabled={busy}
++          className="no-print inline-flex items-center gap-1 rounded-md border border-[#c99a2e]/50 px-2 py-0.5 text-[8pt] font-medium text-[#8a6a1c] hover:bg-[#fffbee] disabled:opacity-60"
++        >
++          <Wand2 className="h-3 w-3" />
++          {busy ? "Writing…" : value.trim() ? "Polish note" : "Write note"}
++        </button>
++      </div>
++      <textarea
++        aria-label="Document notes"
++        value={value}
++        rows={Math.max(2, value.split("\n").length)}
++        placeholder="Add a note for the client…"
++        onChange={(e) => onChange(e.target.value)}
++        className={cn(ghost, "mt-0.5 resize-none")}
++      />
++    </div>
++  );
++}
+diff --git a/src/components/rv/InvoiceDoc.tsx b/src/components/rv/InvoiceDoc.tsx
+index cc6d88d..554c19a 100644
+--- a/src/components/rv/InvoiceDoc.tsx
++++ b/src/components/rv/InvoiceDoc.tsx
+@@ -1,3 +1,5 @@
++import type { ReactNode } from "react";
++import { splitDeposit } from "@/lib/money";
+ import {
+   documentKind,
+   invoiceTotals,
+@@ -12,7 +14,30 @@ import { AgreementDoc } from "./AgreementDoc";
+ import { DocumentSignatures } from "./DocumentSignatures";
+ import { KHQRCard } from "./KHQRCard";
+ 
+-export function InvoiceDoc({ inv, db }: { inv: Invoice; db: DB }) {
++/**
++ * Optional replacement regions so the editor can render inputs in place of
++ * static text. Print / PDF / share never pass these, so output is unchanged.
++ */
++export interface InvoiceDocSlots {
++  /** `<tr>` rows that replace the static item rows. */
++  items?: ReactNode;
++  /** Rendered right under the items table (add-line buttons). */
++  afterItems?: ReactNode;
++  /** Replaces the "Discount (x%)" label. */
++  discountLabel?: ReactNode;
++  /** Replaces the static notes paragraph. */
++  notes?: ReactNode;
++}
++
++export function InvoiceDoc({
++  inv,
++  db,
++  slots,
++}: {
++  inv: Invoice;
++  db: DB;
++  slots?: InvoiceDocSlots | undefined;
++}) {
+   const s = db.settings;
+   const c = db.clients.find((x) => x.id === inv.clientId);
+   const p = db.projects.find((x) => x.id === inv.projectId);
+@@ -124,47 +149,49 @@ export function InvoiceDoc({ inv, db }: { inv: Invoice; db: DB }) {
+             </tr>
+           </thead>
+           <tbody>
+-            {inv.items.map((it, i) => (
+-              <tr key={it.id} className="align-top border-b border-[#eee]">
+-                <td className="py-2.5">{String(i + 1).padStart(2, "0")}</td>
+-                <td className="py-2.5 pr-3">
+-                  <b>{it.description || "—"}</b>
+-                  {it.scope.trim() && (
+-                    <>
+-                      <div className="mt-1 grey text-[8.5pt]">
+-                        Scope of work
++            {slots?.items ??
++              inv.items.map((it, i) => (
++                <tr key={it.id} className="align-top border-b border-[#eee]">
++                  <td className="py-2.5">{String(i + 1).padStart(2, "0")}</td>
++                  <td className="py-2.5 pr-3">
++                    <b>{it.description || "—"}</b>
++                    {it.scope.trim() && (
++                      <>
++                        <div className="mt-1 grey text-[8.5pt]">
++                          Scope of work
++                        </div>
++                        <ul className="list-disc pl-4">
++                          {it.scope
++                            .split("\n")
++                            .filter(Boolean)
++                            .map((l, k) => (
++                              <li key={k}>{l}</li>
++                            ))}
++                        </ul>
++                      </>
++                    )}
++                    {it.timeline && (
++                      <div className="mt-1">
++                        <span className="grey">Timeline:</span> {it.timeline}
+                       </div>
+-                      <ul className="list-disc pl-4">
+-                        {it.scope
+-                          .split("\n")
+-                          .filter(Boolean)
+-                          .map((l, k) => (
+-                            <li key={k}>{l}</li>
+-                          ))}
+-                      </ul>
++                    )}
++                  </td>
++                  <td className="py-2.5 text-center">{it.qty}</td>
++                  {!delivery && (
++                    <>
++                      <td className="py-2.5 text-right">
++                        {money(it.price, cur)}
++                      </td>
++                      <td className="py-2.5 text-right font-semibold">
++                        {money(lineTotal(it, cur), cur)}
++                      </td>
+                     </>
+                   )}
+-                  {it.timeline && (
+-                    <div className="mt-1">
+-                      <span className="grey">Timeline:</span> {it.timeline}
+-                    </div>
+-                  )}
+-                </td>
+-                <td className="py-2.5 text-center">{it.qty}</td>
+-                {!delivery && (
+-                  <>
+-                    <td className="py-2.5 text-right">
+-                      {money(it.price, cur)}
+-                    </td>
+-                    <td className="py-2.5 text-right font-semibold">
+-                      {money(lineTotal(it, cur), cur)}
+-                    </td>
+-                  </>
+-                )}
+-              </tr>
+-            ))}
++                </tr>
++              ))}
+           </tbody>
+         </table>
++        {slots?.afterItems}
+         {inv.images.length > 0 && (
+           <div className="mt-4 flex gap-2">
+             {inv.images.map((im) => (
+@@ -217,11 +244,12 @@ export function InvoiceDoc({ inv, db }: { inv: Invoice; db: DB }) {
+                 </ul>
+               </>
+             )}
+-            {inv.notes && (
+-              <p className="mt-2">
+-                <b>Notes:</b> {inv.notes}
+-              </p>
+-            )}
++            {slots?.notes ??
++              (inv.notes && (
++                <p className="mt-2">
++                  <b>Notes:</b> {inv.notes}
++                </p>
++              ))}
+           </div>
+           {!delivery && (
+             <div className="w-[62mm] shrink-0 space-y-1">
+@@ -230,7 +258,9 @@ export function InvoiceDoc({ inv, db }: { inv: Invoice; db: DB }) {
+                 <span>{money(t.subtotal, cur)}</span>
+               </div>
+               <div className="flex justify-between">
+-                <span>Discount ({inv.discount || 0}%)</span>
++                {slots?.discountLabel ?? (
++                  <span>Discount ({inv.discount || 0}%)</span>
++                )}
+                 <span>
+                   {t.discountAmt
+                     ? "−" + money(t.discountAmt, cur)
+@@ -276,14 +306,21 @@ export function InvoiceDoc({ inv, db }: { inv: Invoice; db: DB }) {
+                 )}
+               {inv.showSchedule && v.totalPaid <= 0.005 && (
+                 <div className="text-[8pt] grey">
+-                  <div className="flex justify-between">
+-                    <span>50% deposit</span>
+-                    <span>{money(t.total / 2, cur)}</span>
+-                  </div>
+-                  <div className="flex justify-between">
+-                    <span>50% balance</span>
+-                    <span>{money(t.total / 2, cur)}</span>
+-                  </div>
++                  {(() => {
++                    const split = splitDeposit(t.total, cur);
++                    return (
++                      <>
++                        <div className="flex justify-between">
++                          <span>50% deposit</span>
++                          <span>{money(split.deposit, cur)}</span>
++                        </div>
++                        <div className="flex justify-between">
++                          <span>50% balance</span>
++                          <span>{money(split.balance, cur)}</span>
++                        </div>
++                      </>
++                    );
++                  })()}
+                 </div>
+               )}
+             </div>
+diff --git a/src/hooks/useMediaQuery.ts b/src/hooks/useMediaQuery.ts
+new file mode 100644
+index 0000000..e8c9afb
+--- /dev/null
++++ b/src/hooks/useMediaQuery.ts
+@@ -0,0 +1,18 @@
++import { useSyncExternalStore } from "react";
++
++/** Reactive CSS media query. Returns `fallback` during SSR / first paint. */
++export function useMediaQuery(query: string, fallback = false): boolean {
++  return useSyncExternalStore(
++    (notify) => {
++      if (typeof window === "undefined" || !window.matchMedia) return () => {};
++      const mql = window.matchMedia(query);
++      mql.addEventListener("change", notify);
++      return () => mql.removeEventListener("change", notify);
++    },
++    () =>
++      typeof window !== "undefined" && window.matchMedia
++        ? window.matchMedia(query).matches
++        : fallback,
++    () => fallback,
++  );
++}
+diff --git a/src/lib/money.ts b/src/lib/money.ts
+index 92f303d..47307be 100644
+--- a/src/lib/money.ts
++++ b/src/lib/money.ts
+@@ -211,3 +211,20 @@ export function buildMinorFxSnapshot(params: {
+     usdMinor,
+   };
+ }
++
++/**
++ * Split a total into a deposit (rounded half-up to the smallest unit) and the
++ * balance, so deposit + balance always equals the total exactly.
++ */
++export function splitDeposit(
++  total: number,
++  currency: MoneyCurrency,
++  ratio = 0.5,
++): { deposit: number; balance: number } {
++  const totalMinor = toMinorUnits(total, currency);
++  const depositMinor = Math.round(totalMinor * Math.min(1, Math.max(0, ratio)));
++  return {
++    deposit: fromMinorUnits(depositMinor, currency),
++    balance: fromMinorUnits(totalMinor - depositMinor, currency),
++  };
++}
+diff --git a/src/routes/invoices.$id.tsx b/src/routes/invoices.$id.tsx
+index 8c3fc59..957d05d 100644
+--- a/src/routes/invoices.$id.tsx
++++ b/src/routes/invoices.$id.tsx
+@@ -18,15 +18,13 @@ import {
+   CheckCircle2,
+   ChevronDown,
+   ChevronUp,
+-  Copy,
+   Download,
+-  Eye,
+-  EyeOff,
+   FilePlus2,
+   FileText,
+   GripVertical,
+   ImagePlus,
+   Maximize2,
++  MoreHorizontal,
+   Pencil,
+   Plus,
+   Share2,
+@@ -35,7 +33,16 @@ import {
+   Wallet,
+   Wand2,
+ } from "lucide-react";
+-import { InvoiceDoc } from "@/components/rv/InvoiceDoc";
++import { InvoiceDoc, type InvoiceDocSlots } from "@/components/rv/InvoiceDoc";
++import {
++  CanvasAddLine,
++  CanvasDndProvider,
++  CanvasDiscountLabel,
++  CanvasItemRows,
++  CanvasNotes,
++} from "@/components/rv/InvoiceCanvasEditor";
++import { useMediaQuery } from "@/hooks/useMediaQuery";
++import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+ import { BakongPayActions, KHQRCard } from "@/components/rv/KHQRCard";
+ import { PaymentEditorDrawer } from "@/components/rv/PaymentEditorDrawer";
+ import { ProjectWorkflowPipeline } from "@/components/rv/ProjectWorkflowPipeline";
+@@ -130,7 +137,13 @@ export const Route = createFileRoute("/invoices/$id")({
+ });
+ 
+ type SectionKey =
+-  "details" | "signatures" | "items" | "photos" | "totals" | "payments";
++  | "details"
++  | "signatures"
++  | "items"
++  | "photos"
++  | "totals"
++  | "payments"
++  | "options";
+ 
+ const DEFAULT_SECTION_ORDER: readonly SectionKey[] = [
+   "details",
+@@ -211,20 +224,6 @@ function makeNew(search: {
+   };
+ }
+ 
+-function normalizeSectionOrder(raw?: string[]): SectionKey[] {
+-  const valid = new Set<SectionKey>(DEFAULT_SECTION_ORDER);
+-  const result: SectionKey[] = [];
+-  for (const key of raw ?? []) {
+-    if (valid.has(key as SectionKey) && !result.includes(key as SectionKey)) {
+-      result.push(key as SectionKey);
+-    }
+-  }
+-  for (const key of DEFAULT_SECTION_ORDER) {
+-    if (!result.includes(key)) result.push(key);
+-  }
+-  return result;
+-}
+-
+ function Editor() {
+   const { id } = Route.useParams();
+   const search = Route.useSearch();
+@@ -237,6 +236,8 @@ function Editor() {
+   }, [stored]);
+ 
+   const [tab, setTab] = useState<"form" | "preview">("form");
++  const isDesktop = useMediaQuery("(min-width: 1024px)");
++  const [canvasScale, setCanvasScale] = useState(1);
+   const [canvasZoom, setCanvasZoom] = useState<CanvasZoom>("fit");
+   const [paymentDrawerState, setPaymentDrawerState] = useState<{
+     payment: Payment;
+@@ -249,27 +250,19 @@ function Editor() {
+ 
+   const [openSections, setOpenSections] = useState<Record<SectionKey, boolean>>(
+     {
+-      details: true,
++      // Saved documents open with details collapsed (the summary line shows
++      // client + due date); new documents need them filled in first.
++      details: !stored,
+       signatures: kind === "Agreement" || kind === "Delivery note",
+       items: true,
+       photos: false,
+       totals: true,
+       payments: true,
++      options: true,
+     },
+   );
+   const toggleSection = (key: SectionKey) =>
+     setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
+-  const setAllSections = (open: boolean) =>
+-    setOpenSections({
+-      details: open,
+-      signatures: open,
+-      items: open,
+-      photos: open,
+-      totals: open,
+-      payments: open,
+-    });
+-  const anyClosed = Object.values(openSections).some((x) => !x);
+-
+   const resetKey = `${id}|${search.kind ?? ""}|${search.client ?? ""}|${search.project ?? ""}|${search.service ?? ""}`;
+   const prevResetKeyRef = useRef<string>(resetKey);
+   useEffect(() => {
+@@ -354,20 +347,6 @@ function Editor() {
+     useSensor(KeyboardSensor),
+   );
+ 
+-  const sectionOrder = useMemo(
+-    () => normalizeSectionOrder(draft.sectionOrder),
+-    [draft.sectionOrder],
+-  );
+-
+-  const handleSectionDragEnd = (event: DragEndEvent) => {
+-    const { active, over } = event;
+-    if (!over || active.id === over.id) return;
+-    const fromIdx = sectionOrder.indexOf(String(active.id) as SectionKey);
+-    const toIdx = sectionOrder.indexOf(String(over.id) as SectionKey);
+-    if (fromIdx < 0 || toIdx < 0) return;
+-    up({ sectionOrder: arrayMove(sectionOrder, fromIdx, toIdx) });
+-  };
+-
+   const handleItemDragEnd = (event: DragEndEvent) => {
+     const { active, over } = event;
+     if (!over || active.id === over.id) return;
+@@ -411,6 +390,84 @@ function Editor() {
+     });
+   };
+ 
++  /** One "write note" action: Gemini if reachable, local template otherwise. */
++  const writeNote = async () => {
++    setDraftBusy("notes");
++    const ctx = {
++      docNo: draft.no,
++      clientName: client?.name,
++      projectName: project?.name,
++      amountFormatted: money(v.total, draft.currency),
++      balanceFormatted: money(v.balance, draft.currency),
++      dueDate: draft.due,
++      currency: draft.currency,
++    };
++    try {
++      const res = await requestDraftWithGemini({
++        kind:
++          kind === "Quotation"
++            ? "quotation-notes"
++            : kind === "Invoice" && v.balance > 0.005
++              ? "payment-reminder"
++              : "invoice-notes",
++        ...ctx,
++        existingText: draft.notes,
++      });
++      up({ notes: res.text });
++    } catch {
++      const local = buildLocalDraft(
++        {
++          kind: kind === "Quotation" ? "quotation-notes" : "invoice-notes",
++          ...ctx,
++        },
++        db,
++      );
++      up({ notes: local.text });
++      toast.message("AI unavailable — used a local note template.");
++    } finally {
++      setDraftBusy(null);
++    }
++  };
++
++  const markSent = () => {
++    const prevDoc = stored;
++    const saved = save({
++      sent: true,
++      ...(kind === "Quotation" && !draft.followUp
++        ? { followUp: addDays(today(), 3) }
++        : {}),
++    });
++    if (!saved) return;
++    if (prevDoc) {
++      showUndoToast(
++        "Marked as sent",
++        () => setDB((d) => saveDocument(d, prevDoc)),
++        { variant: "success" },
++      );
++    } else {
++      toast.success("Marked as sent");
++    }
++  };
++
++  const markDelivered = () => {
++    const prevDoc = stored;
++    const saved = save({
++      sent: true,
++      response: "Accepted",
++      confirmedOn: draft.confirmedOn || today(),
++    });
++    if (!saved) return;
++    if (prevDoc) {
++      showUndoToast(
++        "Marked delivered & project updated",
++        () => setDB((d) => saveDocument(d, prevDoc)),
++        { variant: "success" },
++      );
++    } else {
++      toast.success("Marked delivered & project updated");
++    }
++  };
++
+   const addImages = async (files: FileList | null) => {
+     if (!files) return;
+     const room = 6 - draft.images.length;
+@@ -555,15 +612,6 @@ function Editor() {
+     );
+   };
+ 
+-  const sectionLabels: Record<SectionKey, string> = {
+-    details: "Details",
+-    signatures: "Signature",
+-    items: `Items (${draft.items.length})`,
+-    photos: `Photos (${draft.images.length})`,
+-    totals: "Totals",
+-    payments: `Payments (${pays.length})`,
+-  };
+-
+   const renderSectionCard = (key: SectionKey) => {
+     switch (key) {
+       case "details":
+@@ -1185,6 +1233,48 @@ function Editor() {
+           </Glass>
+         );
+ 
++      case "options":
++        return (
++          <Glass key="options" className="p-4">
++            <p className="label-mono mb-2.5">Show on document</p>
++            <div className="grid gap-2">
++              {(
++                [
++                  ...(kind === "Delivery note"
++                    ? []
++                    : ([
++                        ["showSchedule", "50% deposit / 50% balance amounts"],
++                        ["includeTerms", "Design terms"],
++                        ["includeRates", "Extra service rates"],
++                      ] as const)),
++                ] as readonly (readonly [
++                  "showSchedule" | "includeTerms" | "includeRates",
++                  string,
++                ])[]
++              ).map(([k, l]) => (
++                <label
++                  key={k}
++                  className="flex min-h-[36px] cursor-pointer items-center gap-3 text-sm"
++                >
++                  <input
++                    type="checkbox"
++                    className="h-4 w-4 accent-[var(--primary)]"
++                    checked={draft[k]}
++                    onChange={(e) => up({ [k]: e.target.checked })}
++                  />
++                  {l}
++                </label>
++              ))}
++            </div>
++            {draft.currency === "KHR" && (
++              <p className="mt-2 text-xs text-muted-foreground">
++                Rate 1 USD ={" "}
++                {safeKhrRate(draft.exchangeRate ?? db.settings.khrRate)} KHR
++              </p>
++            )}
++          </Glass>
++        );
++
+       case "totals":
+         return (
+           <Glass key="totals" className="p-4">
+@@ -1213,82 +1303,19 @@ function Editor() {
+                         value={draft.notes}
+                         onChange={(e) => up({ notes: e.target.value })}
+                       />
+-                      <div className="flex flex-wrap items-center gap-1.5">
+-                        <button
+-                          type="button"
+-                          onClick={() => {
+-                            const draftKind: DraftKind =
+-                              kind === "Quotation"
+-                                ? "quotation-notes"
+-                                : "invoice-notes";
+-                            const res = buildLocalDraft(
+-                              {
+-                                kind: draftKind,
+-                                docNo: draft.no,
+-                                clientName: client?.name,
+-                                projectName: project?.name,
+-                                amountFormatted: money(v.total, draft.currency),
+-                                balanceFormatted: money(
+-                                  v.balance,
+-                                  draft.currency,
+-                                ),
+-                                dueDate: draft.due,
+-                                currency: draft.currency,
+-                              },
+-                              db,
+-                            );
+-                            up({ notes: res.text });
+-                          }}
+-                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-primary/35 bg-primary/10 px-2.5 text-xs font-medium text-primary hover:bg-primary/15"
+-                        >
+-                          <Wand2 className="h-3 w-3" />
+-                          <span>Suggest note</span>
+-                        </button>
+-                        <button
+-                          type="button"
+-                          disabled={draftBusy === "notes"}
+-                          onClick={async () => {
+-                            setDraftBusy("notes");
+-                            try {
+-                              const res = await requestDraftWithGemini({
+-                                kind:
+-                                  kind === "Quotation"
+-                                    ? "quotation-notes"
+-                                    : kind === "Invoice" && v.balance > 0.005
+-                                      ? "payment-reminder"
+-                                      : "invoice-notes",
+-                                docNo: draft.no,
+-                                clientName: client?.name,
+-                                projectName: project?.name,
+-                                amountFormatted: money(v.total, draft.currency),
+-                                balanceFormatted: money(
+-                                  v.balance,
+-                                  draft.currency,
+-                                ),
+-                                dueDate: draft.due,
+-                                currency: draft.currency,
+-                                existingText: draft.notes,
+-                              });
+-                              up({ notes: res.text });
+-                              toast.success("AI draft applied");
+-                            } catch (err) {
+-                              toast.error(
+-                                err instanceof Error
+-                                  ? err.message
+-                                  : "AI draft unavailable right now.",
+-                              );
+-                            } finally {
+-                              setDraftBusy(null);
+-                            }
+-                          }}
+-                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 text-xs font-medium text-foreground hover:border-primary/45 disabled:opacity-50"
+-                        >
+-                          <Wand2 className="h-3 w-3 text-primary" />
+-                          <span>
+-                            {draftBusy === "notes" ? "Polishing…" : "AI polish"}
+-                          </span>
+-                        </button>
+-                      </div>
++                      <button
++                        type="button"
++                        disabled={draftBusy === "notes"}
++                        onClick={() => void writeNote()}
++                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 text-xs font-medium text-primary disabled:opacity-60"
++                      >
++                        <Wand2 className="h-3.5 w-3.5" />
++                        {draftBusy === "notes"
++                          ? "Writing…"
++                          : draft.notes.trim()
++                            ? "Polish note"
++                            : "Write note"}
++                      </button>
+                     </div>
+                   </F>
+                 </div>
+@@ -1428,7 +1455,7 @@ function Editor() {
+                 </div>
+ 
+                 {/* Payment Mode & Status Override */}
+-                <div className="grid gap-3 sm:grid-cols-2">
++                <div className="grid gap-3">
+                   <F label="Payment structure">
+                     <Sel
+                       value={draft.paymentMode ?? "standard"}
+@@ -1446,18 +1473,25 @@ function Editor() {
+                       }))}
+                     />
+                   </F>
+-                  <F label="Payment status display">
+-                    <Sel
+-                      value={draft.paymentStatusOverride ?? "Auto"}
+-                      onChange={(val) =>
+-                        up({
+-                          paymentStatusOverride: val as PaymentStatusOverride,
+-                        })
+-                      }
+-                      options={[...PAYMENT_STATUS_OVERRIDES]}
+-                    />
+-                  </F>
+                 </div>
++                <details className="rounded-xl border border-border/70 px-3 py-2 text-xs">
++                  <summary className="cursor-pointer text-muted-foreground">
++                    Advanced: override status label
++                  </summary>
++                  <div className="mt-2">
++                    <F label="Payment status display (does not change money)">
++                      <Sel
++                        value={draft.paymentStatusOverride ?? "Auto"}
++                        onChange={(val) =>
++                          up({
++                            paymentStatusOverride: val as PaymentStatusOverride,
++                          })
++                        }
++                        options={[...PAYMENT_STATUS_OVERRIDES]}
++                      />
++                    </F>
++                  </div>
++                </details>
+ 
+                 {/* Recorded Payments List */}
+                 {isNew ? (
+@@ -1545,48 +1579,24 @@ function Editor() {
+     }
+   };
+ 
++  // Desktop edits text directly on the paper, so the side panel only keeps
++  // settings. Phones (and Agreements, which render a different document)
++  // keep the full form because a scaled A4 page is not tappable.
++  const inlineEdit = isDesktop && kind !== "Agreement";
++  const panelSections: SectionKey[] = inlineEdit
++    ? isInvoice(draft)
++      ? ["details", "payments", "options", "signatures", "photos"]
++      : ["details", "options", "signatures", "photos"]
++    : isInvoice(draft)
++      ? ["details", "items", "totals", "payments", "signatures", "photos"]
++      : ["details", "items", "totals", "signatures", "photos"];
++
+   const leftInspector = (
+     <div className="space-y-3.5">
+-      {/* Reorderable Bento Section Bar */}
+-      <div className="glass rounded-2xl px-3.5 py-2.5">
+-        <div className="mb-2 flex items-center justify-between gap-2">
+-          <span className="label-mono">
+-            Bento Inspector Sections (drag to reorder)
+-          </span>
+-          <button
+-            type="button"
+-            onClick={() => setAllSections(anyClosed)}
+-            className="shrink-0 rounded-lg border border-border px-2.5 py-1 text-[0.7rem] font-medium text-muted-foreground hover:border-primary/40 hover:text-foreground"
+-          >
+-            {anyClosed ? "Show all" : "Hide all"}
+-          </button>
+-        </div>
+-        <DndContext
+-          sensors={dndSensors}
+-          collisionDetection={closestCenter}
+-          onDragEnd={handleSectionDragEnd}
+-        >
+-          <div className="flex flex-wrap items-center gap-1.5">
+-            {sectionOrder
+-              .filter((k) => k !== "payments" || isInvoice(draft))
+-              .map((key) => (
+-                <DraggableSectionChip
+-                  key={key}
+-                  sectionKey={key}
+-                  label={sectionLabels[key]}
+-                  active={openSections[key]}
+-                  onToggle={() => toggleSection(key)}
+-                />
+-              ))}
+-          </div>
+-        </DndContext>
+-      </div>
+-
+-      {/* Render Bento Cards in Dragged Order */}
+-      {sectionOrder.map(renderSectionCard)}
++      {panelSections.map(renderSectionCard)}
+ 
+       {/* Bakong KHQR Pay Block */}
+-      {kind === "Invoice" && (
++      {kind === "Invoice" && v.balance > 0.005 && (
+         <Glass className="flex flex-wrap items-center justify-between gap-4 p-4">
+           <div className="min-w-0 flex-1 space-y-1">
+             <p className="label-mono">Bakong KHQR pay block</p>
+@@ -1708,24 +1718,6 @@ function Editor() {
+     </div>
+   );
+ 
+-  const sortedDocuments = useMemo(() => {
+-    const clientMap = new Map(db.clients.map((c) => [c.id, c.name]));
+-    return [...db.invoices]
+-      .sort(
+-        (a, b) => b.issue.localeCompare(a.issue) || b.no.localeCompare(a.no),
+-      )
+-      .slice(0, 80)
+-      .map((doc) => {
+-        const docKind = documentKind(doc);
+-        const docClient = clientMap.get(doc.clientId) || "No client";
+-        const docTotal = invoiceView(doc, db).total;
+-        return {
+-          value: doc.id,
+-          label: `${doc.no} · ${docKind} · ${docClient} (${money(docTotal, doc.currency)})`,
+-        };
+-      });
+-  }, [db]);
+-
+   const switchNewKind = (k: DocumentType) => {
+     up({
+       kind: k,
+@@ -1756,6 +1748,106 @@ function Editor() {
+     return Math.max(0, v.total - otherPaid);
+   }, [db.payments, draft.id, paymentDrawerState, v.total]);
+ 
++  // One primary "what happens next" button, based on where the document is.
++  let nextAction: {
++    label: string;
++    onClick: () => void;
++    icon: typeof Wallet;
++  } | null = null;
++  if (kind === "Quotation" && !isNew) {
++    nextAction = {
++      label: "Accept & issue invoice",
++      onClick: () => acceptAndConvert("Invoice"),
++      icon: CheckCircle2,
++    };
++  } else if (kind === "Agreement" && !isNew) {
++    nextAction = {
++      label: "Signed → issue invoice",
++      onClick: () => acceptAndConvert("Invoice"),
++      icon: CheckCircle2,
++    };
++  } else if (kind === "Invoice" && !isNew) {
++    nextAction = !draft.sent
++      ? { label: "Mark as sent", onClick: markSent, icon: Share2 }
++      : v.balance > 0.005
++        ? {
++            label: "Record payment",
++            onClick: () => openNewPaymentDrawer(),
++            icon: Wallet,
++          }
++        : {
++            label: "Issue delivery note",
++            onClick: () => acceptAndConvert("Delivery note"),
++            icon: FilePlus2,
++          };
++  } else if (kind === "Delivery note" && draft.response !== "Accepted") {
++    nextAction = {
++      label: "Mark delivered",
++      onClick: markDelivered,
++      icon: CheckCircle2,
++    };
++  } else if (isNew && !draft.sent && kind !== "Delivery note") {
++    nextAction = null;
++  }
++  const showRecordPaymentToo =
++    kind === "Invoice" &&
++    !isNew &&
++    !draft.sent &&
++    v.balance > 0.005 &&
++    nextAction?.label !== "Record payment";
++
++  const editSlots: InvoiceDocSlots | undefined = inlineEdit
++    ? {
++        items: (
++          <CanvasItemRows
++            items={draft.items}
++            currency={draft.currency}
++            delivery={kind === "Delivery note"}
++            onChange={upItem}
++            onRemove={(itemId) =>
++              up({ items: draft.items.filter((x) => x.id !== itemId) })
++            }
++          />
++        ),
++        afterItems: (
++          <CanvasAddLine
++            services={db.services}
++            onPickService={(svc) =>
++              up({
++                items: [
++                  ...draft.items.filter((x) => x.description || x.price),
++                  serviceItem(
++                    svc,
++                    draft.currency,
++                    safeKhrRate(draft.exchangeRate ?? db.settings.khrRate),
++                  ),
++                ],
++              })
++            }
++            onAddBlank={() => up({ items: [...draft.items, blankItem()] })}
++          />
++        ),
++        ...(kind !== "Delivery note"
++          ? {
++              discountLabel: (
++                <CanvasDiscountLabel
++                  value={draft.discount}
++                  onCommit={(n) => up({ discount: n })}
++                />
++              ),
++            }
++          : {}),
++        notes: (
++          <CanvasNotes
++            value={draft.notes}
++            onChange={(notes) => up({ notes })}
++            onWrite={() => void writeNote()}
++            busy={draftBusy === "notes"}
++          />
++        ),
++      }
++    : undefined;
++
+   return (
+     <>
+       {/* Workspace Header */}
+@@ -1853,91 +1945,6 @@ function Editor() {
+         </div>
+       </div>
+ 
+-      {/* Document Switcher + Module Strip */}
+-      <Glass className="no-print mb-3 p-3 sm:p-3.5">
+-        <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
+-          <div className="flex flex-wrap items-center gap-2">
+-            <div className="w-full min-w-[240px] sm:w-80">
+-              <Sel
+-                value={isNew ? "" : draft.id}
+-                placeholder="Switch to another studio document…"
+-                options={sortedDocuments}
+-                onChange={(targetId) => {
+-                  if (!targetId || targetId === draft.id) return;
+-                  nav({ to: "/invoices/$id", params: { id: targetId } });
+-                }}
+-              />
+-            </div>
+-
+-            {kind === "Quotation" && (
+-              <>
+-                <Btn
+-                  variant="gold"
+-                  onClick={() => acceptAndConvert("Agreement")}
+-                  className="text-xs"
+-                >
+-                  <CheckCircle2 className="h-3.5 w-3.5" />
+-                  Win client: Agreement
+-                </Btn>
+-                <Btn
+-                  onClick={() => acceptAndConvert("Invoice")}
+-                  className="text-xs"
+-                >
+-                  Accept & Issue Invoice
+-                </Btn>
+-              </>
+-            )}
+-            {kind === "Agreement" && (
+-              <Btn
+-                variant="gold"
+-                onClick={() => acceptAndConvert("Invoice")}
+-                className="text-xs"
+-              >
+-                <CheckCircle2 className="h-3.5 w-3.5" />
+-                Signed & Issue Invoice
+-              </Btn>
+-            )}
+-            {kind === "Invoice" && !isNew && (
+-              <Btn
+-                onClick={() => acceptAndConvert("Delivery note")}
+-                className="text-xs"
+-              >
+-                Issue Delivery Note
+-              </Btn>
+-            )}
+-            {kind === "Delivery note" && draft.response !== "Accepted" && (
+-              <Btn
+-                variant="gold"
+-                onClick={() => {
+-                  const prevDoc = stored;
+-                  if (
+-                    save({
+-                      sent: true,
+-                      response: "Accepted",
+-                      confirmedOn: draft.confirmedOn || today(),
+-                    })
+-                  ) {
+-                    if (prevDoc) {
+-                      showUndoToast(
+-                        "Marked delivered & project updated",
+-                        () => setDB((d) => saveDocument(d, prevDoc)),
+-                        { variant: "success" },
+-                      );
+-                    } else {
+-                      toast.success("Marked delivered & project updated");
+-                    }
+-                  }
+-                }}
+-                className="text-xs"
+-              >
+-                <CheckCircle2 className="h-3.5 w-3.5" />
+-                Mark Delivered & Received
+-              </Btn>
+-            )}
+-          </div>
+-        </div>
+-      </Glass>
+-
+       {/* Connected Freelance Project 11-Step Workflow Strip */}
+       {project && (
+         <div className="no-print mb-4">
+@@ -1972,7 +1979,7 @@ function Editor() {
+         </div>
+       )}
+ 
+-      {/* Action Toolbar */}
++      {/* Action bar: one clear next step, everything else tucked away */}
+       <div className="no-print mb-4 flex flex-wrap items-center gap-2 sm:sticky sm:top-16 sm:z-30 sm:rounded-2xl sm:border sm:border-border/75 sm:bg-background/90 sm:p-2.5 sm:backdrop-blur-md">
+         <Btn
+           variant="gold"
+@@ -1982,67 +1989,63 @@ function Editor() {
+         >
+           Save
+         </Btn>
+-        {!draft.sent && (
+-          <Btn
+-            onClick={() => {
+-              const prevDoc = stored;
+-              if (
+-                save({
+-                  sent: true,
+-                  ...(kind === "Quotation" && !draft.followUp
+-                    ? { followUp: addDays(today(), 3) }
+-                    : {}),
+-                })
+-              ) {
+-                if (prevDoc) {
+-                  showUndoToast(
+-                    "Marked as sent",
+-                    () => setDB((d) => saveDocument(d, prevDoc)),
+-                    { variant: "success" },
+-                  );
+-                } else {
+-                  toast.success("Marked as sent");
+-                }
+-              }
+-            }}
+-          >
+-            Mark as sent
++        {nextAction && (
++          <Btn onClick={nextAction.onClick} className="font-semibold">
++            <nextAction.icon className="h-4 w-4" />
++            {nextAction.label}
+           </Btn>
+         )}
+-        {!isNew && isInvoice(draft) && (
+-          <Btn
+-            onClick={() => openNewPaymentDrawer()}
+-            disabled={v.balance <= 0.005}
+-          >
++        {showRecordPaymentToo && (
++          <Btn onClick={() => openNewPaymentDrawer()}>
+             <Wallet className="h-4 w-4" />
+-            {v.balance <= 0.005 ? "Paid in full" : "Record payment"}
+-          </Btn>
+-        )}
+-        {!isNew && (
+-          <Btn
+-            type="button"
+-            onClick={() => void shareDocument(draft, client?.name ?? "", v)}
+-          >
+-            <Share2 className="h-4 w-4" />
+-            Share
+-          </Btn>
+-        )}
+-        <Btn onClick={telegram}>
+-          <Copy className="h-4 w-4" />
+-          Telegram
+-        </Btn>
+-        {!isNew && <Btn onClick={duplicate}>Duplicate</Btn>}
+-        {!isNew && (
+-          <Btn
+-            variant="danger"
+-            onClick={del}
+-            aria-label="Delete document"
+-            title="Delete document"
+-            className="ml-auto"
+-          >
+-            <Trash2 className="h-4 w-4" />
++            Record payment
+           </Btn>
+         )}
++        <div className="ml-auto flex items-center gap-2">
++          {!isNew && (
++            <Btn
++              type="button"
++              onClick={() => void shareDocument(draft, client?.name ?? "", v)}
++            >
++              <Share2 className="h-4 w-4" />
++              Share
++            </Btn>
++          )}
++          {!isNew && (
++            <Link
++              to="/print/$id"
++              params={{ id: draft.id }}
++              onClick={() => save()}
++              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-border bg-secondary px-3 text-sm font-medium text-foreground hover:border-primary/50"
++            >
++              <Download className="h-4 w-4 text-primary" />
++              PDF
++            </Link>
++          )}
++          <MoreMenu
++            items={[
++              ...(kind === "Quotation"
++                ? [
++                    {
++                      label: "Client signs agreement first",
++                      onSelect: () => acceptAndConvert("Agreement"),
++                    },
++                  ]
++                : []),
++              { label: "Copy for Telegram", onSelect: telegram },
++              ...(!isNew ? [{ label: "Duplicate", onSelect: duplicate }] : []),
++              ...(!isNew
++                ? [
++                    {
++                      label: "Delete",
++                      onSelect: del,
++                      destructive: true,
++                    },
++                  ]
++                : []),
++            ]}
++          />
++        </div>
+       </div>
+ 
+       {draft.sourceId && (
+@@ -2064,7 +2067,7 @@ function Editor() {
+         </p>
+       )}
+ 
+-      {/* Mobile Inspector / Canvas Switch */}
++      {/* Phone: switch between the form and the document preview */}
+       <div className="mb-4 lg:hidden">
+         <SlidingTabs
+           layoutGroup="invoice-mobile-tab"
+@@ -2072,20 +2075,25 @@ function Editor() {
+           onChange={setTab}
+           className="w-full justify-center"
+           options={[
+-            { id: "form", label: "Bento Inspector" },
+-            { id: "preview", label: "Document Canvas" },
++            { id: "form", label: "Edit" },
++            { id: "preview", label: "Document" },
+           ]}
+         />
+       </div>
+ 
+-      {/* Wide Canva-Style Bento Workspace: Left Bento Inspector + Large Center Document Canvas */}
+-      <div className="grid gap-5 lg:grid-cols-[440px_minmax(0,1fr)] xl:grid-cols-[480px_minmax(0,1fr)] 2xl:grid-cols-[510px_minmax(0,1fr)]">
+-        <div className={cn("min-w-0", tab === "preview" && "hidden lg:block")}>
++      {/* Desktop: the document is the hero; settings live in a slim side panel */}
++      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_380px]">
++        <div
++          className={cn(
++            "min-w-0 lg:order-2 lg:sticky lg:top-32 lg:max-h-[calc(100vh-9rem)] lg:self-start lg:overflow-y-auto lg:pr-1",
++            tab === "preview" && "hidden lg:block",
++          )}
++        >
+           {leftInspector}
+         </div>
+         <div
+           className={cn(
+-            "min-w-0 lg:sticky lg:top-32 lg:self-start",
++            "min-w-0 lg:order-1",
+             tab === "form" && "hidden lg:block",
+           )}
+         >
+@@ -2093,8 +2101,13 @@ function Editor() {
+             inv={draft}
+             zoom={canvasZoom}
+             onZoomChange={setCanvasZoom}
+-            isNew={isNew}
+-            onPrintSave={() => save()}
++            onScaleChange={setCanvasScale}
++            editing={inlineEdit}
++            slots={editSlots}
++            items={draft.items}
++            onReorder={(from, to) =>
++              up({ items: arrayMove(draft.items, from, to) })
++            }
+           />
+         </div>
+       </div>
+@@ -2147,66 +2160,6 @@ function Editor() {
+   );
+ }
+ 
+-function DraggableSectionChip({
+-  sectionKey,
+-  label,
+-  active,
+-  onToggle,
+-}: {
+-  sectionKey: SectionKey;
+-  label: string;
+-  active: boolean;
+-  onToggle: () => void;
+-}) {
+-  const {
+-    attributes,
+-    listeners,
+-    setNodeRef: setDragRef,
+-    transform,
+-    isDragging,
+-  } = useDraggable({ id: sectionKey });
+-  const { setNodeRef: setDropRef, isOver } = useDroppable({ id: sectionKey });
+-  const style = transform
+-    ? { transform: CSS.Translate.toString(transform) }
+-    : undefined;
+-
+-  return (
+-    <div
+-      ref={(node) => {
+-        setDragRef(node);
+-        setDropRef(node);
+-      }}
+-      style={style}
+-      className={cn(
+-        "inline-flex items-center rounded-lg border transition-colors",
+-        active
+-          ? "border-primary/50 bg-primary/15 text-primary"
+-          : "border-border bg-muted/40 text-muted-foreground hover:text-foreground",
+-        isOver && "ring-1 ring-primary",
+-        isDragging && "z-20 opacity-60",
+-      )}
+-    >
+-      <button
+-        type="button"
+-        {...listeners}
+-        {...attributes}
+-        aria-label={`Drag ${label} section`}
+-        className="cursor-grab touch-none px-1.5 py-1 opacity-60 hover:opacity-100 active:cursor-grabbing"
+-      >
+-        <GripVertical className="h-3 w-3" />
+-      </button>
+-      <button
+-        type="button"
+-        onClick={onToggle}
+-        className="inline-flex items-center gap-1 py-1 pr-2 text-[0.7rem] font-medium"
+-      >
+-        {active ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
+-        <span>{label}</span>
+-      </button>
+-    </div>
+-  );
+-}
+-
+ function DraggableLineItemRow({
+   item,
+   index,
+@@ -2313,22 +2266,69 @@ function DraggableLineItemRow({
+   );
+ }
+ 
++function MoreMenu({
++  items,
++}: {
++  items: { label: string; onSelect: () => void; destructive?: boolean }[];
++}) {
++  return (
++    <DropdownMenu.Root>
++      <DropdownMenu.Trigger asChild>
++        <button
++          type="button"
++          aria-label="More actions"
++          className="grid h-10 w-10 place-items-center rounded-xl border border-border bg-secondary text-muted-foreground hover:border-primary/50 hover:text-foreground"
++        >
++          <MoreHorizontal className="h-4 w-4" />
++        </button>
++      </DropdownMenu.Trigger>
++      <DropdownMenu.Portal>
++        <DropdownMenu.Content
++          align="end"
++          sideOffset={6}
++          className="z-[200] min-w-52 rounded-2xl border border-[var(--glass-border)] bg-popover p-1.5 text-popover-foreground shadow-2xl"
++        >
++          {items.map((it) => (
++            <DropdownMenu.Item
++              key={it.label}
++              onSelect={it.onSelect}
++              className={cn(
++                "flex min-h-[40px] cursor-pointer select-none items-center rounded-xl px-3 text-sm outline-none data-[highlighted]:bg-accent",
++                it.destructive && "text-destructive",
++              )}
++            >
++              {it.label}
++            </DropdownMenu.Item>
++          ))}
++        </DropdownMenu.Content>
++      </DropdownMenu.Portal>
++    </DropdownMenu.Root>
++  );
++}
++
+ function CanvasPreview({
+   inv,
+   zoom,
+   onZoomChange,
+-  isNew,
+-  onPrintSave,
++  onScaleChange,
++  editing,
++  slots,
++  items,
++  onReorder,
+ }: {
+   inv: Invoice;
+   zoom: CanvasZoom;
+   onZoomChange: (z: CanvasZoom) => void;
+-  isNew: boolean;
+-  onPrintSave: () => void;
++  onScaleChange: (scale: number) => void;
++  /** True when the paper is editable in place (desktop). */
++  editing: boolean;
++  slots: InvoiceDocSlots | undefined;
++  items: Item[];
++  onReorder: (fromIndex: number, toIndex: number) => void;
+ }) {
+   const db = useDB((d) => d);
+   const ref = useRef<HTMLDivElement>(null);
+-  const [fitScale, setFitScale] = useState(0.72);
++  const [fitScale, setFitScale] = useState(0.9);
+   const [height, setHeight] = useState(2246);
+   const pagesRef = useRef<HTMLDivElement>(null);
+   const kind = documentKind(inv);
+@@ -2340,7 +2340,9 @@ function CanvasPreview({
+     if (!el) return;
+     const measure = () => {
+       const available = Math.max(300, el.clientWidth - 24);
+-      setFitScale(Math.min(1.12, available / 794));
++      // Let the paper grow to fill the wide canvas: the old 1.12 cap left a
++      // desktop page at roughly 70% of the available width.
++      setFitScale(Math.min(1.35, available / 794));
+       if (pagesRef.current) setHeight(pagesRef.current.scrollHeight);
+     };
+     measure();
+@@ -2351,13 +2353,25 @@ function CanvasPreview({
+   }, []);
+ 
+   const scale = zoom === "fit" ? fitScale : zoom;
+-  const doc = useMemo(() => <InvoiceDoc inv={inv} db={db} />, [inv, db]);
++  useEffect(() => {
++    onScaleChange(scale);
++  }, [scale, onScaleChange]);
++  const paper = <InvoiceDoc inv={inv} db={db} slots={slots} />;
++  const doc = editing ? (
++    <CanvasDndProvider items={items} scale={scale} onReorder={onReorder}>
++      {paper}
++    </CanvasDndProvider>
++  ) : (
++    paper
++  );
+ 
+   return (
+     <div className="rounded-2xl border border-border/80 bg-muted/45 p-3 sm:p-4">
+       <div className="no-print mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2.5">
+         <div className="flex items-center gap-2">
+-          <span className="label-mono">Document Canvas</span>
++          <span className="label-mono">
++            {editing ? "Click any text to edit" : "Document preview"}
++          </span>
+           <span className="font-num rounded-md border border-border bg-card px-2 py-0.5 text-[0.68rem] text-muted-foreground">
+             {pageCount} A4 {pageCount === 1 ? "page" : "pages"} ·{" "}
+             {Math.round(scale * 100)}%
+@@ -2393,23 +2407,13 @@ function CanvasPreview({
+               )}
+             </button>
+           ))}
+-          {!isNew && (
+-            <Link
+-              to="/print/$id"
+-              params={{ id: inv.id }}
+-              onClick={onPrintSave}
+-              className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 text-xs font-medium text-foreground hover:border-primary/50"
+-            >
+-              <Download className="h-3 w-3 text-primary" />
+-              <span>Print / PDF</span>
+-            </Link>
+-          )}
+         </div>
+       </div>
+ 
++      {/* No inner scrollbar: the page scrolls, so the document is never boxed in */}
+       <div
+         ref={ref}
+-        className="max-h-[82vh] overflow-auto rounded-xl bg-black/25 p-3 light:bg-black/5"
++        className="overflow-x-auto rounded-xl bg-black/25 p-3 light:bg-black/5"
+       >
+         <div
+           className="mx-auto"
 -- 
 2.43.0
 
