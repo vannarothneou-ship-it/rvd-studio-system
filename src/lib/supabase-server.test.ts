@@ -147,6 +147,7 @@ describe("supabase-server proxy", () => {
           action: "pushSnapshot",
           schemaVersion: 5,
           snapshot: { clients: [], expenses: [] },
+          expectedUpdatedAt: null,
         }),
       }),
       {
@@ -162,8 +163,12 @@ describe("supabase-server proxy", () => {
 
     expect(fetchSpy).toHaveBeenCalledTimes(2);
     const secondCallInit = fetchSpy.mock.calls[1]?.[1];
+    expect(secondCallInit?.method).toBe("POST");
     expect(
       (secondCallInit?.headers as Record<string, string>)?.["authorization"],
     ).toBe("Bearer user-jwt-token-xyz");
+    expect(
+      (secondCallInit?.headers as Record<string, string>)?.["prefer"],
+    ).toBe("resolution=ignore-duplicates,return=representation");
   });
 });
