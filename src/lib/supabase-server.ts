@@ -31,6 +31,11 @@ const supabaseActionSchema = z.discriminatedUnion("action", [
     action: z.literal("pushSnapshot"),
     snapshot: z.record(z.unknown()),
     schemaVersion: z.number().int().positive().max(100).optional(),
+    expectedUpdatedAt: z
+      .string()
+      .datetime({ offset: true })
+      .nullable()
+      .optional(),
   }),
   z.object({
     action: z.literal("pullSnapshot"),
@@ -109,11 +114,14 @@ function checkRateLimit(ip: string): number | null {
   rateLimitChecks += 1;
   if (rateLimitChecks % 128 === 0) {
     for (const [key, value] of ipBuckets) {
-      if (now >= value.resetAt) ipBuckets.delete(key);
+      if (now >= value.resetAt) {
+        ipBuckets.delete(key);
+      }
     }
   }
   if (!ipBuckets.has(ip) && ipBuckets.size >= MAX_RATE_LIMIT_KEYS) {
-    const entriesToRemove = ipBuckets.size - Math.floor(MAX_RATE_LIMIT_KEYS * 0.9);
+    const entriesToRemove =
+      ipBuckets.size - Math.floor(MAX_RATE_LIMIT_KEYS * 0.9);
     let removed = 0;
     for (const key of ipBuckets.keys()) {
       ipBuckets.delete(key);
@@ -527,17 +535,31 @@ export async function handleSupabaseRequest(
     }
 
     if (reqData.action === "pushSnapshot") {
-      const nowIso = new Date().toISOString();
-      const upstream = await fetch(`${cfg.url}/rest/v1/rv_ledger_snapshots`, {
-        method: "POST",
+      const hasBaseline = Boolean(reqData.expectedUpdatedAt);
+      const nextTimestamp = Math.max(
+        Date.now(),
+        reqData.expectedUpdatedAt
+          ? Date.parse(reqData.expectedUpdatedAt) + 1
+          : 0,
+      );
+      const nowIso = new Date(nextTimestamp).toISOString();
+      const url = hasBaseline
+        ? `${cfg.url}/rest/v1/rv_ledger_snapshots?user_id=eq.${encodeURIComponent(
+            user.id,
+          )}&updated_at=eq.${encodeURIComponent(reqData.expectedUpdatedAt!)}`
+        : `${cfg.url}/rest/v1/rv_ledger_snapshots`;
+      const upstream = await fetch(url, {
+        method: hasBaseline ? "PATCH" : "POST",
         headers: {
           apikey: cfg.anonKey,
           authorization: `Bearer ${token}`,
           "content-type": "application/json",
-          prefer: "resolution=merge-duplicates,return=representation",
+          prefer: hasBaseline
+            ? "return=representation"
+            : "resolution=ignore-duplicates,return=representation",
         },
         body: JSON.stringify({
-          user_id: user.id,
+          ...(hasBaseline ? {} : { user_id: user.id }),
           schema_version: reqData.schemaVersion ?? 5,
           snapshot: reqData.snapshot,
           updated_at: nowIso,
@@ -554,9 +576,25 @@ export async function handleSupabaseRequest(
         );
       }
 
+      const rows = (await upstream.json().catch(() => [])) as Array<{
+        updated_at?: string;
+      }>;
+      const savedAt = rows[0]?.updated_at;
+      if (!savedAt) {
+        return jsonReply(
+          {
+            ok: false,
+            conflict: true,
+            error:
+              "Cloud snapshot changed since your last sync. Pull the latest cloud snapshot before pushing again.",
+          },
+          409,
+        );
+      }
+
       return jsonReply({
         ok: true,
-        syncedAt: nowIso,
+        syncedAt: savedAt,
         userId: user.id,
       });
     }
