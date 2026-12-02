@@ -120,7 +120,8 @@ function checkRateLimit(ip: string): number | null {
     }
   }
   if (!ipBuckets.has(ip) && ipBuckets.size >= MAX_RATE_LIMIT_KEYS) {
-    const entriesToRemove = ipBuckets.size - Math.floor(MAX_RATE_LIMIT_KEYS * 0.9);
+    const entriesToRemove =
+      ipBuckets.size - Math.floor(MAX_RATE_LIMIT_KEYS * 0.9);
     let removed = 0;
     for (const key of ipBuckets.keys()) {
       ipBuckets.delete(key);
