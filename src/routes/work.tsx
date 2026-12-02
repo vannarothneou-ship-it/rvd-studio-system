@@ -2303,7 +2303,7 @@ function WorkTaskDrawer({
               type="button"
               onClick={() => {
                 const current = (draft.version || "v1").trim();
-                const match = current.match(/^v?(\\d+)(?:\\.(\\d+))?$/i);
+                const match = current.match(/^v?(\d+)(?:\.(\d+))?$/i);
                 const next = match
                   ? `v${Number(match[1])}.${Number(match[2] ?? 0) + 1}`
                   : "v2";
