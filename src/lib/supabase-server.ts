@@ -2,7 +2,7 @@ import { z } from "zod";
 
 const RATE_WINDOW_MS = 60_000;
 const RATE_MAX_REQ = 45;
-const MAX_REQUEST_BODY_BYTES = 13_000_000;
+const MAX_REQUEST_BODY_BYTES = 4_000_000;
 const MAX_RATE_LIMIT_KEYS = 10_000;
 const ipBuckets = new Map<string, { count: number; resetAt: number }>();
 let rateLimitChecks = 0;
