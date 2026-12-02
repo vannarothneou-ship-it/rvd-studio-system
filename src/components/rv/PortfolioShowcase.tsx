@@ -269,6 +269,11 @@ export function PortfolioGalleryCard({
               {item.code}
             </p>
           )}
+          {(item.version || item.dimensions || item.fileFormats) && (
+            <p className="mt-1 line-clamp-1 font-num text-[0.68rem] text-muted-foreground/85">
+              {[item.version, item.dimensions, item.fileFormats].filter(Boolean).join(" · ")}
+            </p>
+          )}
         </div>
 
         <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2.5 text-xs">
