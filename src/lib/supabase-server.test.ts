@@ -171,4 +171,54 @@ describe("supabase-server proxy", () => {
       (secondCallInit?.headers as Record<string, string>)?.["prefer"],
     ).toBe("resolution=ignore-duplicates,return=representation");
   });
+
+  it("rejects a snapshot update when the cloud revision has changed", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ id: "550e8400-e29b-41d4-a716-446655440000" }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response("[]", {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+
+    const res = await handleSupabaseRequest(
+      new Request("https://rvd-studio-system.vercel.app/api/supabase", {
+        method: "POST",
+        headers: {
+          host: "rvd-studio-system.vercel.app",
+          authorization: "Bearer user-jwt-token-xyz",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          action: "pushSnapshot",
+          expectedUpdatedAt: "2026-11-28T10:00:00+00:00",
+          snapshot: { clients: [], expenses: [] },
+        }),
+      }),
+      {
+        SUPABASE_URL: "https://demo.supabase.co",
+        SUPABASE_ANON_KEY: "anon-demo-key",
+      },
+    );
+
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toMatchObject({
+      ok: false,
+      conflict: true,
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    const [url, init] = fetchSpy.mock.calls[1] ?? [];
+    expect(String(url)).toContain("updated_at=eq.");
+    expect(init?.method).toBe("PATCH");
+    expect(
+      (init?.headers as Record<string, string>)?.["prefer"],
+    ).toBe("return=representation");
+  });
 });
