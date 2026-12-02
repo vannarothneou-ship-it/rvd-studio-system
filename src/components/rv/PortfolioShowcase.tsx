@@ -131,7 +131,7 @@ export function PortfolioGalleryCard({
             <div className="relative flex h-full w-full flex-col justify-between bg-gradient-to-br from-muted/75 via-background to-muted/40 p-4">
               <div className="flex items-center justify-between text-[0.68rem] text-muted-foreground">
                 <span className="font-num font-semibold tracking-wide text-primary">
-                  HI-RES FILE
+                  {activeMedia.kind === "image" ? "PREVIEW UNAVAILABLE" : "HI-RES FILE"}
                 </span>
                 <span className="font-num">{item.code}</span>
               </div>
@@ -144,7 +144,9 @@ export function PortfolioGalleryCard({
                     {activeMedia.name}
                   </p>
                   <p className="text-[0.7rem] text-muted-foreground">
-                    Click to inspect full image
+                    {activeMedia.kind === "image"
+                      ? "Thumbnail could not load · open editor to replace it"
+                      : "Click to inspect file"}
                   </p>
                 </div>
               </div>
