@@ -197,6 +197,7 @@ export function createSupabaseRepositoryAdapter(
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
         snapshot?: DB | null;
+        updatedAt?: string | null;
         error?: string;
       };
       if (!res.ok || !data.ok) {
