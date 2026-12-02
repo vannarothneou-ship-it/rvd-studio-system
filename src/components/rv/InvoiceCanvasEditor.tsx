@@ -16,6 +16,7 @@ import { GripVertical, Plus, Trash2, Wand2 } from "lucide-react";
 import { ServicePicker } from "@/components/rv/ServicePicker";
 import {
   lineTotal,
+  longDate,
   money,
   type Currency,
   type Item,
@@ -308,13 +309,13 @@ export function CanvasDiscountLabel({
 }) {
   return (
     <span className="flex items-center">
-      Discount (
+      Discount&nbsp;(
       <NumField
         label="Discount percent"
         value={value}
         max={100}
         onCommit={onCommit}
-        className="mx-0 !w-9 text-center"
+        className="!mx-0.5 !w-7 !px-0 text-center"
       />
       %)
     </span>
@@ -355,5 +356,270 @@ export function CanvasNotes({
         className={cn(ghost, "mt-0.5 resize-none")}
       />
     </div>
+  );
+}
+
+const plainBtn =
+  "no-print inline-flex items-center gap-1 rounded-md border border-dashed border-[#c99a2e]/60 px-2 py-0.5 text-[8pt] font-medium text-[#8a6a1c] hover:bg-[#fffbee]";
+const rowDelete =
+  "no-print shrink-0 rounded p-0.5 text-[#aaa] opacity-0 transition-opacity hover:bg-red-50 hover:text-red-600 focus:opacity-100 group-hover:opacity-100";
+
+/** Design terms: bold label + sentence, one bullet each. */
+export function CanvasTermsEditor({
+  value,
+  onChange,
+}: {
+  value: { label: string; text: string }[];
+  onChange: (next: { label: string; text: string }[]) => void;
+}) {
+  const set = (i: number, patch: Partial<{ label: string; text: string }>) =>
+    onChange(value.map((x, k) => (k === i ? { ...x, ...patch } : x)));
+  return (
+    <div className="mt-1 space-y-1.5">
+      {value.map((d, i) => (
+        <div key={i} className="group flex items-start gap-1">
+          <span className="pt-0.5">•</span>
+          <div className="min-w-0 flex-1">
+            <input
+              aria-label={`Term ${i + 1} title`}
+              value={d.label}
+              placeholder="Term title"
+              onChange={(e) => set(i, { label: e.target.value })}
+              className={cn(ghost, "font-bold")}
+            />
+            <textarea
+              aria-label={`Term ${i + 1} text`}
+              value={d.text}
+              rows={Math.max(2, Math.ceil(d.text.length / 70))}
+              placeholder="Term wording"
+              onChange={(e) => set(i, { text: e.target.value })}
+              className={cn(ghost, "resize-none")}
+            />
+          </div>
+          <button
+            type="button"
+            aria-label={`Remove term ${i + 1}`}
+            onClick={() => onChange(value.filter((_, k) => k !== i))}
+            className={rowDelete}
+          >
+            <Trash2 className="h-3 w-3" />
+          </button>
+        </div>
+      ))}
+      <button
+        type="button"
+        onClick={() => onChange([...value, { label: "", text: "" }])}
+        className={plainBtn}
+      >
+        <Plus className="h-3 w-3" />
+        Add term
+      </button>
+    </div>
+  );
+}
+
+/** Extra service rates: label, detail and price per row. */
+export function CanvasRatesEditor({
+  value,
+  onChange,
+}: {
+  value: { label: string; detail: string; price: string }[];
+  onChange: (next: { label: string; detail: string; price: string }[]) => void;
+}) {
+  const set = (
+    i: number,
+    patch: Partial<{ label: string; detail: string; price: string }>,
+  ) => onChange(value.map((x, k) => (k === i ? { ...x, ...patch } : x)));
+  return (
+    <div className="mt-3 space-y-2.5">
+      {value.map((r, i) => (
+        <div key={i} className="group flex items-start gap-1">
+          <div className="min-w-0 flex-1">
+            <textarea
+              aria-label={`Rate ${i + 1} name`}
+              value={r.label}
+              rows={Math.max(1, Math.ceil(r.label.length / 22))}
+              placeholder="Service name"
+              onChange={(e) => set(i, { label: e.target.value })}
+              className={cn(
+                ghost,
+                "resize-none font-bold [field-sizing:content]",
+              )}
+            />
+            <textarea
+              aria-label={`Rate ${i + 1} detail`}
+              value={r.detail}
+              rows={Math.max(1, Math.ceil(r.detail.length / 30))}
+              placeholder="When it applies"
+              onChange={(e) => set(i, { detail: e.target.value })}
+              className={cn(
+                ghost,
+                "grey resize-none text-[8pt] [field-sizing:content]",
+              )}
+            />
+          </div>
+          <input
+            aria-label={`Rate ${i + 1} price`}
+            value={r.price}
+            placeholder="$0.00"
+            onChange={(e) => set(i, { price: e.target.value })}
+            style={{ width: `${Math.max(10, r.price.length + 3)}ch` }}
+            className={cn(ghost, "!mx-0 shrink-0 !px-1 text-right font-bold")}
+          />
+          <button
+            type="button"
+            aria-label={`Remove rate ${i + 1}`}
+            onClick={() => onChange(value.filter((_, k) => k !== i))}
+            className={rowDelete}
+          >
+            <Trash2 className="h-3 w-3" />
+          </button>
+        </div>
+      ))}
+      <button
+        type="button"
+        onClick={() =>
+          onChange([...value, { label: "", detail: "", price: "" }])
+        }
+        className={plainBtn}
+      >
+        <Plus className="h-3 w-3" />
+        Add rate
+      </button>
+    </div>
+  );
+}
+
+/** Payment terms: one editable bullet per line. */
+export function CanvasPaymentTermsEditor({
+  value,
+  onChange,
+}: {
+  value: string[];
+  onChange: (next: string[]) => void;
+}) {
+  return (
+    <div className="mt-1 space-y-1">
+      {value.map((t, i) => (
+        <div key={i} className="group flex items-start gap-1">
+          <span className="pt-0.5">•</span>
+          <textarea
+            aria-label={`Payment term ${i + 1}`}
+            value={t}
+            rows={Math.max(1, Math.ceil(t.length / 48))}
+            placeholder="Payment term"
+            onChange={(e) =>
+              onChange(value.map((x, k) => (k === i ? e.target.value : x)))
+            }
+            className={cn(ghost, "flex-1 resize-none")}
+          />
+          <button
+            type="button"
+            aria-label={`Remove payment term ${i + 1}`}
+            onClick={() => onChange(value.filter((_, k) => k !== i))}
+            className={rowDelete}
+          >
+            <Trash2 className="h-3 w-3" />
+          </button>
+        </div>
+      ))}
+      <button
+        type="button"
+        onClick={() => onChange([...value, ""])}
+        className={plainBtn}
+      >
+        <Plus className="h-3 w-3" />
+        Add term
+      </button>
+    </div>
+  );
+}
+
+export function CanvasThankYou({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  return (
+    <textarea
+      aria-label="Thank-you message"
+      value={value}
+      rows={Math.max(2, Math.ceil(value.length / 38))}
+      placeholder="Closing message"
+      onChange={(e) => onChange(e.target.value)}
+      className={cn(
+        ghost,
+        "mx-auto mt-12 block max-w-[75mm] resize-none text-center italic",
+      )}
+    />
+  );
+}
+
+/**
+ * Date shown exactly as printed ("February 7, 2026"). Clicking it opens the
+ * native date picker; the real input is invisible but fully accessible.
+ */
+export function CanvasDate({
+  value,
+  onChange,
+  label,
+}: {
+  value: string;
+  onChange: (iso: string) => void;
+  label: string;
+}) {
+  return (
+    <span className="relative -mr-1 ml-auto inline-block cursor-pointer rounded border border-transparent px-1 py-0.5 font-bold transition-colors hover:border-[#d6d6d6] focus-within:border-[#c99a2e] focus-within:bg-[#fffbee]">
+      {longDate(value)}
+      <input
+        type="date"
+        aria-label={label}
+        value={value}
+        onChange={(e) => {
+          if (e.target.value) onChange(e.target.value);
+        }}
+        onClick={(e) => {
+          try {
+            e.currentTarget.showPicker();
+          } catch {
+            /* picker needs a user gesture; the field still works by keyboard */
+          }
+        }}
+        className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+      />
+    </span>
+  );
+}
+
+/** Client picker that lives on the paper's "To" line. */
+export function CanvasClientSelect({
+  value,
+  clients,
+  onChange,
+}: {
+  value: string;
+  clients: { id: string; name: string }[];
+  onChange: (id: string) => void;
+}) {
+  return (
+    <select
+      aria-label="Client"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className={cn(
+        ghost,
+        "cursor-pointer appearance-none font-bold",
+        !value && "text-[#b5b5b5]",
+      )}
+    >
+      <option value="">Choose a client…</option>
+      {clients.map((c) => (
+        <option key={c.id} value={c.id}>
+          {c.name}
+        </option>
+      ))}
+    </select>
   );
 }

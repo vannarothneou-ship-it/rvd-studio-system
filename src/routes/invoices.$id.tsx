@@ -36,10 +36,16 @@ import {
 import { InvoiceDoc, type InvoiceDocSlots } from "@/components/rv/InvoiceDoc";
 import {
   CanvasAddLine,
+  CanvasClientSelect,
+  CanvasDate,
   CanvasDndProvider,
   CanvasDiscountLabel,
   CanvasItemRows,
   CanvasNotes,
+  CanvasPaymentTermsEditor,
+  CanvasRatesEditor,
+  CanvasTermsEditor,
+  CanvasThankYou,
 } from "@/components/rv/InvoiceCanvasEditor";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
@@ -67,7 +73,10 @@ import {
   addDays,
   convertDocument,
   deletePayment,
+  docTexts,
   documentKind,
+  hasDocTextOverrides,
+  type DocTexts,
   fileToDataUrl,
   getDB,
   invoiceDeleteBlocker,
@@ -261,6 +270,15 @@ function Editor() {
       options: true,
     },
   );
+  // The store hydrates just after first paint on a full reload, so `stored`
+  // can be undefined during the initial render. Collapse the details card
+  // once the saved document arrives (never for brand-new documents).
+  const detailsCollapsedRef = useRef(false);
+  useEffect(() => {
+    if (id === "new" || !stored || detailsCollapsedRef.current) return;
+    detailsCollapsedRef.current = true;
+    setOpenSections((prev) => ({ ...prev, details: false }));
+  }, [id, stored]);
   const toggleSection = (key: SectionKey) =>
     setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
   const resetKey = `${id}|${search.kind ?? ""}|${search.client ?? ""}|${search.project ?? ""}|${search.service ?? ""}`;
@@ -277,6 +295,18 @@ function Editor() {
 
   const isNew = !stored;
   const v = invoiceView(draft, db);
+  const dirty = stored
+    ? JSON.stringify(stored) !== JSON.stringify(draft)
+    : Boolean(draft.clientId || draft.items.some((i) => i.description.trim()));
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
   const up = (p: Partial<Invoice>) => setDraft((d) => ({ ...d, ...p }));
   const upItem = (iid: string, p: Partial<Item>) =>
     setDraft((d) => ({
@@ -427,6 +457,23 @@ function Editor() {
     } finally {
       setDraftBusy(null);
     }
+  };
+
+  const makeTextsStudioDefault = () => {
+    const t = docTexts(draft, db.settings);
+    const prev = {
+      designTerms: db.settings.designTerms,
+      extraRates: db.settings.extraRates,
+      paymentTerms: db.settings.paymentTerms,
+      thankYou: db.settings.thankYou,
+    };
+    setDB((d) => ({ ...d, settings: { ...d.settings, ...t } }));
+    up({ texts: undefined });
+    showUndoToast(
+      "Studio defaults updated for new documents",
+      () => setDB((d) => ({ ...d, settings: { ...d.settings, ...prev } })),
+      { variant: "success" },
+    );
   };
 
   const markSent = () => {
@@ -1266,6 +1313,38 @@ function Editor() {
                 </label>
               ))}
             </div>
+            {kind !== "Delivery note" && (
+              <div className="mt-3 rounded-xl border border-border/70 bg-muted/30 p-2.5 text-xs">
+                {hasDocTextOverrides(draft) ? (
+                  <>
+                    <p className="font-medium text-foreground">
+                      Terms &amp; wording customised for this document
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => up({ texts: undefined })}
+                        className="min-h-[34px] rounded-lg border border-border px-2.5 hover:border-primary/50"
+                      >
+                        Reset to studio default
+                      </button>
+                      <button
+                        type="button"
+                        onClick={makeTextsStudioDefault}
+                        className="min-h-[34px] rounded-lg border border-primary/40 bg-primary/10 px-2.5 text-primary"
+                      >
+                        Use for all documents
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-muted-foreground">
+                    Terms and wording use your studio defaults. Edit them on the
+                    page to change <b>this document only</b>.
+                  </p>
+                )}
+              </div>
+            )}
             {draft.currency === "KHR" && (
               <p className="mt-2 text-xs text-muted-foreground">
                 Rate 1 USD ={" "}
@@ -1593,6 +1672,54 @@ function Editor() {
 
   const leftInspector = (
     <div className="space-y-3.5">
+      {inlineEdit && kind !== "Delivery note" && (
+        <Glass className="p-4">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="label-mono">
+                {kind === "Invoice" && v.balance > 0.005
+                  ? "Amount due"
+                  : "Total"}
+              </p>
+              <p className="font-num text-3xl font-extrabold leading-tight">
+                {money(
+                  kind === "Invoice" && v.balance > 0.005 ? v.balance : v.total,
+                  draft.currency,
+                )}
+              </p>
+            </div>
+            {kind === "Invoice" && <Pill s={v.paymentStatusLabel} />}
+          </div>
+          <dl className="font-num mt-3 space-y-1 border-t border-border pt-2.5 text-xs text-muted-foreground">
+            <div className="flex justify-between">
+              <dt>Subtotal</dt>
+              <dd>{money(v.subtotal, draft.currency)}</dd>
+            </div>
+            {v.discountAmt > 0 && (
+              <div className="flex justify-between">
+                <dt>Discount</dt>
+                <dd>−{money(v.discountAmt, draft.currency)}</dd>
+              </div>
+            )}
+            {kind === "Invoice" && v.totalPaid > 0.005 && (
+              <>
+                <div className="flex justify-between">
+                  <dt>Total</dt>
+                  <dd>{money(v.total, draft.currency)}</dd>
+                </div>
+                <div className="flex justify-between text-positive">
+                  <dt>Paid ({v.paidPct}%)</dt>
+                  <dd>−{money(v.totalPaid, draft.currency)}</dd>
+                </div>
+              </>
+            )}
+            <div className="flex justify-between">
+              <dt>{kind === "Quotation" ? "Valid until" : "Due"}</dt>
+              <dd>{shortDate(draft.due)}</dd>
+            </div>
+          </dl>
+        </Glass>
+      )}
       {panelSections.map(renderSectionCard)}
 
       {/* Bakong KHQR Pay Block */}
@@ -1796,6 +1923,24 @@ function Editor() {
     v.balance > 0.005 &&
     nextAction?.label !== "Record payment";
 
+  const texts = docTexts(draft, db.settings);
+  const setTexts = (patch: Partial<DocTexts>) =>
+    up({ texts: { ...(draft.texts ?? {}), ...patch } });
+
+  const removeLine = (itemId: string) => {
+    const index = draft.items.findIndex((x) => x.id === itemId);
+    const removed = draft.items[index];
+    if (!removed) return;
+    up({ items: draft.items.filter((x) => x.id !== itemId) });
+    showUndoToast("Removed line", () =>
+      setDraft((d) => {
+        const next = [...d.items];
+        next.splice(Math.min(index, next.length), 0, removed);
+        return { ...d, items: next };
+      }),
+    );
+  };
+
   const editSlots: InvoiceDocSlots | undefined = inlineEdit
     ? {
         items: (
@@ -1804,9 +1949,7 @@ function Editor() {
             currency={draft.currency}
             delivery={kind === "Delivery note"}
             onChange={upItem}
-            onRemove={(itemId) =>
-              up({ items: draft.items.filter((x) => x.id !== itemId) })
-            }
+            onRemove={removeLine}
           />
         ),
         afterItems: (
@@ -1835,8 +1978,61 @@ function Editor() {
                   onCommit={(n) => up({ discount: n })}
                 />
               ),
+              designTerms: (
+                <CanvasTermsEditor
+                  value={texts.designTerms}
+                  onChange={(designTerms) => setTexts({ designTerms })}
+                />
+              ),
+              extraRates: (
+                <CanvasRatesEditor
+                  value={texts.extraRates}
+                  onChange={(extraRates) => setTexts({ extraRates })}
+                />
+              ),
+              paymentTerms: (
+                <CanvasPaymentTermsEditor
+                  value={texts.paymentTerms}
+                  onChange={(paymentTerms) => setTexts({ paymentTerms })}
+                />
+              ),
+              thankYou: (
+                <CanvasThankYou
+                  value={texts.thankYou}
+                  onChange={(thankYou) => setTexts({ thankYou })}
+                />
+              ),
             }
           : {}),
+        clientName: (
+          <CanvasClientSelect
+            value={draft.clientId}
+            clients={db.clients}
+            onChange={(clientId) =>
+              up({
+                clientId,
+                // a project belongs to one client; drop a mismatched one
+                ...(project && project.clientId !== clientId
+                  ? { projectId: "" }
+                  : {}),
+              })
+            }
+          />
+        ),
+        issueDate: (
+          <CanvasDate
+            label="Issue date"
+            value={draft.issue}
+            onChange={(issue) => up({ issue })}
+          />
+        ),
+        dueDate: (
+          <CanvasDate
+            label={kind === "Quotation" ? "Valid until" : "Due date"}
+            value={draft.due}
+            onChange={(due) => up({ due })}
+          />
+        ),
         notes: (
           <CanvasNotes
             value={draft.notes}
@@ -1981,6 +2177,12 @@ function Editor() {
 
       {/* Action bar: one clear next step, everything else tucked away */}
       <div className="no-print mb-4 flex flex-wrap items-center gap-2 sm:sticky sm:top-16 sm:z-30 sm:rounded-2xl sm:border sm:border-border/75 sm:bg-background/90 sm:p-2.5 sm:backdrop-blur-md">
+        <div className="hidden min-w-0 items-center gap-2 pl-1 pr-2 xl:flex">
+          <span className="font-num truncate text-sm font-semibold">
+            {draft.no}
+          </span>
+          {kind === "Invoice" && <Pill s={v.paymentStatusLabel} />}
+        </div>
         <Btn
           variant="gold"
           onClick={() => {
@@ -1988,6 +2190,14 @@ function Editor() {
           }}
         >
           Save
+          {dirty && (
+            <span
+              role="img"
+              aria-label="Unsaved changes"
+              title="Unsaved changes"
+              className="ml-1.5 inline-block h-2 w-2 rounded-full bg-current opacity-80"
+            />
+          )}
         </Btn>
         {nextAction && (
           <Btn onClick={nextAction.onClick} className="font-semibold">

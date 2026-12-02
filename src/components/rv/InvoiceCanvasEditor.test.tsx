@@ -4,11 +4,23 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { InvoiceDoc } from "./InvoiceDoc";
 import {
   CanvasAddLine,
+  CanvasDate,
   CanvasDndProvider,
   CanvasItemRows,
+  CanvasPaymentTermsEditor,
+  CanvasRatesEditor,
+  CanvasTermsEditor,
 } from "./InvoiceCanvasEditor";
 import { splitDeposit } from "@/lib/money";
-import { getDB, isInvoice, resetDB, type Invoice } from "@/lib/store";
+import {
+  docTexts,
+  getDB,
+  hasDocTextOverrides,
+  isInvoice,
+  resetDB,
+  type DocTexts,
+  type Invoice,
+} from "@/lib/store";
 
 function baseInvoice(): Invoice {
   resetDB();
@@ -146,5 +158,108 @@ describe("splitDeposit", () => {
       deposit: 6173,
       balance: 6172,
     });
+  });
+});
+
+describe("per-document wording (bottom text)", () => {
+  it("falls back to studio defaults and prefers a document override", () => {
+    const db = getDB();
+    const base = docTexts({}, db.settings);
+    expect(base.paymentTerms).toEqual(db.settings.paymentTerms);
+    const over = docTexts(
+      { texts: { paymentTerms: ["Net 7 days"], thankYou: "" } },
+      db.settings,
+    );
+    expect(over.paymentTerms).toEqual(["Net 7 days"]);
+    // an intentionally empty thank-you is kept, not replaced by the default
+    expect(over.thankYou).toBe("");
+    expect(over.designTerms).toEqual(db.settings.designTerms);
+    expect(hasDocTextOverrides({})).toBe(false);
+    expect(hasDocTextOverrides({ texts: { thankYou: "" } })).toBe(true);
+  });
+
+  it("print output uses the override but never changes studio settings", () => {
+    const inv = {
+      ...baseInvoice(),
+      includeRates: true,
+      texts: { paymentTerms: ["Pay within 3 days"] },
+    };
+    const before = JSON.stringify(getDB().settings.paymentTerms);
+    render(<InvoiceDoc inv={inv} db={getDB()} />);
+    expect(screen.getByText("Pay within 3 days")).toBeInTheDocument();
+    expect(JSON.stringify(getDB().settings.paymentTerms)).toBe(before);
+  });
+
+  it("edits terms, rates, payment terms and dates directly on the paper", () => {
+    function Bottom() {
+      const [inv, setInv] = useState<Invoice>({
+        ...baseInvoice(),
+        includeTerms: true,
+        includeRates: true,
+      });
+      const t = docTexts(inv, getDB().settings);
+      const set = (patch: DocTexts) =>
+        setInv((d) => ({ ...d, texts: { ...(d.texts ?? {}), ...patch } }));
+      return (
+        <>
+          <InvoiceDoc
+            inv={inv}
+            db={getDB()}
+            slots={{
+              designTerms: (
+                <CanvasTermsEditor
+                  value={t.designTerms}
+                  onChange={(designTerms) => set({ designTerms })}
+                />
+              ),
+              extraRates: (
+                <CanvasRatesEditor
+                  value={t.extraRates}
+                  onChange={(extraRates) => set({ extraRates })}
+                />
+              ),
+              paymentTerms: (
+                <CanvasPaymentTermsEditor
+                  value={t.paymentTerms}
+                  onChange={(paymentTerms) => set({ paymentTerms })}
+                />
+              ),
+              dueDate: (
+                <CanvasDate
+                  label="Due date"
+                  value={inv.due}
+                  onChange={(due) => setInv((d) => ({ ...d, due }))}
+                />
+              ),
+            }}
+          />
+          <output data-testid="state">{JSON.stringify(inv.texts ?? {})}</output>
+          <output data-testid="due">{inv.due}</output>
+        </>
+      );
+    }
+    render(<Bottom />);
+    const state = () => screen.getByTestId("state").textContent ?? "";
+    expect(state()).toBe("{}");
+
+    fireEvent.change(screen.getByLabelText("Payment term 1"), {
+      target: { value: "Pay in full on receipt" },
+    });
+    expect(state()).toContain("Pay in full on receipt");
+
+    fireEvent.click(screen.getAllByText("Add rate")[0]!);
+    fireEvent.change(screen.getByLabelText(/Rate 5 name/), {
+      target: { value: "Source files" },
+    });
+    expect(state()).toContain("Source files");
+
+    fireEvent.click(screen.getByLabelText("Remove term 1"));
+    const terms = JSON.parse(state()).designTerms as unknown[];
+    expect(terms.length).toBe(getDB().settings.designTerms.length - 1);
+
+    fireEvent.change(screen.getByLabelText("Due date"), {
+      target: { value: "2027-01-15" },
+    });
+    expect(screen.getByTestId("due").textContent).toBe("2027-01-15");
   });
 });

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { splitDeposit } from "@/lib/money";
 import {
+  docTexts,
   documentKind,
   invoiceTotals,
   lineTotal,
@@ -27,6 +28,15 @@ export interface InvoiceDocSlots {
   discountLabel?: ReactNode;
   /** Replaces the static notes paragraph. */
   notes?: ReactNode;
+  /** Replace the static text blocks at the bottom of the document. */
+  designTerms?: ReactNode;
+  extraRates?: ReactNode;
+  paymentTerms?: ReactNode;
+  thankYou?: ReactNode;
+  /** Replace the client name line and the two dates in the header. */
+  clientName?: ReactNode;
+  issueDate?: ReactNode;
+  dueDate?: ReactNode;
 }
 
 export function InvoiceDoc({
@@ -46,6 +56,7 @@ export function InvoiceDoc({
   const cur = inv.currency;
   const kind = documentKind(inv);
   const delivery = kind === "Delivery note";
+  const texts = docTexts(inv, s);
   if (kind === "Agreement") return <AgreementDoc inv={inv} db={db} />;
   const Kh = ({ k, e }: { k: string; e: string }) => (
     <div className="leading-tight">
@@ -87,7 +98,9 @@ export function InvoiceDoc({
               {p ? <span className="ml-2 grey">· {p.code}</span> : null}
             </div>
             <div className="mt-3 grey text-[8pt]">To</div>
-            <div className="text-[11pt] font-bold">{c?.name ?? "—"}</div>
+            <div className="text-[11pt] font-bold">
+              {slots?.clientName ?? c?.name ?? "—"}
+            </div>
             {c?.contact && (
               <div>
                 N: {c.contact}
@@ -104,7 +117,7 @@ export function InvoiceDoc({
           <div className="space-y-2 text-right">
             <div>
               <div className="kh grey text-[8pt]">កាលបរិច្ឆេទ / Issue Date</div>
-              <b>{longDate(inv.issue)}</b>
+              {slots?.issueDate ?? <b>{longDate(inv.issue)}</b>}
             </div>
             <div>
               <div className="grey text-[8pt]">
@@ -114,7 +127,7 @@ export function InvoiceDoc({
                     ? "Delivery date"
                     : "Due date"}
               </div>
-              <b>{longDate(inv.due)}</b>
+              {slots?.dueDate ?? <b>{longDate(inv.due)}</b>}
             </div>
             {p && (
               <div>
@@ -235,13 +248,15 @@ export function InvoiceDoc({
             {!delivery && inv.includeTerms && (
               <>
                 <b className="text-[9pt]">Design Terms:</b>
-                <ul className="mt-1 list-disc space-y-1 pl-4">
-                  {s.designTerms.map((d, k) => (
-                    <li key={k}>
-                      <b>{d.label}:</b> {d.text}
-                    </li>
-                  ))}
-                </ul>
+                {slots?.designTerms ?? (
+                  <ul className="mt-1 list-disc space-y-1 pl-4">
+                    {texts.designTerms.map((d, k) => (
+                      <li key={k}>
+                        <b>{d.label}:</b> {d.text}
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </>
             )}
             {slots?.notes ??
@@ -340,30 +355,36 @@ export function InvoiceDoc({
                     All extra services are subject to client pre-approval before
                     work proceeds.
                   </p>
-                  <div className="mt-3 space-y-2.5">
-                    {s.extraRates.map((r, k) => (
-                      <div key={k} className="flex justify-between gap-3">
-                        <div>
-                          <b>{r.label}</b>
-                          <div className="grey text-[8pt]">{r.detail}</div>
+                  {slots?.extraRates ?? (
+                    <div className="mt-3 space-y-2.5">
+                      {texts.extraRates.map((r, k) => (
+                        <div key={k} className="flex justify-between gap-3">
+                          <div>
+                            <b>{r.label}</b>
+                            <div className="grey text-[8pt]">{r.detail}</div>
+                          </div>
+                          <b className="shrink-0">{r.price}</b>
                         </div>
-                        <b className="shrink-0">{r.price}</b>
-                      </div>
-                    ))}
-                  </div>
+                      ))}
+                    </div>
+                  )}
                 </>
               )}
-              <p className="mx-auto mt-12 max-w-[75mm] text-center italic">
-                {s.thankYou}
-              </p>
+              {slots?.thankYou ?? (
+                <p className="mx-auto mt-12 max-w-[75mm] text-center italic">
+                  {texts.thankYou}
+                </p>
+              )}
             </div>
             <div className="flex flex-1 flex-col">
               <b className="text-[11pt]">Payment Terms:</b>
-              <ul className="mt-1 list-disc pl-4">
-                {s.paymentTerms.map((pt, k) => (
-                  <li key={k}>{pt}</li>
-                ))}
-              </ul>
+              {slots?.paymentTerms ?? (
+                <ul className="mt-1 list-disc pl-4">
+                  {texts.paymentTerms.map((pt, k) => (
+                    <li key={k}>{pt}</li>
+                  ))}
+                </ul>
+              )}
               <b className="mt-6 text-[11pt]">Payment Info:</b>
               <div className="mt-1 flex justify-between gap-3">
                 <div className="space-y-0.5">

@@ -267,11 +267,6 @@ export interface WorkTask {
   notes: string;
   media: DesignMedia[];
   featured?: boolean;
-  /** Optional production metadata for backwards-compatible deliverables. */
-  version?: string;
-  dimensions?: string;
-  fileFormats?: string;
-  productionSpec?: string;
 }
 
 export type ProjectHealthStatus = "healthy" | "at-risk" | "delayed";
@@ -461,6 +456,50 @@ export interface Invoice {
   paymentMode?: PaymentMode | undefined;
   paymentStatusOverride?: PaymentStatusOverride | undefined;
   sectionOrder?: string[] | undefined;
+  texts?: DocTexts | undefined;
+}
+/**
+ * Per-document copies of the studio's boilerplate text. When a field is set
+ * it wins over the studio default, so editing one invoice's terms never
+ * rewrites other (already sent) documents.
+ */
+export interface DocTexts {
+  designTerms?: { label: string; text: string }[] | undefined;
+  extraRates?: { label: string; detail: string; price: string }[] | undefined;
+  paymentTerms?: string[] | undefined;
+  thankYou?: string | undefined;
+}
+
+export interface ResolvedDocTexts {
+  designTerms: { label: string; text: string }[];
+  extraRates: { label: string; detail: string; price: string }[];
+  paymentTerms: string[];
+  thankYou: string;
+}
+
+export function docTexts(
+  inv: { texts?: DocTexts | undefined },
+  s: Pick<Settings, "designTerms" | "extraRates" | "paymentTerms" | "thankYou">,
+): ResolvedDocTexts {
+  return {
+    designTerms: inv.texts?.designTerms ?? s.designTerms,
+    extraRates: inv.texts?.extraRates ?? s.extraRates,
+    paymentTerms: inv.texts?.paymentTerms ?? s.paymentTerms,
+    thankYou: inv.texts?.thankYou ?? s.thankYou,
+  };
+}
+
+export function hasDocTextOverrides(inv: {
+  texts?: DocTexts | undefined;
+}): boolean {
+  const t = inv.texts;
+  return Boolean(
+    t &&
+    (t.designTerms ||
+      t.extraRates ||
+      t.paymentTerms ||
+      t.thankYou !== undefined),
+  );
 }
 export interface Payment {
   id: string;
@@ -3589,10 +3628,6 @@ export interface ShowcaseWorkItem {
   media: DesignMedia[];
   notes: string;
   featured: boolean;
-  version?: string;
-  dimensions?: string;
-  fileFormats?: string;
-  productionSpec?: string;
 }
 
 export function designOutputSummary(db: DB) {
@@ -3620,10 +3655,6 @@ export function designOutputSummary(db: DB) {
       media: Array.isArray(t.media) ? t.media : [],
       notes: t.notes || "",
       featured: Boolean(t.featured),
-      version: t.version || "",
-      dimensions: t.dimensions || "",
-      fileFormats: t.fileFormats || "",
-      productionSpec: t.productionSpec || "",
     });
   }
 

@@ -28,6 +28,7 @@ import {
   type ProjectWorkflowState,
   type ProjectWorkflowStepKey,
 } from "@/lib/store";
+import { Modal } from "@/components/rv/ui";
 import { cn } from "@/lib/utils";
 
 export function ProjectWorkflowPipeline({
@@ -414,9 +415,9 @@ export function ProjectWorkflowPipeline({
               className="inline-flex h-8 items-center gap-1 rounded-xl border border-border bg-secondary px-2.5 text-xs font-medium text-foreground hover:bg-accent"
             >
               <Clock className="h-3.5 w-3.5 text-primary" />
-              {expanded
-                ? "Collapse 11 steps"
-                : `Step ${resolved.currentStep.order}: ${resolved.currentStep.shortLabel}`}
+              {compact || !expanded
+                ? `Step ${resolved.currentStep.order}: ${resolved.currentStep.shortLabel}`
+                : "Collapse 11 steps"}
             </button>
           )}
         </div>
@@ -448,10 +449,25 @@ export function ProjectWorkflowPipeline({
         ))}
       </div>
 
-      {expanded && (
-        <div className="mt-3 grid gap-2 sm:grid-cols-2">
-          {resolved.steps.map(renderStepNode)}
-        </div>
+      {compact ? (
+        // In the document editor the 11 step cards open in a dialog so they
+        // never push the paper off the screen.
+        <Modal
+          open={expanded}
+          onClose={() => setExpanded(false)}
+          title="Project workflow"
+          wide
+        >
+          <div className="grid gap-2 sm:grid-cols-2">
+            {resolved.steps.map(renderStepNode)}
+          </div>
+        </Modal>
+      ) : (
+        expanded && (
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            {resolved.steps.map(renderStepNode)}
+          </div>
+        )
       )}
     </div>
   );

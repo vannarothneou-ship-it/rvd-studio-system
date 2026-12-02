@@ -131,3 +131,25 @@ describe("paid status on KHR invoices", () => {
     expect(invoiceStatus(i, paid)).toBe("Paid");
   });
 });
+
+describe("document wording survives save + schema validation", () => {
+  it("keeps per-document texts through saveDocument and the invoice schema", async () => {
+    const { getDB, resetDB, saveDocument } = await import("./store");
+    const { documentSchema } = await import("./schemas");
+    resetDB();
+    const base = getDB().invoices[0]!;
+    const withTexts = {
+      ...base,
+      texts: { paymentTerms: ["Net 7"], thankYou: "Thanks!" },
+    };
+    const saved = saveDocument(getDB(), withTexts).invoices.find(
+      (i) => i.id === base.id,
+    );
+    expect(saved?.texts).toEqual({
+      paymentTerms: ["Net 7"],
+      thankYou: "Thanks!",
+    });
+    const parsed = documentSchema.parse(withTexts);
+    expect(parsed.texts?.paymentTerms).toEqual(["Net 7"]);
+  });
+});

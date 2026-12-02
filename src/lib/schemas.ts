@@ -302,6 +302,24 @@ export const documentSchema = z.object({
   paymentMode: paymentModeSchema.optional(),
   paymentStatusOverride: paymentStatusOverrideSchema.optional(),
   sectionOrder: z.array(z.string()).optional(),
+  texts: z
+    .object({
+      designTerms: z
+        .array(z.object({ label: z.string(), text: z.string() }))
+        .optional(),
+      extraRates: z
+        .array(
+          z.object({
+            label: z.string(),
+            detail: z.string(),
+            price: z.string(),
+          }),
+        )
+        .optional(),
+      paymentTerms: z.array(z.string()).optional(),
+      thankYou: z.string().optional(),
+    })
+    .optional(),
 });
 
 export const fileRecordSchema = z.object({
