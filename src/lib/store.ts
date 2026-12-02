@@ -267,6 +267,11 @@ export interface WorkTask {
   notes: string;
   media: DesignMedia[];
   featured?: boolean;
+  /** Optional production metadata for backwards-compatible deliverables. */
+  version?: string;
+  dimensions?: string;
+  fileFormats?: string;
+  productionSpec?: string;
 }
 
 export type ProjectHealthStatus = "healthy" | "at-risk" | "delayed";
@@ -3584,6 +3589,10 @@ export interface ShowcaseWorkItem {
   media: DesignMedia[];
   notes: string;
   featured: boolean;
+  version?: string;
+  dimensions?: string;
+  fileFormats?: string;
+  productionSpec?: string;
 }
 
 export function designOutputSummary(db: DB) {
@@ -3611,6 +3620,10 @@ export function designOutputSummary(db: DB) {
       media: Array.isArray(t.media) ? t.media : [],
       notes: t.notes || "",
       featured: Boolean(t.featured),
+      version: t.version || "",
+      dimensions: t.dimensions || "",
+      fileFormats: t.fileFormats || "",
+      productionSpec: t.productionSpec || "",
     });
   }
 
