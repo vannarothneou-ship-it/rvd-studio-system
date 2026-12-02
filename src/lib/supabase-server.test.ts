@@ -220,8 +220,8 @@ describe("supabase-server proxy", () => {
     const [url, init] = fetchSpy.mock.calls[1] ?? [];
     expect(String(url)).toContain("updated_at=eq.");
     expect(init?.method).toBe("PATCH");
-    expect(
-      (init?.headers as Record<string, string>)?.["prefer"],
-    ).toBe("return=representation");
+    expect((init?.headers as Record<string, string>)?.["prefer"]).toBe(
+      "return=representation",
+    );
   });
 });
