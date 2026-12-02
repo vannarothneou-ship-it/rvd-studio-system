@@ -59,7 +59,7 @@ describe("supabase-server proxy", () => {
         headers: {
           host: "rvd-studio-system.vercel.app",
           "content-type": "application/json",
-          "content-length": "13000001",
+          "content-length": "4000001",
         },
         body: JSON.stringify({ action: "pullSnapshot" }),
       }),
