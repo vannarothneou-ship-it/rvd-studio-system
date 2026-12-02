@@ -114,7 +114,9 @@ function checkRateLimit(ip: string): number | null {
   rateLimitChecks += 1;
   if (rateLimitChecks % 128 === 0) {
     for (const [key, value] of ipBuckets) {
-      if (now >= value.resetAt) ipBuckets.delete(key);
+      if (now >= value.resetAt) {
+        ipBuckets.delete(key);
+      }
     }
   }
   if (!ipBuckets.has(ip) && ipBuckets.size >= MAX_RATE_LIMIT_KEYS) {
