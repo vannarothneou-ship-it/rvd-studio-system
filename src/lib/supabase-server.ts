@@ -137,7 +137,10 @@ async function readRequestBodyWithinLimit(
   request: Request,
 ): Promise<string | null> {
   const contentLength = Number(request.headers.get("content-length"));
-  if (Number.isFinite(contentLength) && contentLength > MAX_REQUEST_BODY_BYTES) {
+  if (
+    Number.isFinite(contentLength) &&
+    contentLength > MAX_REQUEST_BODY_BYTES
+  ) {
     return null;
   }
 
