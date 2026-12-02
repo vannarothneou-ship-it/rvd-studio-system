@@ -52,6 +52,30 @@ describe("supabase-server proxy", () => {
     expect(res.status).toBe(403);
   });
 
+  it("rejects oversized request bodies before parsing JSON", async () => {
+    const res = await handleSupabaseRequest(
+      new Request("https://rvd-studio-system.vercel.app/api/supabase", {
+        method: "POST",
+        headers: {
+          host: "rvd-studio-system.vercel.app",
+          "content-type": "application/json",
+          "content-length": "4000001",
+        },
+        body: JSON.stringify({ action: "pullSnapshot" }),
+      }),
+      {
+        SUPABASE_URL: "https://demo.supabase.co",
+        SUPABASE_ANON_KEY: "anon-demo-key",
+      },
+    );
+
+    expect(res.status).toBe(413);
+    await expect(res.json()).resolves.toMatchObject({
+      ok: false,
+      error: "Request body is too large.",
+    });
+  });
+
   it("requires a Bearer token for pushSnapshot / pullSnapshot", async () => {
     const res = await handleSupabaseRequest(
       new Request("https://rvd-studio-system.vercel.app/api/supabase", {
