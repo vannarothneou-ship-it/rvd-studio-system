@@ -148,6 +148,7 @@ export async function signOutSupabase(): Promise<void> {
 export function createSupabaseRepositoryAdapter(
   getSession: () => SupabaseSession | null = getSupabaseSession,
 ): RepositorySyncAdapter {
+  let lastSeenUpdatedAt: string | null = null;
   return {
     id: "supabase",
     async pushSnapshot(snapshot: DB): Promise<{ syncedAt: string }> {
@@ -165,6 +166,7 @@ export function createSupabaseRepositoryAdapter(
           action: "pushSnapshot",
           schemaVersion: snapshot.schemaVersion ?? 5,
           snapshot,
+          expectedUpdatedAt: lastSeenUpdatedAt,
         }),
       });
       const data = (await res.json().catch(() => ({}))) as {
@@ -173,8 +175,10 @@ export function createSupabaseRepositoryAdapter(
         error?: string;
       };
       if (!res.ok || !data.ok || !data.syncedAt) {
+        if (res.status === 409) lastSeenUpdatedAt = null;
         throw new Error(data.error || "Failed to push snapshot to Supabase.");
       }
+      lastSeenUpdatedAt = data.syncedAt;
       return { syncedAt: data.syncedAt };
     },
     async pullSnapshot(): Promise<DB | null> {
@@ -198,6 +202,7 @@ export function createSupabaseRepositoryAdapter(
       if (!res.ok || !data.ok) {
         throw new Error(data.error || "Failed to pull snapshot from Supabase.");
       }
+      lastSeenUpdatedAt = data.updatedAt ?? null;
       return data.snapshot ?? null;
     },
   };
