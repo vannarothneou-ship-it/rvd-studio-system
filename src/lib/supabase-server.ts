@@ -2,7 +2,10 @@ import { z } from "zod";
 
 const RATE_WINDOW_MS = 60_000;
 const RATE_MAX_REQ = 45;
+const MAX_REQUEST_BODY_BYTES = 13_000_000;
+const MAX_RATE_LIMIT_KEYS = 10_000;
 const ipBuckets = new Map<string, { count: number; resetAt: number }>();
+let rateLimitChecks = 0;
 
 const SAFE_ATTACHMENT_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,120}$/;
 
@@ -103,6 +106,21 @@ function jsonReply(
 
 function checkRateLimit(ip: string): number | null {
   const now = Date.now();
+  rateLimitChecks += 1;
+  if (rateLimitChecks % 128 === 0) {
+    for (const [key, value] of ipBuckets) {
+      if (now >= value.resetAt) ipBuckets.delete(key);
+    }
+  }
+  if (!ipBuckets.has(ip) && ipBuckets.size >= MAX_RATE_LIMIT_KEYS) {
+    const entriesToRemove = ipBuckets.size - Math.floor(MAX_RATE_LIMIT_KEYS * 0.9);
+    let removed = 0;
+    for (const key of ipBuckets.keys()) {
+      ipBuckets.delete(key);
+      removed += 1;
+      if (removed >= entriesToRemove) break;
+    }
+  }
   const bucket = ipBuckets.get(ip);
   if (!bucket || now >= bucket.resetAt) {
     ipBuckets.set(ip, { count: 1, resetAt: now + RATE_WINDOW_MS });
@@ -113,6 +131,43 @@ function checkRateLimit(ip: string): number | null {
   }
   bucket.count += 1;
   return null;
+}
+
+async function readRequestBodyWithinLimit(
+  request: Request,
+): Promise<string | null> {
+  const contentLength = Number(request.headers.get("content-length"));
+  if (Number.isFinite(contentLength) && contentLength > MAX_REQUEST_BODY_BYTES) {
+    return null;
+  }
+
+  const reader = request.body?.getReader();
+  if (!reader) return "";
+
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      totalBytes += value.byteLength;
+      if (totalBytes > MAX_REQUEST_BODY_BYTES) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const body = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(body);
 }
 
 function isAllowedOriginHeader(
@@ -282,9 +337,14 @@ export async function handleSupabaseRequest(
     );
   }
 
+  const rawText = await readRequestBodyWithinLimit(request).catch(() => null);
+  if (rawText === null) {
+    return jsonReply({ ok: false, error: "Request body is too large." }, 413);
+  }
+
   let rawBody: unknown;
   try {
-    rawBody = await request.json();
+    rawBody = JSON.parse(rawText);
   } catch {
     return jsonReply({ ok: false, error: "Invalid JSON payload" }, 400);
   }
