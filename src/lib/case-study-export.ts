@@ -630,13 +630,94 @@ export async function renderCaseStudyMasterCanvas(
   return canvas;
 }
 
+function crc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) {
+      crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function zipStoredFiles(files: { name: string; bytes: Uint8Array }[]): Uint8Array {
+  const encoder = new TextEncoder();
+  const localParts: Uint8Array[] = [];
+  const centralParts: Uint8Array[] = [];
+  let localOffset = 0;
+  let centralSize = 0;
+  const write16 = (view: DataView, offset: number, value: number) =>
+    view.setUint16(offset, value, true);
+  const write32 = (view: DataView, offset: number, value: number) =>
+    view.setUint32(offset, value >>> 0, true);
+
+  for (const file of files) {
+    const name = encoder.encode(file.name);
+    const crc = crc32(file.bytes);
+    const local = new Uint8Array(30 + name.length);
+    const localView = new DataView(local.buffer);
+    write32(localView, 0, 0x04034b50);
+    write16(localView, 4, 20);
+    write16(localView, 6, 0);
+    write16(localView, 8, 0);
+    write32(localView, 14, crc);
+    write32(localView, 18, file.bytes.length);
+    write32(localView, 22, file.bytes.length);
+    write16(localView, 26, name.length);
+    local.set(name, 30);
+    localParts.push(local, file.bytes);
+
+    const central = new Uint8Array(46 + name.length);
+    const centralView = new DataView(central.buffer);
+    write32(centralView, 0, 0x02014b50);
+    write16(centralView, 4, 20);
+    write16(centralView, 6, 20);
+    write16(centralView, 8, 0);
+    write16(centralView, 10, 0);
+    write32(centralView, 16, crc);
+    write32(centralView, 20, file.bytes.length);
+    write32(centralView, 24, file.bytes.length);
+    write16(centralView, 28, name.length);
+    write32(centralView, 42, localOffset);
+    central.set(name, 46);
+    centralParts.push(central);
+    localOffset += local.length + file.bytes.length;
+    centralSize += central.length;
+  }
+
+  const centralOffset = localOffset;
+  const end = new Uint8Array(22);
+  const endView = new DataView(end.buffer);
+  write32(endView, 0, 0x06054b50);
+  write16(endView, 8, files.length);
+  write16(endView, 10, files.length);
+  write32(endView, 12, centralSize);
+  write32(endView, 16, centralOffset);
+  const parts = [...localParts, ...centralParts, end];
+  const result = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+  let offset = 0;
+  for (const part of parts) {
+    result.set(part, offset);
+    offset += part.length;
+  }
+  return result;
+}
+
 export async function downloadCaseStudy(
   doc: CaseStudyDoc,
   mediaList: DesignMedia[],
   ownerName: string,
   format: "png" | "jpeg" | "pdf",
 ): Promise<void> {
-  const master = await renderCaseStudyMasterCanvas(doc, mediaList, ownerName);
+  const documentPages = doc.pages?.length
+    ? doc.pages
+    : [{ id: "page-1", title: "Page 1", blocks: doc.blocks }];
+  const masters = await Promise.all(
+    documentPages.map((page) =>
+      renderCaseStudyMasterCanvas({ ...doc, blocks: page.blocks }, mediaList, ownerName),
+    ),
+  );
   const slug =
     (doc.title || "case-study")
       .toLowerCase()
@@ -655,42 +736,51 @@ export async function downloadCaseStudy(
     }
   };
 
-  if (format === "png") {
-    triggerHref(master.toDataURL("image/png"), `${slug}-case-study.png`);
+  if (format === "png" || format === "jpeg") {
+    const mime = format === "png" ? "image/png" : "image/jpeg";
+    const extension = format === "png" ? "png" : "jpg";
+    const files = masters.map((master, index) => ({
+      name: `${slug}-page-${String(index + 1).padStart(2, "0")}.${extension}`,
+      bytes: dataUrlToUint8Array(master.toDataURL(mime, 0.92)),
+    }));
+    if (files.length === 1) {
+      const href = URL.createObjectURL(new Blob([files[0]!.bytes], { type: mime }));
+      triggerHref(href, files[0]!.name, true);
+    } else {
+      const archive = zipStoredFiles(files);
+      const href = URL.createObjectURL(new Blob([archive], { type: "application/zip" }));
+      triggerHref(href, `${slug}-portfolio-pages.zip`, true);
+    }
     return;
   }
 
-  if (format === "jpeg") {
-    triggerHref(master.toDataURL("image/jpeg", 0.92), `${slug}-case-study.jpg`);
-    return;
-  }
-
-  // Slice master canvas vertically into clean A4-proportioned pages for PDF
-  const pageH = Math.round(master.width * 1.414);
   const pages: { jpegBytes: Uint8Array; width: number; height: number }[] = [];
-  for (let sy = 0; sy < master.height; sy += pageH) {
-    const sliceH = Math.min(pageH, master.height - sy);
-    const pageCanvas = document.createElement("canvas");
-    pageCanvas.width = master.width;
-    pageCanvas.height = sliceH;
-    const pCtx = pageCanvas.getContext("2d")!;
-    pCtx.drawImage(
-      master,
-      0,
-      sy,
-      master.width,
-      sliceH,
-      0,
-      0,
-      master.width,
-      sliceH,
-    );
-    const jpgDataUrl = pageCanvas.toDataURL("image/jpeg", 0.92);
-    pages.push({
-      jpegBytes: dataUrlToUint8Array(jpgDataUrl),
-      width: pageCanvas.width,
-      height: pageCanvas.height,
-    });
+  for (const master of masters) {
+    const pageH = aspectWidthHeight(doc.aspect).pageHeight;
+    for (let sy = 0; sy < master.height; sy += pageH) {
+      const sliceH = Math.min(pageH, master.height - sy);
+      const pageCanvas = document.createElement("canvas");
+      pageCanvas.width = master.width;
+      pageCanvas.height = sliceH;
+      const pCtx = pageCanvas.getContext("2d")!;
+      pCtx.drawImage(
+        master,
+        0,
+        sy,
+        master.width,
+        sliceH,
+        0,
+        0,
+        master.width,
+        sliceH,
+      );
+      const jpgDataUrl = pageCanvas.toDataURL("image/jpeg", 0.92);
+      pages.push({
+        jpegBytes: dataUrlToUint8Array(jpgDataUrl),
+        width: pageCanvas.width,
+        height: pageCanvas.height,
+      });
+    }
   }
 
   const pdfBytes = buildPdfFromJpegs(pages);
