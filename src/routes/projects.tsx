@@ -130,6 +130,8 @@ import {
 import { useRememberedFilter, useUIStore } from "@/lib/ui-store";
 import { cn } from "@/lib/utils";
 
+export const SplitErrorComponent = WorkflowRouteError;
+
 export const Route = createFileRoute("/projects")({
   validateSearch: (search: Record<string, unknown>): { view?: "tasks" } => ({
     ...(search["view"] === "tasks" ? { view: "tasks" as const } : {}),
