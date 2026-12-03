@@ -227,9 +227,9 @@ function ShellInner({ children }: { children: ReactNode }) {
     "/projects",
     "/more",
   ] as const;
-  const activeTabIndex = swipeTabs.findIndex((t) =>
-    t === "/" ? path === "/" : path.startsWith(t),
-  );
+  const activeTabIndex = path.startsWith("/portfolio")
+    ? swipeTabs.indexOf("/projects")
+    : swipeTabs.findIndex((t) => (t === "/" ? path === "/" : path.startsWith(t)));
 
   const prevTabIndexRef = useRef<number>(activeTabIndex);
   const [swipeDir, setSwipeDir] = useState<-1 | 0 | 1>(0);
@@ -549,7 +549,7 @@ function ShellInner({ children }: { children: ReactNode }) {
                 aria-current={path.startsWith("/projects") && routeSearch.view !== "tasks" ? "page" : undefined}
                 className={cn(
                   "inline-flex min-h-9 items-center rounded-full px-3.5 text-xs font-medium transition-colors",
-                  path.startsWith("/projects") && !path.includes("view")
+                  path.startsWith("/projects") && routeSearch.view !== "tasks"
                     ? "bg-foreground text-background"
                     : "text-muted-foreground hover:bg-surface-2 hover:text-foreground",
                 )}
@@ -630,7 +630,9 @@ function ShellInner({ children }: { children: ReactNode }) {
         <div className="pointer-events-auto mx-auto grid max-w-md grid-cols-5 items-center gap-0.5 rounded-[22px] border border-[var(--glass-border)] bg-[var(--glass-strong)] px-1 py-1 shadow-[0_14px_34px_-12px_oklch(0_0_0/65%),inset_0_0.5px_0_oklch(1_0_0/12%)] backdrop-blur-2xl backdrop-saturate-150 min-[375px]:gap-1 min-[375px]:px-1.5">
           {MOBILE_TABS.map((tab) => {
             const Icon = tab.icon;
-            const on = isActive(tab.to);
+            const on = tab.to === "/projects"
+              ? path.startsWith("/projects") || path.startsWith("/work") || path.startsWith("/portfolio")
+              : isActive(tab.to);
             return (
               <Link
                 key={tab.to}
