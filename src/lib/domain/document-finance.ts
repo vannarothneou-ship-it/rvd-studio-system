@@ -25,7 +25,18 @@ export function lineTotal(
   if (!Number.isFinite(item.price) || item.price < 0) {
     throw new Error("Line-item price must be a finite, non-negative amount.");
   }
-  return fromMinorUnits(toMinorUnits(item.qty * item.price, currency), currency);
+  const rawAmount = item.qty * item.price;
+  if (!Number.isFinite(rawAmount)) {
+    throw new Error("Line-item amount exceeds supported monetary limits.");
+  }
+
+  const minorFactor = currency === "KHR" ? 1 : 100;
+  const rawMinor = rawAmount * minorFactor;
+  if (!Number.isSafeInteger(Math.round(rawMinor))) {
+    throw new Error("Line-item amount exceeds safe monetary precision.");
+  }
+
+  return fromMinorUnits(toMinorUnits(rawAmount, currency), currency);
 }
 
 export function invoiceTotals(
