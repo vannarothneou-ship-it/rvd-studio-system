@@ -677,6 +677,7 @@ export interface CaseStudyDoc {
   subtitle: string;
   projectGroup: string;
   designType: string;
+  preparedBy?: string;
   theme: CaseStudyTheme;
   aspect: CaseStudyAspect;
   blocks: CaseStudyBlock[];
