@@ -113,11 +113,6 @@ import {
   type DB,
 } from "./domain/types";
 import { uid, today, addDays } from "./domain/dates";
-import {
-  clientDeleteBlocker,
-  projectDeleteBlocker,
-  serviceDeleteBlocker,
-} from "./domain/relationships";
 export {
   clientDeleteBlocker,
   projectDeleteBlocker,
