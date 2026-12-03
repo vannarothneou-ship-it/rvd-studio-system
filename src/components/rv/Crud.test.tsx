@@ -127,12 +127,12 @@ describe("EditModal interaction feedback", () => {
         target: { value: "Acme Studio" },
       });
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
-  
+
       const pending = screen.getByRole("button", { name: "Saving…" });
       expect(pending).toBeDisabled();
       fireEvent.click(pending);
       expect(onSave).toHaveBeenCalledTimes(1);
-  
+
       finish?.();
       await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
       expect(toast.success).toHaveBeenCalledWith("Client saved.");
@@ -148,7 +148,7 @@ describe("EditModal interaction feedback", () => {
         target: { value: "Acme Studio" },
       });
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
-  
+
       await waitFor(() =>
         expect(
           screen.getByRole("dialog", { name: "Client" }),
