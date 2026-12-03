@@ -35,7 +35,7 @@ Use typography, alignment, and whitespace to establish hierarchy. Use panels onl
 ## Shape and surfaces
 
 - 8px radius for fields and compact controls.
-- 12px radius for standard content panels.
+- 14px radius for standard content panels.
 - 16px radius for focused overlays and dialogs.
 - Reserve pill shapes for segmented controls, tags, and compact status labels.
 - Standard content surfaces are flat with a subtle border and minimal elevation.
