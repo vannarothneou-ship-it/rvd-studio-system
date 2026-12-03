@@ -884,10 +884,8 @@ export function CaseStudyBuilder({
                     mutedText,
                   )}
                 >
-                  <span className={accentText}>
-                    {doc.projectGroup} · CASE STUDY
-                  </span>
-                  <span>{doc.designType}</span>
+                  <span className={accentText}><span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit project group" onInput={(e) => setDoc((prev) => prev ? { ...prev, projectGroup: e.currentTarget.textContent ?? "" } : prev)} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{doc.projectGroup}</span> · CASE STUDY</span>
+                  <span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit design type" onInput={(e) => setDoc((prev) => prev ? { ...prev, designType: e.currentTarget.textContent ?? "" } : prev)} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{doc.designType}</span>
                 </div>
 
                 <div className="space-y-5">
@@ -918,11 +916,11 @@ export function CaseStudyBuilder({
                           }
                         >
                           <h3 className="font-display text-2xl font-bold tracking-tight sm:text-3xl">
-                            {block.title || doc.title}
+                            <span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit case study headline" onInput={(e) => { const value = e.currentTarget.textContent ?? ""; updateBlock(block.id, { title: value }); setDoc((prev) => prev ? { ...prev, title: value } : prev); }} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{block.title || doc.title}</span>
                           </h3>
                           {block.text && (
                             <p className={cn("mt-1.5 text-sm", mutedText)}>
-                              {block.text}
+                              <span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit header subtitle" onInput={(e) => updateBlock(block.id, { text: e.currentTarget.textContent ?? "" })} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{block.text}</span>
                             </p>
                           )}
                         </div>,
@@ -938,11 +936,11 @@ export function CaseStudyBuilder({
                                 accentText,
                               )}
                             >
-                              {block.text}
+                              <span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit section eyebrow" onInput={(e) => updateBlock(block.id, { text: e.currentTarget.textContent ?? "" })} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{block.text}</span>
                             </p>
                           )}
                           <h4 className="mt-0.5 font-display text-xl font-bold">
-                            {block.title}
+                            <span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit section heading" onInput={(e) => updateBlock(block.id, { title: e.currentTarget.textContent ?? "" })} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{block.title}</span>
                           </h4>
                         </div>,
                       );
@@ -950,7 +948,7 @@ export function CaseStudyBuilder({
                     if (block.type === "paragraph") {
                       return wrap(
                         <p className="whitespace-pre-line text-sm leading-relaxed opacity-90">
-                          {block.text}
+                          <span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit paragraph" onInput={(e) => updateBlock(block.id, { text: e.currentTarget.textContent ?? "" })} className="block whitespace-pre-wrap outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{block.text}</span>
                         </p>,
                       );
                     }
@@ -978,7 +976,7 @@ export function CaseStudyBuilder({
                                   mutedText,
                                 )}
                               >
-                                {st.label}
+                                <span contentEditable suppressContentEditableWarning role="textbox" aria-label={`Edit metric label ${sIdx + 1}`} onInput={(e) => { const next = [...(block.stats ?? [])]; next[sIdx] = { ...st, label: e.currentTarget.textContent ?? "" }; updateBlock(block.id, { stats: next }); }} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{st.label}</span>
                               </p>
                               <p
                                 className={cn(
@@ -986,7 +984,7 @@ export function CaseStudyBuilder({
                                   sIdx === 0 && accentText,
                                 )}
                               >
-                                {st.value}
+                                <span contentEditable suppressContentEditableWarning role="textbox" aria-label={`Edit metric value ${sIdx + 1}`} onInput={(e) => { const next = [...(block.stats ?? [])]; next[sIdx] = { ...st, value: e.currentTarget.textContent ?? "" }; updateBlock(block.id, { stats: next }); }} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{st.value}</span>
                               </p>
                             </div>
                           ))}
@@ -1008,7 +1006,7 @@ export function CaseStudyBuilder({
                                 accentText,
                               )}
                             >
-                              {block.title}
+                              <span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit note label" onInput={(e) => updateBlock(block.id, { title: e.currentTarget.textContent ?? "" })} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{block.title}</span>
                             </p>
                           )}
                           <p className="font-display text-sm italic leading-relaxed opacity-90">
@@ -1021,7 +1019,7 @@ export function CaseStudyBuilder({
                             >
                               “
                             </span>
-                            {block.text}
+                            <span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit note text" onInput={(e) => updateBlock(block.id, { text: e.currentTarget.textContent ?? "" })} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{block.text}</span>
                           </p>
                         </div>,
                       );
@@ -1049,9 +1047,9 @@ export function CaseStudyBuilder({
                               </span>
                             )}
                           </div>
-                          {block.caption && (
+                          {block.caption && block.showCaption !== false && (
                             <figcaption className={cn("text-xs", mutedText)}>
-                              {block.caption}
+                              <span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit caption" onInput={(e) => updateBlock(block.id, { caption: e.currentTarget.textContent ?? "" })} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{block.caption}</span>
                             </figcaption>
                           )}
                         </figure>,
@@ -1090,9 +1088,9 @@ export function CaseStudyBuilder({
                               );
                             })}
                           </div>
-                          {block.caption && (
+                          {block.caption && block.showCaption !== false && (
                             <figcaption className={cn("text-xs", mutedText)}>
-                              {block.caption}
+                              <span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit caption" onInput={(e) => updateBlock(block.id, { caption: e.currentTarget.textContent ?? "" })} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{block.caption}</span>
                             </figcaption>
                           )}
                         </figure>,
