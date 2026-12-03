@@ -7,6 +7,7 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel = "Confirm",
+  confirmDisabled = false,
   cancelLabel = "Cancel",
   destructive = false,
   onConfirm,
@@ -16,6 +17,7 @@ export function ConfirmDialog({
   title: string;
   description?: ReactNode;
   confirmLabel?: string;
+  confirmDisabled?: boolean;
   cancelLabel?: string;
   destructive?: boolean;
   onConfirm: () => void;
@@ -61,7 +63,7 @@ export function ConfirmDialog({
           ) : null}
           <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
             <Btn type="button" onClick={onCancel}>{cancelLabel}</Btn>
-            <Btn type="button" variant={destructive ? "danger" : "gold"} onClick={onConfirm}>{confirmLabel}</Btn>
+            <Btn type="button" variant={destructive ? "danger" : "gold"} onClick={onConfirm} disabled={confirmDisabled}>{confirmLabel}</Btn>
           </div>
         </div>
       </div>
