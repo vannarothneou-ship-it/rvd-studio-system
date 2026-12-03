@@ -345,6 +345,19 @@ export async function renderCaseStudyMasterCanvas(
   probe.width = W;
   probe.height = 400;
   const pCtx = probe.getContext("2d")!;
+  const getHeaderFontSize = (
+    context: CanvasRenderingContext2D,
+    title: string,
+  ) => {
+    if (doc.smartOptions?.autoFitText === false) return 44;
+    let size = 44;
+    while (size > 30) {
+      context.font = `700 ${size}px ${headingFamily}`;
+      if (wrapLines(context, title, innerW).length <= 2) break;
+      size -= 2;
+    }
+    return size;
+  };
 
   let y = 72;
   // Top monogram eyebrow
@@ -352,13 +365,11 @@ export async function renderCaseStudyMasterCanvas(
 
   for (const block of doc.blocks) {
     if (block.type === "header") {
-      pCtx.font = `700 44px ${headingFamily}`;
-      const hLines = wrapLines(
-        pCtx,
-        block.title || doc.title || "Case Study",
-        innerW,
-      );
-      y += hLines.length * 54;
+      const title = block.title || doc.title || "Case Study";
+      const titleSize = getHeaderFontSize(pCtx, title);
+      pCtx.font = `700 ${titleSize}px ${headingFamily}`;
+      const hLines = wrapLines(pCtx, title, innerW);
+      y += hLines.length * (titleSize * 1.22);
       if (block.text) {
         pCtx.font = `500 20px ${bodyFamily}`;
         const sLines = wrapLines(pCtx, block.text, innerW);
@@ -479,16 +490,14 @@ export async function renderCaseStudyMasterCanvas(
       const center = block.align === "center";
       ctx.textAlign = center ? "center" : "left";
       const tx = center ? W / 2 : padX;
-      ctx.font = `700 44px ${headingFamily}`;
+      const title = block.title || doc.title || "Case Study";
+      const titleSize = getHeaderFontSize(ctx, title);
+      ctx.font = `700 ${titleSize}px ${headingFamily}`;
       ctx.fillStyle = palette.ink;
-      const hLines = wrapLines(
-        ctx,
-        block.title || doc.title || "Case Study",
-        innerW,
-      );
+      const hLines = wrapLines(ctx, title, innerW);
       for (const line of hLines) {
         ctx.fillText(line, tx, cy);
-        cy += 54;
+        cy += titleSize * 1.22;
       }
       if (block.text) {
         cy += 4;
