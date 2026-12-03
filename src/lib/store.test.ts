@@ -226,6 +226,23 @@ describe("relationship-safe deletion", () => {
     const noPaysDb = {
       ...db,
       payments: db.payments.filter((p) => p.invoiceId !== targetInv.id),
+      studioIncome: [
+        ...(db.studioIncome ?? []).filter(
+          (income) => income.invoiceId !== targetInv.id,
+        ),
+        {
+          id: "manual-income-invoice-delete",
+          invoiceId: targetInv.id,
+          date: "2026-12-03",
+          source: "Client Payment",
+          accountMethod: "Bank transfer",
+          description: "Manual invoice-linked income",
+          amount: 1,
+          currency: "USD" as const,
+          exchangeRate: 4100,
+          usdAmount: 1,
+        },
+      ],
     };
     expect(invoiceDeleteBlocker(noPaysDb, targetInv.id)).toContain(
       "linked Studio Income",
