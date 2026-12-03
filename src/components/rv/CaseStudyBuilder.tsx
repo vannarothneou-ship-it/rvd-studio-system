@@ -112,6 +112,84 @@ type SavedCaseStudyTemplate = {
   blocks: CaseStudyBlock[];
 };
 
+type DesignPresetSettings = Pick<
+  CaseStudyDoc,
+  | "theme"
+  | "backgroundMode"
+  | "backgroundColor"
+  | "gradientStart"
+  | "gradientEnd"
+  | "headingFont"
+  | "bodyFont"
+  | "pagePadding"
+  | "blockGap"
+  | "cornerRadius"
+  | "stroke"
+  | "shadow"
+  | "frostedGlass"
+>;
+
+type SavedDesignPreset = {
+  id: string;
+  name: string;
+  settings: DesignPresetSettings;
+};
+
+const DESIGN_PRESETS: { id: string; label: string; settings: DesignPresetSettings }[] = [
+  {
+    id: "rothvan-dark",
+    label: "RothVan Dark",
+    settings: {
+      theme: "obsidian",
+      backgroundMode: "solid",
+      backgroundColor: "#161618",
+      headingFont: "serif",
+      bodyFont: "sans",
+      pagePadding: 6.8,
+      blockGap: 18,
+      cornerRadius: 16,
+      stroke: true,
+      shadow: true,
+      frostedGlass: false,
+    },
+  },
+  {
+    id: "paper-editorial",
+    label: "Paper Editorial",
+    settings: {
+      theme: "paper",
+      backgroundMode: "solid",
+      backgroundColor: "#f7f5f0",
+      headingFont: "serif",
+      bodyFont: "sans",
+      pagePadding: 7.2,
+      blockGap: 22,
+      cornerRadius: 10,
+      stroke: true,
+      shadow: false,
+      frostedGlass: false,
+    },
+  },
+  {
+    id: "slate-frosted",
+    label: "Slate Frosted",
+    settings: {
+      theme: "slate",
+      backgroundMode: "gradient",
+      gradientStart: "#101620",
+      gradientEnd: "#1b2638",
+      headingFont: "sans",
+      bodyFont: "sans",
+      pagePadding: 6.8,
+      blockGap: 16,
+      cornerRadius: 20,
+      stroke: true,
+      shadow: true,
+      frostedGlass: true,
+    },
+  },
+];
+
 export function reorderCaseStudyBlocks(
   blocks: CaseStudyBlock[],
   fromIndex: number,
@@ -423,6 +501,7 @@ export function CaseStudyBuilder({
     SavedCaseStudyTemplate[]
   >([]);
   const [layoutSearch, setLayoutSearch] = useState("");
+  const [savedDesignPresets, setSavedDesignPresets] = useState<SavedDesignPreset[]>([]);
   const jsonInputRef = useRef<HTMLInputElement | null>(null);
   const [activeDrag, setActiveDrag] = useState<DragPayload | null>(null);
   const [insertAtIndex, setInsertAtIndex] = useState<number | null>(null);
@@ -493,6 +572,18 @@ export function CaseStudyBuilder({
     setDoc(nextDoc);
     setSelectedBlockId(nextDoc.blocks[0]?.id ?? null);
   }, [item, existingDoc]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const stored = window.localStorage.getItem("rvd-case-study-design-presets");
+      if (!stored) return;
+      const parsed = JSON.parse(stored) as SavedDesignPreset[];
+      if (Array.isArray(parsed)) setSavedDesignPresets(parsed);
+    } catch {
+      window.localStorage.removeItem("rvd-case-study-design-presets");
+    }
+  }, []);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
