@@ -45,7 +45,8 @@ export function EditModal<T extends { id: string }>({
   onDelete?: ((v: T) => void | boolean) | undefined;
   onClose: () => void;
   onFieldChange?: (next: T, key: string) => T;
-  footerExtra?: (v: T, patch: (p: Partial<T>) => void) => ReactNode;\n  successMessage?: string;
+  footerExtra?: (v: T, patch: (p: Partial<T>) => void) => ReactNode;
+  successMessage?: string;
 }) {
   const [v, setV] = useState<T | null>(item);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
@@ -111,7 +112,8 @@ export function EditModal<T extends { id: string }>({
         void saveForm();
       }}
     >
-      <fieldset disabled={saving} className="contents">\n      {resolvedFields.map((f) => {
+      <fieldset disabled={saving} className="contents">
+      {resolvedFields.map((f) => {
         const val = (v as Record<string, unknown>)[f.k];
         return (
           <F
