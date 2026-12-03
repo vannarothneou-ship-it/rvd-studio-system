@@ -1,0 +1,113 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { toast } from "sonner";
+import { EditModal, type Field } from "@/components/rv/Crud";
+
+vi.mock("sonner", () => ({
+  toast: Object.assign(vi.fn(), {
+    success: vi.fn(),
+    error: vi.fn(),
+    message: vi.fn(),
+  }),
+}));
+
+type ClientDraft = { id: string; name: string };
+const fields: Field<ClientDraft>[] = [
+  { k: "name", label: "Business name", required: true, wide: true },
+];
+
+function renderEditor(onSave = vi.fn(), onClose = vi.fn()) {
+  render(
+    <EditModal
+      item={{ id: "client-1", name: "Acme" }}
+      fields={fields}
+      title="Client"
+      onSave={onSave}
+      onClose={onClose}
+    />,
+  );
+  return { onSave, onClose };
+}
+
+describe("EditModal interaction feedback", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("exposes a labelled modal dialog", () => {
+    renderEditor();
+    expect(screen.getByRole("dialog", { name: "Client" })).toHaveAttribute(
+      "aria-modal",
+      "true",
+    );
+  });
+
+  it("requires a business name and focuses the invalid field", () => {
+    const { onSave, onClose } = renderEditor();
+    fireEvent.change(screen.getByRole("textbox", { name: "Business name" }), {
+      target: { value: "   " },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(onSave).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith("Business name is required");
+    expect(screen.getByRole("textbox", { name: "Business name" })).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+  });
+
+  it("asks before discarding edits and lets the user keep editing", () => {
+    const { onClose } = renderEditor();
+    fireEvent.change(screen.getByRole("textbox", { name: "Business name" }), {
+      target: { value: "Acme Studio" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("alertdialog", { name: "Discard unsaved changes?" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Client" })).toBeInTheDocument();
+  });
+
+  it("Escape dismisses the discard prompt without closing the editor", () => {
+    const { onClose } = renderEditor();
+    fireEvent.change(screen.getByRole("textbox", { name: "Business name" }), {
+      target: { value: "Changed" },
+    });
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Client" })).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("saves once, reports success, and closes", () => {
+    const { onSave, onClose } = renderEditor();
+    fireEvent.change(screen.getByRole("textbox", { name: "Business name" }), {
+      target: { value: "Acme Studio" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave).toHaveBeenCalledWith({ id: "client-1", name: "Acme Studio" });
+    expect(toast.success).toHaveBeenCalledWith("Saved");
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the editor open and reports a save failure", () => {
+    const { onClose } = renderEditor(() => {
+      throw new Error("Storage unavailable");
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: "Business name" }), {
+      target: { value: "Acme Studio" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith("Storage unavailable");
+    expect(screen.getByRole("dialog", { name: "Client" })).toBeInTheDocument();
+  });
+});
