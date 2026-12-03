@@ -171,7 +171,9 @@ export function invoiceStatus(
     return "Sent";
   }
   const { total } = invoiceTotals(inv);
-  if (total > 0 && paid >= total - 0.005) return "Paid";
+  const totalMinor = toMinorUnits(total, inv.currency);
+  const paidMinor = toMinorUnits(paid, inv.currency);
+  if (totalMinor > 0 && paidMinor >= totalMinor) return "Paid";
   if (!inv.sent && paid <= 0) return "Draft";
   if (inv.due && inv.due < now) return "Overdue";
   if (paid > 0) return "Partial";
