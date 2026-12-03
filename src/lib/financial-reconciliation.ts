@@ -105,7 +105,6 @@ export function reconcileFinancialLedger(
   const projectIds = new Set(db.projects.map((project) => project.id));
   const invoiceIds = new Set(db.invoices.filter(isInvoice).map((invoice) => invoice.id));
   const invoiceById = new Map(db.invoices.map((invoice) => [invoice.id, invoice]));
-  const paymentsByInvoice = new Map<string, typeof db.payments>();
   const paymentById = new Map(db.payments.map((payment) => [payment.id, payment]));
   const mirrorsByPayment = new Map<string, NonNullable<DB["studioIncome"]>>();
   const studioIncome = db.studioIncome ?? [];
@@ -137,9 +136,6 @@ export function reconcileFinancialLedger(
       !["USD", "KHR"].includes(payment.currency)) {
       add("invalid-payment", "error", "payment", payment.id, "Payment has an invalid date, amount, currency, or FX snapshot.");
     }
-    const list = paymentsByInvoice.get(payment.invoiceId) ?? [];
-    list.push(payment);
-    paymentsByInvoice.set(payment.invoiceId, list);
   }
 
   for (const invoice of db.invoices) {
