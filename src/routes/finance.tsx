@@ -4,6 +4,10 @@ import { SkeletonCard } from "@/components/rv/Skeletons";
 import { VirtualList } from "@/components/rv/VirtualList";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import {
+  WorkflowComponentBoundary,
+  WorkflowRouteError,
+} from "@/components/rv/WorkflowErrorBoundary";
 import { showUndoToast } from "@/lib/undo";
 import {
   lazy,
