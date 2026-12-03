@@ -722,26 +722,27 @@ export async function renderCaseStudyMasterCanvas(
     }
   }
 
-  // Footer
-  const fy = totalH - 42;
-  ctx.strokeStyle = palette.border;
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(padX, fy - 24);
-  ctx.lineTo(W - padX, fy - 24);
-  ctx.stroke();
+  if (doc.showFooter !== false) {
+    const fy = totalH - 42;
+    ctx.strokeStyle = palette.border;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padX, fy - 24);
+    ctx.lineTo(W - padX, fy - 24);
+    ctx.stroke();
 
-  ctx.font = "600 13px 'Plus Jakarta Sans', Inter, sans-serif";
-  ctx.fillStyle = palette.muted;
-  ctx.fillText(
-    `Prepared by ${doc.preparedBy || ownerName || "RothVan Design"}`,
-    padX,
-    fy,
-  );
-  ctx.textAlign = "right";
-  ctx.fillStyle = palette.accent;
-  ctx.fillText(doc.projectGroup || "RothVan Studio", W - padX, fy);
-  ctx.textAlign = "left";
+    ctx.font = "600 13px 'Plus Jakarta Sans', Inter, sans-serif";
+    ctx.fillStyle = palette.muted;
+    ctx.fillText(
+      `Prepared by ${doc.preparedBy || ownerName || "RothVan Design"}`,
+      padX,
+      fy,
+    );
+    ctx.textAlign = "right";
+    ctx.fillStyle = palette.accent;
+    ctx.fillText(doc.projectGroup || "RothVan Studio", W - padX, fy);
+    ctx.textAlign = "left";
+  }
 
   return canvas;
 }
