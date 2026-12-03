@@ -16,8 +16,6 @@ import {
   CheckCircle2,
   Clock,
   Download,
-  Eye,
-  EyeOff,
   FileText,
   FolderKanban,
   Image as ImageIcon,
@@ -25,7 +23,6 @@ import {
   Moon,
   PiggyBank,
   Plus,
-  ScanLine,
   Users,
   Wallet,
 } from "lucide-react";
@@ -122,7 +119,6 @@ import {
   type BentoWidgetDef,
 } from "@/components/rv/BentoGrid";
 import { SwipeRow } from "@/components/rv/SwipeRow";
-import { useReceiptScanner } from "@/components/rv/ReceiptScannerContext";
 import { buildSpecialDaysForYears } from "@/lib/kh-holidays";
 import {
   formatOdoKm,
@@ -237,10 +233,8 @@ type FeedScope = "all" | "Studio" | "Personal" | "Work";
 function CommandDashboard() {
   const db = useDB((d) => d);
   const navigate = useNavigate();
-  const { openScanner } = useReceiptScanner();
 
   const hideBalances = useUIStore((s) => s.privacyHidden);
-  const toggleHideBalances = useUIStore((s) => s.togglePrivacyHidden);
   const globalScope = useUIStore((s) => s.scope);
 
   const [cashRange, setCashRange] = useRememberedFilter<CashRange>(
