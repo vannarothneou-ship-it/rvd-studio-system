@@ -6,12 +6,7 @@ import {
   sumMinor,
   toMinorUnits,
 } from "../money";
-import type {
-  Currency,
-  DocumentType,
-  Invoice,
-  Payment,
-} from "./types";
+import type { Currency, DocumentType, Invoice, Payment } from "./types";
 import { today } from "./dates";
 
 /**
