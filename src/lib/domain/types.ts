@@ -700,6 +700,7 @@ export interface CaseStudyDoc {
   aspect: CaseStudyAspect;
   blocks: CaseStudyBlock[];
   pages?: CaseStudyPage[];
+  showFooter?: boolean;
   updatedAt: string;
 }
 
