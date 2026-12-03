@@ -8,323 +8,343 @@
 // You should NOT make any changes in this file as it will be overwritten.
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
-import { Route as rootRouteImport } from "./routes/__root";
-import { Route as IndexRouteImport } from "./routes/index";
-import { Route as CalendarRouteImport } from "./routes/calendar";
-import { Route as ClientsRouteImport } from "./routes/clients";
-import { Route as FinanceRouteImport } from "./routes/finance";
-import { Route as InvoicesRouteImport } from "./routes/invoices";
-import { Route as MoreRouteImport } from "./routes/more";
-import { Route as PersonalRouteImport } from "./routes/personal";
-import { Route as ProjectsRouteImport } from "./routes/projects";
-import { Route as ServicesRouteImport } from "./routes/services";
-import { Route as SettingsRouteImport } from "./routes/settings";
-import { Route as StudioRouteImport } from "./routes/studio";
-import { Route as WorkRouteImport } from "./routes/work";
-import { Route as InvoicesIdRouteImport } from "./routes/invoices.$id";
-import { Route as PrintIdRouteImport } from "./routes/print.$id";
+import { Route as rootRouteImport } from './routes/__root'
+import { Route as IndexRouteImport } from './routes/index'
+import { Route as CalendarRouteImport } from './routes/calendar'
+import { Route as ClientsRouteImport } from './routes/clients'
+import { Route as FinanceRouteImport } from './routes/finance'
+import { Route as InvoicesRouteImport } from './routes/invoices'
+import { Route as MoreRouteImport } from './routes/more'
+import { Route as PersonalRouteImport } from './routes/personal'
+import { Route as PortfolioRouteImport } from './routes/portfolio'
+import { Route as ProjectsRouteImport } from './routes/projects'
+import { Route as ServicesRouteImport } from './routes/services'
+import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as StudioRouteImport } from './routes/studio'
+import { Route as WorkRouteImport } from './routes/work'
+import { Route as InvoicesIdRouteImport } from './routes/invoices.$id'
+import { Route as PrintIdRouteImport } from './routes/print.$id'
 
 const IndexRoute = IndexRouteImport.update({
-  id: "/",
-  path: "/",
+  id: '/',
+  path: '/',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const CalendarRoute = CalendarRouteImport.update({
-  id: "/calendar",
-  path: "/calendar",
+  id: '/calendar',
+  path: '/calendar',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const ClientsRoute = ClientsRouteImport.update({
-  id: "/clients",
-  path: "/clients",
+  id: '/clients',
+  path: '/clients',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const FinanceRoute = FinanceRouteImport.update({
-  id: "/finance",
-  path: "/finance",
+  id: '/finance',
+  path: '/finance',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const InvoicesRoute = InvoicesRouteImport.update({
-  id: "/invoices",
-  path: "/invoices",
+  id: '/invoices',
+  path: '/invoices',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const MoreRoute = MoreRouteImport.update({
-  id: "/more",
-  path: "/more",
+  id: '/more',
+  path: '/more',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const PersonalRoute = PersonalRouteImport.update({
-  id: "/personal",
-  path: "/personal",
+  id: '/personal',
+  path: '/personal',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
+const PortfolioRoute = PortfolioRouteImport.update({
+  id: '/portfolio',
+  path: '/portfolio',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ProjectsRoute = ProjectsRouteImport.update({
-  id: "/projects",
-  path: "/projects",
+  id: '/projects',
+  path: '/projects',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const ServicesRoute = ServicesRouteImport.update({
-  id: "/services",
-  path: "/services",
+  id: '/services',
+  path: '/services',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const SettingsRoute = SettingsRouteImport.update({
-  id: "/settings",
-  path: "/settings",
+  id: '/settings',
+  path: '/settings',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const StudioRoute = StudioRouteImport.update({
-  id: "/studio",
-  path: "/studio",
+  id: '/studio',
+  path: '/studio',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const WorkRoute = WorkRouteImport.update({
-  id: "/work",
-  path: "/work",
+  id: '/work',
+  path: '/work',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const InvoicesIdRoute = InvoicesIdRouteImport.update({
-  id: "/$id",
-  path: "/$id",
+  id: '/$id',
+  path: '/$id',
   getParentRoute: () => InvoicesRoute,
-} as any);
+} as any)
 const PrintIdRoute = PrintIdRouteImport.update({
-  id: "/print/$id",
-  path: "/print/$id",
+  id: '/print/$id',
+  path: '/print/$id',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 
 export interface FileRoutesByFullPath {
-  "/": typeof IndexRoute;
-  "/calendar": typeof CalendarRoute;
-  "/clients": typeof ClientsRoute;
-  "/finance": typeof FinanceRoute;
-  "/invoices": typeof InvoicesRouteWithChildren;
-  "/more": typeof MoreRoute;
-  "/personal": typeof PersonalRoute;
-  "/projects": typeof ProjectsRoute;
-  "/services": typeof ServicesRoute;
-  "/settings": typeof SettingsRoute;
-  "/studio": typeof StudioRoute;
-  "/work": typeof WorkRoute;
-  "/invoices/$id": typeof InvoicesIdRoute;
-  "/print/$id": typeof PrintIdRoute;
+  '/': typeof IndexRoute
+  '/calendar': typeof CalendarRoute
+  '/clients': typeof ClientsRoute
+  '/finance': typeof FinanceRoute
+  '/invoices': typeof InvoicesRouteWithChildren
+  '/more': typeof MoreRoute
+  '/personal': typeof PersonalRoute
+  '/portfolio': typeof PortfolioRoute
+  '/projects': typeof ProjectsRoute
+  '/services': typeof ServicesRoute
+  '/settings': typeof SettingsRoute
+  '/studio': typeof StudioRoute
+  '/work': typeof WorkRoute
+  '/invoices/$id': typeof InvoicesIdRoute
+  '/print/$id': typeof PrintIdRoute
 }
 export interface FileRoutesByTo {
-  "/": typeof IndexRoute;
-  "/calendar": typeof CalendarRoute;
-  "/clients": typeof ClientsRoute;
-  "/finance": typeof FinanceRoute;
-  "/invoices": typeof InvoicesRouteWithChildren;
-  "/more": typeof MoreRoute;
-  "/personal": typeof PersonalRoute;
-  "/projects": typeof ProjectsRoute;
-  "/services": typeof ServicesRoute;
-  "/settings": typeof SettingsRoute;
-  "/studio": typeof StudioRoute;
-  "/work": typeof WorkRoute;
-  "/invoices/$id": typeof InvoicesIdRoute;
-  "/print/$id": typeof PrintIdRoute;
+  '/': typeof IndexRoute
+  '/calendar': typeof CalendarRoute
+  '/clients': typeof ClientsRoute
+  '/finance': typeof FinanceRoute
+  '/invoices': typeof InvoicesRouteWithChildren
+  '/more': typeof MoreRoute
+  '/personal': typeof PersonalRoute
+  '/portfolio': typeof PortfolioRoute
+  '/projects': typeof ProjectsRoute
+  '/services': typeof ServicesRoute
+  '/settings': typeof SettingsRoute
+  '/studio': typeof StudioRoute
+  '/work': typeof WorkRoute
+  '/invoices/$id': typeof InvoicesIdRoute
+  '/print/$id': typeof PrintIdRoute
 }
 export interface FileRoutesById {
-  __root__: typeof rootRouteImport;
-  "/": typeof IndexRoute;
-  "/calendar": typeof CalendarRoute;
-  "/clients": typeof ClientsRoute;
-  "/finance": typeof FinanceRoute;
-  "/invoices": typeof InvoicesRouteWithChildren;
-  "/more": typeof MoreRoute;
-  "/personal": typeof PersonalRoute;
-  "/projects": typeof ProjectsRoute;
-  "/services": typeof ServicesRoute;
-  "/settings": typeof SettingsRoute;
-  "/studio": typeof StudioRoute;
-  "/work": typeof WorkRoute;
-  "/invoices/$id": typeof InvoicesIdRoute;
-  "/print/$id": typeof PrintIdRoute;
+  __root__: typeof rootRouteImport
+  '/': typeof IndexRoute
+  '/calendar': typeof CalendarRoute
+  '/clients': typeof ClientsRoute
+  '/finance': typeof FinanceRoute
+  '/invoices': typeof InvoicesRouteWithChildren
+  '/more': typeof MoreRoute
+  '/personal': typeof PersonalRoute
+  '/portfolio': typeof PortfolioRoute
+  '/projects': typeof ProjectsRoute
+  '/services': typeof ServicesRoute
+  '/settings': typeof SettingsRoute
+  '/studio': typeof StudioRoute
+  '/work': typeof WorkRoute
+  '/invoices/$id': typeof InvoicesIdRoute
+  '/print/$id': typeof PrintIdRoute
 }
 export interface FileRouteTypes {
-  fileRoutesByFullPath: FileRoutesByFullPath;
+  fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    | "/"
-    | "/calendar"
-    | "/clients"
-    | "/finance"
-    | "/invoices"
-    | "/more"
-    | "/personal"
-    | "/projects"
-    | "/services"
-    | "/settings"
-    | "/studio"
-    | "/work"
-    | "/invoices/$id"
-    | "/print/$id";
-  fileRoutesByTo: FileRoutesByTo;
+    | '/'
+    | '/calendar'
+    | '/clients'
+    | '/finance'
+    | '/invoices'
+    | '/more'
+    | '/personal'
+    | '/portfolio'
+    | '/projects'
+    | '/services'
+    | '/settings'
+    | '/studio'
+    | '/work'
+    | '/invoices/$id'
+    | '/print/$id'
+  fileRoutesByTo: FileRoutesByTo
   to:
-    | "/"
-    | "/calendar"
-    | "/clients"
-    | "/finance"
-    | "/invoices"
-    | "/more"
-    | "/personal"
-    | "/projects"
-    | "/services"
-    | "/settings"
-    | "/studio"
-    | "/work"
-    | "/invoices/$id"
-    | "/print/$id";
+    | '/'
+    | '/calendar'
+    | '/clients'
+    | '/finance'
+    | '/invoices'
+    | '/more'
+    | '/personal'
+    | '/portfolio'
+    | '/projects'
+    | '/services'
+    | '/settings'
+    | '/studio'
+    | '/work'
+    | '/invoices/$id'
+    | '/print/$id'
   id:
-    | "__root__"
-    | "/"
-    | "/calendar"
-    | "/clients"
-    | "/finance"
-    | "/invoices"
-    | "/more"
-    | "/personal"
-    | "/projects"
-    | "/services"
-    | "/settings"
-    | "/studio"
-    | "/work"
-    | "/invoices/$id"
-    | "/print/$id";
-  fileRoutesById: FileRoutesById;
+    | '__root__'
+    | '/'
+    | '/calendar'
+    | '/clients'
+    | '/finance'
+    | '/invoices'
+    | '/more'
+    | '/personal'
+    | '/portfolio'
+    | '/projects'
+    | '/services'
+    | '/settings'
+    | '/studio'
+    | '/work'
+    | '/invoices/$id'
+    | '/print/$id'
+  fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
-  IndexRoute: typeof IndexRoute;
-  CalendarRoute: typeof CalendarRoute;
-  ClientsRoute: typeof ClientsRoute;
-  FinanceRoute: typeof FinanceRoute;
-  InvoicesRoute: typeof InvoicesRouteWithChildren;
-  MoreRoute: typeof MoreRoute;
-  PersonalRoute: typeof PersonalRoute;
-  ProjectsRoute: typeof ProjectsRoute;
-  ServicesRoute: typeof ServicesRoute;
-  SettingsRoute: typeof SettingsRoute;
-  StudioRoute: typeof StudioRoute;
-  WorkRoute: typeof WorkRoute;
-  PrintIdRoute: typeof PrintIdRoute;
+  IndexRoute: typeof IndexRoute
+  CalendarRoute: typeof CalendarRoute
+  ClientsRoute: typeof ClientsRoute
+  FinanceRoute: typeof FinanceRoute
+  InvoicesRoute: typeof InvoicesRouteWithChildren
+  MoreRoute: typeof MoreRoute
+  PersonalRoute: typeof PersonalRoute
+  PortfolioRoute: typeof PortfolioRoute
+  ProjectsRoute: typeof ProjectsRoute
+  ServicesRoute: typeof ServicesRoute
+  SettingsRoute: typeof SettingsRoute
+  StudioRoute: typeof StudioRoute
+  WorkRoute: typeof WorkRoute
+  PrintIdRoute: typeof PrintIdRoute
 }
 
-declare module "@tanstack/react-router" {
+declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    "/": {
-      id: "/";
-      path: "/";
-      fullPath: "/";
-      preLoaderRoute: typeof IndexRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/calendar": {
-      id: "/calendar";
-      path: "/calendar";
-      fullPath: "/calendar";
-      preLoaderRoute: typeof CalendarRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/clients": {
-      id: "/clients";
-      path: "/clients";
-      fullPath: "/clients";
-      preLoaderRoute: typeof ClientsRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/finance": {
-      id: "/finance";
-      path: "/finance";
-      fullPath: "/finance";
-      preLoaderRoute: typeof FinanceRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/invoices": {
-      id: "/invoices";
-      path: "/invoices";
-      fullPath: "/invoices";
-      preLoaderRoute: typeof InvoicesRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/more": {
-      id: "/more";
-      path: "/more";
-      fullPath: "/more";
-      preLoaderRoute: typeof MoreRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/personal": {
-      id: "/personal";
-      path: "/personal";
-      fullPath: "/personal";
-      preLoaderRoute: typeof PersonalRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/projects": {
-      id: "/projects";
-      path: "/projects";
-      fullPath: "/projects";
-      preLoaderRoute: typeof ProjectsRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/services": {
-      id: "/services";
-      path: "/services";
-      fullPath: "/services";
-      preLoaderRoute: typeof ServicesRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/settings": {
-      id: "/settings";
-      path: "/settings";
-      fullPath: "/settings";
-      preLoaderRoute: typeof SettingsRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/studio": {
-      id: "/studio";
-      path: "/studio";
-      fullPath: "/studio";
-      preLoaderRoute: typeof StudioRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/work": {
-      id: "/work";
-      path: "/work";
-      fullPath: "/work";
-      preLoaderRoute: typeof WorkRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/invoices/$id": {
-      id: "/invoices/$id";
-      path: "/$id";
-      fullPath: "/invoices/$id";
-      preLoaderRoute: typeof InvoicesIdRouteImport;
-      parentRoute: typeof InvoicesRoute;
-    };
-    "/print/$id": {
-      id: "/print/$id";
-      path: "/print/$id";
-      fullPath: "/print/$id";
-      preLoaderRoute: typeof PrintIdRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
+    '/': {
+      id: '/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/calendar': {
+      id: '/calendar'
+      path: '/calendar'
+      fullPath: '/calendar'
+      preLoaderRoute: typeof CalendarRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/clients': {
+      id: '/clients'
+      path: '/clients'
+      fullPath: '/clients'
+      preLoaderRoute: typeof ClientsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/finance': {
+      id: '/finance'
+      path: '/finance'
+      fullPath: '/finance'
+      preLoaderRoute: typeof FinanceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/invoices': {
+      id: '/invoices'
+      path: '/invoices'
+      fullPath: '/invoices'
+      preLoaderRoute: typeof InvoicesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/more': {
+      id: '/more'
+      path: '/more'
+      fullPath: '/more'
+      preLoaderRoute: typeof MoreRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/personal': {
+      id: '/personal'
+      path: '/personal'
+      fullPath: '/personal'
+      preLoaderRoute: typeof PersonalRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/portfolio': {
+      id: '/portfolio'
+      path: '/portfolio'
+      fullPath: '/portfolio'
+      preLoaderRoute: typeof PortfolioRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/projects': {
+      id: '/projects'
+      path: '/projects'
+      fullPath: '/projects'
+      preLoaderRoute: typeof ProjectsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/services': {
+      id: '/services'
+      path: '/services'
+      fullPath: '/services'
+      preLoaderRoute: typeof ServicesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings': {
+      id: '/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof SettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/studio': {
+      id: '/studio'
+      path: '/studio'
+      fullPath: '/studio'
+      preLoaderRoute: typeof StudioRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/work': {
+      id: '/work'
+      path: '/work'
+      fullPath: '/work'
+      preLoaderRoute: typeof WorkRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/invoices/$id': {
+      id: '/invoices/$id'
+      path: '/$id'
+      fullPath: '/invoices/$id'
+      preLoaderRoute: typeof InvoicesIdRouteImport
+      parentRoute: typeof InvoicesRoute
+    }
+    '/print/$id': {
+      id: '/print/$id'
+      path: '/print/$id'
+      fullPath: '/print/$id'
+      preLoaderRoute: typeof PrintIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 interface InvoicesRouteChildren {
-  InvoicesIdRoute: typeof InvoicesIdRoute;
+  InvoicesIdRoute: typeof InvoicesIdRoute
 }
 
 const InvoicesRouteChildren: InvoicesRouteChildren = {
   InvoicesIdRoute: InvoicesIdRoute,
-};
+}
 
 const InvoicesRouteWithChildren = InvoicesRoute._addFileChildren(
   InvoicesRouteChildren,
-);
+)
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
@@ -334,23 +354,24 @@ const rootRouteChildren: RootRouteChildren = {
   InvoicesRoute: InvoicesRouteWithChildren,
   MoreRoute: MoreRoute,
   PersonalRoute: PersonalRoute,
+  PortfolioRoute: PortfolioRoute,
   ProjectsRoute: ProjectsRoute,
   ServicesRoute: ServicesRoute,
   SettingsRoute: SettingsRoute,
   StudioRoute: StudioRoute,
   WorkRoute: WorkRoute,
   PrintIdRoute: PrintIdRoute,
-};
+}
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
-  ._addFileTypes<FileRouteTypes>();
+  ._addFileTypes<FileRouteTypes>()
 
-import type { getRouter } from "./router.tsx";
-import type { startInstance } from "./start.ts";
-declare module "@tanstack/react-start" {
+import type { getRouter } from './router.tsx'
+import type { startInstance } from './start.ts'
+declare module '@tanstack/react-start' {
   interface Register {
-    ssr: true;
-    router: Awaited<ReturnType<typeof getRouter>>;
-    config: Awaited<ReturnType<typeof startInstance.getOptions>>;
+    ssr: true
+    router: Awaited<ReturnType<typeof getRouter>>
+    config: Awaited<ReturnType<typeof startInstance.getOptions>>
   }
 }
