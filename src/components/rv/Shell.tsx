@@ -553,13 +553,15 @@ function ShellInner({ children }: { children: ReactNode }) {
               <Link
                 to="/projects"
                 aria-current={
-                  path.startsWith("/projects") && routeSearch["view"] !== "tasks"
+                  path.startsWith("/projects") &&
+                  routeSearch["view"] !== "tasks"
                     ? "page"
                     : undefined
                 }
                 className={cn(
                   "inline-flex min-h-9 items-center rounded-full px-3.5 text-xs font-medium transition-colors",
-                  path.startsWith("/projects") && routeSearch["view"] !== "tasks"
+                  path.startsWith("/projects") &&
+                    routeSearch["view"] !== "tasks"
                     ? "bg-foreground text-background"
                     : "text-muted-foreground hover:bg-surface-2 hover:text-foreground",
                 )}
@@ -570,7 +572,8 @@ function ShellInner({ children }: { children: ReactNode }) {
                 to="/projects"
                 search={{ view: "tasks" }}
                 aria-current={
-                  path.startsWith("/projects") && routeSearch["view"] === "tasks"
+                  path.startsWith("/projects") &&
+                  routeSearch["view"] === "tasks"
                     ? "page"
                     : undefined
                 }
