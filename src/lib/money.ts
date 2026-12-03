@@ -17,6 +17,17 @@ export interface FxSnapshotResult {
 
 export const DEFAULT_KHR_RATE = 4100;
 
+function roundSafeMinor(value: number, label: string): number {
+  if (!Number.isFinite(value)) {
+    throw new RangeError(`${label} must be a finite number.`);
+  }
+  const rounded = Math.round(value);
+  if (!Number.isSafeInteger(rounded)) {
+    throw new RangeError(`${label} exceeds safe integer precision.`);
+  }
+  return rounded;
+}
+
 export function safeExchangeRate(rate?: number | null): number {
   return typeof rate === "number" && Number.isFinite(rate) && rate > 0
     ? rate
@@ -32,7 +43,7 @@ export function minorFactor(currency: MoneyCurrency): number {
  */
 export function toMinorUnits(amount: number, currency: MoneyCurrency): number {
   if (!Number.isFinite(amount)) return 0;
-  return Math.round(amount * minorFactor(currency));
+  return roundSafeMinor(amount * minorFactor(currency), "Money amount");
 }
 
 /**
@@ -53,17 +64,31 @@ export function normalizeMajorAmount(
 }
 
 export function addMinor(a: number, b: number): number {
-  return Math.round(a) + Math.round(b);
+  const result =
+    roundSafeMinor(a, "First amount") + roundSafeMinor(b, "Second amount");
+  if (!Number.isSafeInteger(result)) {
+    throw new RangeError("Money total exceeds safe integer precision.");
+  }
+  return result;
 }
 
 export function subtractMinor(a: number, b: number): number {
-  return Math.round(a) - Math.round(b);
+  const result =
+    roundSafeMinor(a, "First amount") - roundSafeMinor(b, "Second amount");
+  if (!Number.isSafeInteger(result)) {
+    throw new RangeError("Money difference exceeds safe integer precision.");
+  }
+  return result;
 }
 
 export function sumMinor(values: readonly number[]): number {
   let total = 0;
   for (const v of values) {
-    if (Number.isFinite(v)) total += Math.round(v);
+    if (!Number.isFinite(v)) continue;
+    total += roundSafeMinor(v, "Money amount");
+    if (!Number.isSafeInteger(total)) {
+      throw new RangeError("Money total exceeds safe integer precision.");
+    }
   }
   return total;
 }
@@ -73,14 +98,17 @@ export function sumMinor(values: readonly number[]): number {
  */
 export function multiplyMinorQty(unitMinor: number, qty: number): number {
   if (!Number.isFinite(unitMinor) || !Number.isFinite(qty)) return 0;
-  return Math.round(Math.round(unitMinor) * Math.max(0, qty));
+  return roundSafeMinor(
+    roundSafeMinor(unitMinor, "Unit amount") * Math.max(0, qty),
+    "Line item total",
+  );
 }
 
 export function applyDiscountMinor(
   subtotalMinor: number,
   discountPct: number,
 ): { subtotalMinor: number; discountMinor: number; totalMinor: number } {
-  const cleanSub = Math.max(0, Math.round(subtotalMinor));
+  const cleanSub = Math.max(0, roundSafeMinor(subtotalMinor, "Subtotal"));
   const pct = Number.isFinite(discountPct)
     ? Math.min(100, Math.max(0, discountPct))
     : 0;
@@ -101,15 +129,17 @@ export function convertMinorCurrency(
   to: MoneyCurrency,
   khrPerUsd: number,
 ): number {
-  const cleanMinor = Math.round(Number.isFinite(minor) ? minor : 0);
+  const cleanMinor = Number.isFinite(minor)
+    ? roundSafeMinor(minor, "Currency amount")
+    : 0;
   if (from === to) return cleanMinor;
   const rate = safeExchangeRate(khrPerUsd);
   if (from === "KHR" && to === "USD") {
     // 1 USD = rate KHR -> USD cents = round((riel / rate) * 100)
-    return Math.round((cleanMinor * 100) / rate);
+    return roundSafeMinor((cleanMinor * 100) / rate, "Converted amount");
   }
   // from === "USD" && to === "KHR": KHR riel = round((cents / 100) * rate)
-  return Math.round((cleanMinor * rate) / 100);
+  return roundSafeMinor((cleanMinor * rate) / 100, "Converted amount");
 }
 
 export function formatMinorMoney(
@@ -192,7 +222,9 @@ export function buildMinorFxSnapshot(params: {
   const cleanRate = params.preserveExistingRate
     ? safeExchangeRate(params.exchangeRate ?? params.fallbackRate)
     : safeExchangeRate(params.fallbackRate ?? params.exchangeRate);
-  const cleanMajor = Math.max(0, Number(params.amount) || 0);
+  const cleanMajor = Number.isFinite(params.amount)
+    ? Math.max(0, params.amount)
+    : 0;
   const minor = toMinorUnits(cleanMajor, params.currency);
   const amount = fromMinorUnits(minor, params.currency);
   const usdMinor = convertMinorCurrency(
@@ -222,7 +254,13 @@ export function splitDeposit(
   ratio = 0.5,
 ): { deposit: number; balance: number } {
   const totalMinor = toMinorUnits(total, currency);
-  const depositMinor = Math.round(totalMinor * Math.min(1, Math.max(0, ratio)));
+  const cleanRatio = Number.isFinite(ratio)
+    ? Math.min(1, Math.max(0, ratio))
+    : 0.5;
+  const depositMinor = roundSafeMinor(
+    totalMinor * cleanRatio,
+    "Deposit amount",
+  );
   return {
     deposit: fromMinorUnits(depositMinor, currency),
     balance: fromMinorUnits(totalMinor - depositMinor, currency),
