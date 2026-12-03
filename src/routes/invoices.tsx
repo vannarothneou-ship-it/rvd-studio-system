@@ -346,7 +346,9 @@ function Invoices() {
               <div className="relative flex-1">
                 <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
                 <input
+                  type="search"
                   className="field pl-9"
+                  aria-label="Search documents by number or client"
                   placeholder="Search number or client"
                   value={q}
                   onChange={(e) => {

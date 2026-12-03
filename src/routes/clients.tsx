@@ -226,7 +226,9 @@ function Page() {
               <div className="relative flex-1">
                 <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
                 <input
+                  type="search"
                   className="field pl-9"
+                  aria-label="Search clients by name, contact, code, email, phone, or industry"
                   placeholder="Search clients"
                   value={q}
                   onChange={(e) => {
@@ -247,7 +249,20 @@ function Page() {
               />
             </div>
             {rows.length === 0 ? (
-              <Empty>No clients yet.</Empty>
+              db.clients.length === 0 ? (
+                <Empty>No clients yet. Add your first client to start a studio relationship.</Empty>
+              ) : (
+                <Empty>
+                  <span>No clients match “{debouncedQ}”.</span>
+                  <button
+                    type="button"
+                    onClick={() => setQ("")}
+                    className="ml-2 min-h-10 rounded-md px-2 font-medium text-primary underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                  >
+                    Clear search
+                  </button>
+                </Empty>
+              )
             ) : (
               <>
                 {viewMode === "grid" ? (
