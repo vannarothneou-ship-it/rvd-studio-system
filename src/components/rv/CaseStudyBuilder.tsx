@@ -1271,7 +1271,7 @@ export function CaseStudyBuilder({
 
   const accentText =
     doc.theme === "paper"
-      ? "text-[#b57c16]"
+      ? "text-[#8a5a0a]"
       : doc.theme === "slate"
         ? "text-[#59c19c]"
         : "text-[#e2b857]";
