@@ -670,6 +670,12 @@ export interface CaseStudyBlock {
   align?: "left" | "center";
 }
 
+export interface CaseStudyPage {
+  id: string;
+  title: string;
+  blocks: CaseStudyBlock[];
+}
+
 export interface CaseStudyDoc {
   id: string;
   itemId: string;
@@ -682,6 +688,7 @@ export interface CaseStudyDoc {
   theme: CaseStudyTheme;
   aspect: CaseStudyAspect;
   blocks: CaseStudyBlock[];
+  pages?: CaseStudyPage[];
   updatedAt: string;
 }
 
