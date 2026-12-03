@@ -1477,15 +1477,15 @@ export function CaseStudyBuilder({
         backgroundColor:
           typeof parsed.backgroundColor === "string"
             ? parsed.backgroundColor
-            : doc.backgroundColor,
+            : (doc.backgroundColor ?? ""),
         gradientStart:
           typeof parsed.gradientStart === "string"
             ? parsed.gradientStart
-            : doc.gradientStart,
+            : (doc.gradientStart ?? "#161618"),
         gradientEnd:
           typeof parsed.gradientEnd === "string"
             ? parsed.gradientEnd
-            : doc.gradientEnd,
+            : (doc.gradientEnd ?? "#232328"),
         headingFont:
           parsed.headingFont === "sans" || parsed.headingFont === "serif"
             ? parsed.headingFont
@@ -1500,7 +1500,14 @@ export function CaseStudyBuilder({
         stroke: typeof parsed.stroke === "boolean" ? parsed.stroke : (doc.stroke ?? true),
         shadow: typeof parsed.shadow === "boolean" ? parsed.shadow : (doc.shadow ?? true),
         frostedGlass: typeof parsed.frostedGlass === "boolean" ? parsed.frostedGlass : (doc.frostedGlass ?? false),
-        smartOptions: parsed.smartOptions ?? doc.smartOptions,
+        smartOptions: {
+          autoAdaptLayout: true,
+          autoFitText: true,
+          autoPlaceImages: true,
+          autoFillGaps: false,
+          ...doc.smartOptions,
+          ...parsed.smartOptions,
+        },
         blocks: importedPages[0]!.blocks,
         pages: importedPages,
         id: doc.id,
