@@ -551,12 +551,6 @@ export function CaseStudyBuilder({
       return;
     }
 
-    if (payload.kind === "asset" && overData.kind === "tail") {
-      const fresh: CaseStudyBlock = { id: uid(), type: "image", mediaIds: [payload.mediaId], caption: payload.name.replace(/\.[^.]+$/, "") };
-      setDoc((prev) => prev ? { ...prev, blocks: [...prev.blocks, fresh] } : prev);
-      setSelectedBlockId(fresh.id);
-      return;
-    }
     if (
       payload.kind === "asset" &&
       overData.kind === "block-slot" &&
