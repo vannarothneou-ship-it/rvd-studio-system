@@ -105,6 +105,14 @@ describe("project profitability", () => {
     expect(row.invoiceCount).toBe(1);
   });
 
+  it("counts a duplicated payment ID only once in project cash received", () => {
+    const db = fixture();
+    db.payments.push({ ...db.payments[0]!, amount: 50 });
+    const row = calculateProjectProfitability(db).projects[0]!;
+    expect(row.receivedMinorUSD).toBe(2500);
+    expect(row.paymentCount).toBe(1);
+  });
+
   it("does not mutate the source ledger", () => {
     const db = fixture();
     const before = JSON.stringify(db);
