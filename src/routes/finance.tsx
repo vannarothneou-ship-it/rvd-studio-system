@@ -175,6 +175,7 @@ export const Route = createFileRoute("/finance")({
     ],
   }),
   component: Page,
+  errorComponent: WorkflowRouteError,
 });
 
 const STUDIO_RANGES: { id: CashRange; label: string; desc: string }[] = [
@@ -2797,6 +2798,7 @@ function Page() {
       />
 
       {/* Right-Side Slide-Over Drawer for Adding / Editing Studio Expenses */}
+      <WorkflowComponentBoundary name="finance-expense-editor">
       <EditModal
         presentation="drawer"
         side="right"
@@ -2880,6 +2882,8 @@ function Page() {
         }
       />
 
+      </WorkflowComponentBoundary>
+
       {/* Fast-Tap Personal Income Drawer (from Combined Ledger) */}
       <QuickIncomeDrawer
         item={personalIncomeEdit}
@@ -2946,6 +2950,7 @@ function Page() {
       />
 
       {/* Invoice-Linked Client Payment Editor Drawer */}
+      <WorkflowComponentBoundary name="finance-payment-editor">
       <PaymentEditorDrawer
         payment={paymentEdit}
         isExisting
@@ -3006,6 +3011,7 @@ function Page() {
           );
         }}
       />
+      </WorkflowComponentBoundary>
 
       {/* Right-Side Goal Planner Drawer for Studio Goals */}
       <GoalPlannerDrawer
