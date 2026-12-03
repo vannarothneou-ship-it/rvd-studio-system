@@ -8,6 +8,7 @@ import {
   nextInvoiceNo,
   safeKhrRate,
   saveDocument,
+  saveExpense,
   stampFxSnapshot,
   today,
   uid,
@@ -872,8 +873,9 @@ export function applyQuickAddProposal(
         rate,
         false,
       );
+      const nextDb = saveExpense(db, created);
       return {
-        nextDb: { ...db, expenses: [created, ...db.expenses] },
+        nextDb,
         summary: `Saved ${proposal.data.account} expense (${compactMoney(created.usdAmount ?? created.amount)})`,
         undo: (cur) => ({
           ...cur,

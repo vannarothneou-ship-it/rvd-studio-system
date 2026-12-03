@@ -56,6 +56,7 @@ import {
   money,
   recordPayment,
   safeKhrRate,
+  saveExpense,
   setDB,
   shortDate,
   stampFxSnapshot,
@@ -960,10 +961,16 @@ export function ReceiptScannerDrawer({
       return;
     }
 
-    const savedAs = persistRecordToStore(
-      record,
-      record.saved ? record.id : undefined,
-    );
+    let savedAs: "expense" | "personalIncome" | "studioIncome" | "payment";
+    try {
+      savedAs = persistRecordToStore(
+        record,
+        record.saved ? record.id : undefined,
+      );
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not save scanned transaction.");
+      return;
+    }
     const savedRec: RecordedRecord = { ...record, saved: true, savedAs };
     setDB((d) => ({
       ...d,
@@ -2175,10 +2182,12 @@ export function ReceiptScannerDrawer({
         item={manualDraft}
         onClose={() => setManualDraft(null)}
         onSave={(v) => {
-          setDB((d) => ({
-            ...d,
-            expenses: [...d.expenses, v],
-          }));
+          try {
+            setDB((d) => saveExpense(d, v));
+          } catch (error) {
+            toast.error(error instanceof Error ? error.message : "Could not save expense.");
+            return;
+          }
           toast.success(`${v.account || "Personal"} expense saved.`, {
             action: {
               label: "Undo",

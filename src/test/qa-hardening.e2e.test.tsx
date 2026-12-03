@@ -871,7 +871,7 @@ describe("Phase 8 QA Hardening — Edge Cases & Cross-Viewport Resilience", () =
       "utf8",
     );
     expect(stylesCss).toContain("@media (max-width: 639px)");
-    expect(stylesCss).toContain("font-size: 1rem;");
+    expect(stylesCss).toContain("font-size: 16px !important;");
 
     const filesToCheck = [
       "src/components/rv/QuickTxDrawer.tsx",

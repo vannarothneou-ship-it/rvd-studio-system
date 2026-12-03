@@ -30,7 +30,9 @@ export {
 import {
   formatCompactMinorMoney,
   formatMinorMoney,
+  convertMinorCurrency,
   fromMinorUnits,
+  normalizeMajorAmount,
   sumMinor,
   toMinorUnits,
 } from "./money";
@@ -1183,7 +1185,15 @@ export function invoiceView(inv: Invoice, db: DB) {
         "USD",
       )
     : 0;
-  const balance = isInvoice(inv) ? Math.max(0, t.total - paid) : 0;
+  const balance = isInvoice(inv)
+    ? fromMinorUnits(
+        Math.max(
+          0,
+          toMinorUnits(t.total, inv.currency) - toMinorUnits(paid, inv.currency),
+        ),
+        inv.currency,
+      )
+    : 0;
   const status = invoiceStatus(inv, paid);
   const paidPct =
     isInvoice(inv) && t.total > 0.005
@@ -1219,6 +1229,86 @@ export function invoiceView(inv: Invoice, db: DB) {
     paymentStatusLabel,
     totalUSD: isInvoice(inv) ? toUSD(t.total, inv.currency, r) : 0,
     balanceUSD: isInvoice(inv) ? toUSD(balance, inv.currency, r) : 0,
+  };
+}
+
+/**
+ * The single write boundary for Studio and Personal expenses.
+ * Legacy imports are normalized separately; new writes are always valid.
+ */
+export function saveExpense(db: DB, expense: Expense): DB {
+  if (!expense.id?.trim()) throw new Error("Expense ID is required.");
+  const matchingIds = db.expenses.filter((item) => item.id === expense.id).length;
+  if (matchingIds > 1) throw new Error("Duplicate expense IDs already exist; reconcile them before editing.");
+  const existing = db.expenses.find((item) => item.id === expense.id);
+  if (!Number.isFinite(expense.amount) || expense.amount <= 0) {
+    throw new Error("Expense amount must be finite and greater than zero.");
+  }
+  if (expense.currency !== "USD" && expense.currency !== "KHR") {
+    throw new Error("Expense currency must be USD or KHR.");
+  }
+  if (expense.exchangeRate !== undefined &&
+      (!Number.isFinite(expense.exchangeRate) || expense.exchangeRate <= 0)) {
+    throw new Error("Expense exchange rate must be greater than zero.");
+  }
+  if (!expense.date || sanitizeIsoDate(expense.date, "") === "") {
+    throw new Error("Expense date must be a valid calendar date.");
+  }
+  if (expense.account !== undefined && expense.account !== "Personal" && expense.account !== "Studio") {
+    throw new Error("Expense account must be Studio or Personal.");
+  }
+  const account: Account = expense.account === "Personal" ? "Personal" : "Studio";
+  const category = expense.category.trim();
+  const allowedCategories = expenseCategoriesFor(account);
+  if (!allowedCategories.some((allowed) => allowed === category)) {
+    throw new Error("Choose a valid expense category for this account.");
+  }
+  if (expense.projectId) {
+    if (account !== "Studio") {
+      throw new Error("Personal expenses cannot be linked to Studio projects.");
+    }
+    if (!db.projects.some((project) => project.id === expense.projectId)) {
+      throw new Error("The selected project no longer exists.");
+    }
+  }
+  const factor = expense.currency === "KHR" ? 1 : 100;
+  const rawMinor = expense.amount * factor;
+  if (!Number.isFinite(rawMinor) || Math.abs(rawMinor) > Number.MAX_SAFE_INTEGER) {
+    throw new Error("Expense amount is outside the supported range.");
+  }
+  const normalizedAmount = normalizeMajorAmount(expense.amount, expense.currency);
+  if (normalizedAmount <= 0) {
+    throw new Error("Expense amount must be at least one minor currency unit.");
+  }
+  if (!Number.isSafeInteger(toMinorUnits(normalizedAmount, expense.currency))) {
+    throw new Error("Expense amount is outside the supported range.");
+  }
+  const rate = safeKhrRate(
+    expense.exchangeRate ?? existing?.exchangeRate ?? db.settings.khrRate,
+  );
+  const preserveRate = Boolean(
+    existing &&
+    existing.currency === expense.currency &&
+    existing.amount === normalizedAmount &&
+    expense.exchangeRate === undefined,
+  );
+  const clean = stampFxSnapshot(
+    {
+      ...expense,
+      date: sanitizeIsoDate(expense.date, ""),
+      amount: normalizedAmount,
+      account,
+      projectId: expense.projectId || "",
+      category,
+    },
+    rate,
+    preserveRate,
+  );
+  return {
+    ...db,
+    expenses: existing
+      ? db.expenses.map((item) => item.id === clean.id ? clean : item)
+      : [clean, ...db.expenses],
   };
 }
 
@@ -3272,6 +3362,9 @@ function estimateDue(inv: Invoice, start: string): string {
 export function saveDocument(db: DB, document: Invoice): DB {
   const rate = safeKhrRate(db.settings.khrRate);
   const inv = { ...document, exchangeRate: document.exchangeRate ?? rate };
+  if (!Number.isFinite(inv.exchangeRate) || (inv.exchangeRate ?? 0) <= 0) {
+    throw new Error("Document exchange rate must be a finite amount greater than zero.");
+  }
   if (inv.clientId && !db.clients.some((client) => client.id === inv.clientId)) {
     throw new Error("Choose an existing client for this document.");
   }
@@ -3285,6 +3378,23 @@ export function saveDocument(db: DB, document: Invoice): DB {
   // Run strict amount, quantity and discount checks before any workflow mutation.
   invoiceTotals(inv);
   const kind = documentKind(inv);
+  const previous = db.invoices.find((item) => item.id === inv.id);
+  if (previous && documentKind(previous) !== kind) {
+    throw new Error("A document's type cannot be changed after creation. Convert it instead.");
+  }
+  if (previous?.sent && !inv.sent) {
+    throw new Error("A sent document cannot be reverted to Draft.");
+  }
+  if (kind === "Quotation") {
+    const priorResponse = previous?.response ?? "Pending";
+    const nextResponse = inv.response ?? "Pending";
+    if (previous && priorResponse !== "Pending" && nextResponse !== priorResponse) {
+      throw new Error("An accepted or declined quotation response is final.");
+    }
+    if (nextResponse !== "Pending" && !inv.sent) {
+      throw new Error("A quotation must be sent before it can be accepted or declined.");
+    }
+  }
   const totalUSD = toUSD(
     invoiceTotals(inv).total,
     inv.currency,
@@ -3460,16 +3570,19 @@ export function recordPayment(db: DB, payment: Payment): DB {
   if (!Number.isFinite(payment.amount) || payment.amount <= 0) {
     throw new Error("Payment amount must be a finite amount greater than zero.");
   }
+  if (payment.exchangeRate !== undefined &&
+      (!Number.isFinite(payment.exchangeRate) || payment.exchangeRate <= 0)) {
+    throw new Error("Payment exchange rate must be greater than zero.");
+  }
   const rate = safeKhrRate(
     payment.exchangeRate ?? inv.exchangeRate ?? db.settings.khrRate,
   );
-  const amount =
-    payment.currency === inv.currency
-      ? payment.amount
-      : inv.currency === "USD"
-        ? toUSD(payment.amount, payment.currency, rate)
-        : Math.round(payment.amount * rate);
-  const paymentMinor = toMinorUnits(amount, inv.currency);
+  const paymentMinor = convertMinorCurrency(
+    toMinorUnits(payment.amount, payment.currency),
+    payment.currency,
+    inv.currency,
+    rate,
+  );
   const balanceMinor = toMinorUnits(invoiceView(inv, db).balance, inv.currency);
   if (paymentMinor <= 0 || paymentMinor > balanceMinor) {
     throw new Error("Enter a payment within the outstanding balance.");
@@ -3523,6 +3636,10 @@ export function updatePayment(db: DB, updatedPayment: Payment): DB {
   if (!Number.isFinite(updatedPayment.amount) || updatedPayment.amount <= 0) {
     throw new Error("Payment amount must be a finite amount greater than zero.");
   }
+  if (updatedPayment.exchangeRate !== undefined &&
+      (!Number.isFinite(updatedPayment.exchangeRate) || updatedPayment.exchangeRate <= 0)) {
+    throw new Error("Payment exchange rate must be greater than zero.");
+  }
   const rate = safeKhrRate(
     updatedPayment.exchangeRate ??
       existing.exchangeRate ??
@@ -3534,13 +3651,12 @@ export function updatePayment(db: DB, updatedPayment: Payment): DB {
     payments: db.payments.filter((p) => p.id !== updatedPayment.id),
   };
   const availableBalance = invoiceView(inv, withoutExisting).balance;
-  const convertedAmt =
-    updatedPayment.currency === inv.currency
-      ? updatedPayment.amount
-      : inv.currency === "USD"
-        ? toUSD(updatedPayment.amount, updatedPayment.currency, rate)
-        : Math.round(updatedPayment.amount * rate);
-  const convertedMinor = toMinorUnits(convertedAmt, inv.currency);
+  const convertedMinor = convertMinorCurrency(
+    toMinorUnits(updatedPayment.amount, updatedPayment.currency),
+    updatedPayment.currency,
+    inv.currency,
+    rate,
+  );
   const availableMinor = toMinorUnits(availableBalance, inv.currency);
   if (convertedMinor <= 0 || convertedMinor > availableMinor) {
     throw new Error("Enter a payment within the invoice total.");
@@ -3731,9 +3847,9 @@ export function postRecurringEntry(
       rate,
       true,
     );
+    const withExpense = saveExpense(db, exp);
     return {
-      ...db,
-      expenses: [exp, ...db.expenses],
+      ...withExpense,
       recurringEntries: nextEntries,
     };
   }

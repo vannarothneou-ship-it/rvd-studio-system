@@ -120,6 +120,7 @@ import {
   resolveExpenseSubCategory,
   restorePayment,
   safeKhrRate,
+  saveExpense,
   setDB,
   shortDate,
   stampFxSnapshot,
@@ -2255,7 +2256,7 @@ function PersonalPage() {
                           };
                           setDB((d) => ({
                             ...d,
-                            expenses: upsert(d.expenses, copy),
+                            expenses: saveExpense(d, copy).expenses,
                           }));
                           showUndoToast(
                             "Duplicated studio expense",
@@ -2970,11 +2971,12 @@ function PersonalPage() {
         onClose={() => setExpenseDraft(null)}
         onSave={(v) => {
           const acc = expenseAccount(v);
-          setDB((d) => ({
-            ...d,
-            expenses: upsert(d.expenses, { ...v, account: acc }),
-          }));
-          toast.success(`${acc} expense saved.`);
+          try {
+            setDB((d) => saveExpense(d, { ...v, account: acc }));
+            toast.success(`${acc} expense saved.`);
+          } catch (error) {
+            toast.error(error instanceof Error ? error.message : "Could not save expense.");
+          }
         }}
         onDelete={
           expenseDraft && db.expenses.some((x) => x.id === expenseDraft.id)

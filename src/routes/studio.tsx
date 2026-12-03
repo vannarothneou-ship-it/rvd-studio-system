@@ -72,9 +72,9 @@ import {
   recordToUSD,
   restorePayment,
   safeKhrRate,
+  saveExpense,
   setDB,
   shortDate,
-  stampFxSnapshot,
   studioFinancialSummary,
   today,
   uid,
@@ -1406,20 +1406,14 @@ function StudioDashboard() {
         presentation="drawer"
         side="right"
         fields={studioExpenseFields()}
-        onSave={(v) =>
-          setDB((d) => ({
-            ...d,
-            expenses: upsert(
-              d.expenses,
-              stampFxSnapshot(
-                { ...v, account: "Studio" },
-                safeKhrRate(d.settings.khrRate),
-                expenseDraft?.currency === v.currency &&
-                  expenseDraft?.amount === v.amount,
-              ),
-            ),
-          }))
-        }
+        onSave={(v) => {
+          try {
+            setDB((d) => saveExpense(d, { ...v, account: "Studio" }));
+            toast.success("Studio expense saved.");
+          } catch (error) {
+            toast.error(error instanceof Error ? error.message : "Could not save expense.");
+          }
+        }}
         onDelete={
           expenseDraft && db.expenses.some((e) => e.id === expenseDraft.id)
             ? (v) => {

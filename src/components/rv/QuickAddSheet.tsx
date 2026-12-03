@@ -30,6 +30,7 @@ import {
   inferSubCategory,
   money,
   safeKhrRate,
+  saveExpense,
   setDB,
   stampFxSnapshot,
   subCategoriesFor,
@@ -282,7 +283,12 @@ export function QuickAddSheet() {
       safeKhrRate(db.settings.khrRate),
       false,
     );
-    setDB((d) => ({ ...d, expenses: [created, ...d.expenses] }));
+    try {
+      setDB((d) => saveExpense(d, created));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not save expense.");
+      return;
+    }
     showUndoToast(
       `Saved ${account} expense ${money(-created.amount, created.currency)}`,
       () =>

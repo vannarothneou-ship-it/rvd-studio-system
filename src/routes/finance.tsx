@@ -114,9 +114,9 @@ import {
   resolveExpenseSubCategory,
   restorePayment,
   safeKhrRate,
+  saveExpense,
   setDB,
   shortDate,
-  stampFxSnapshot,
   studioFinancialSummary,
   subCategoriesFor,
   today,
@@ -952,10 +952,7 @@ function Page() {
         ? `${item.description} (Copy)`
         : item.vendor || item.category,
     };
-    setDB((d) => ({
-      ...d,
-      expenses: upsert(d.expenses, copy),
-    }));
+    setDB((d) => saveExpense(d, copy));
     showUndoToast(
       "Duplicated studio expense",
       () =>
@@ -2815,28 +2812,19 @@ function Page() {
         subtitle="RothVan Design"
         title="Studio Expense"
         onClose={() => setEdit(null)}
-        onSave={(v) =>
-          setDB((d) => ({
-            ...d,
-            expenses: upsert(
-              d.expenses,
-              stampFxSnapshot(
-                {
-                  ...v,
-                  account: "Studio",
-                  subCategory:
-                    v.subCategory?.trim() ||
-                    inferSubCategory(
-                      v.category,
-                      `${v.description} ${v.vendor}`,
-                    ),
-                },
-                safeKhrRate(d.settings.khrRate),
-                edit?.currency === v.currency && edit?.amount === v.amount,
-              ),
-            ),
-          }))
-        }
+        onSave={(v) => {
+          try {
+            setDB((d) => saveExpense(d, {
+              ...v,
+              account: "Studio",
+              subCategory: v.subCategory?.trim() ||
+                inferSubCategory(v.category, `${v.description} ${v.vendor}`),
+            }));
+            toast.success("Studio expense saved.");
+          } catch (error) {
+            toast.error(error instanceof Error ? error.message : "Could not save expense.");
+          }
+        }}
         onDelete={
           db.expenses.some((x) => x.id === edit?.id)
             ? (v) => {
@@ -2862,11 +2850,12 @@ function Page() {
         onClose={() => setPersonalEdit(null)}
         onSave={(v) => {
           const acc = expenseAccount(v);
-          setDB((d) => ({
-            ...d,
-            expenses: upsert(d.expenses, { ...v, account: acc }),
-          }));
-          toast.success(`${acc} expense saved.`);
+          try {
+            setDB((d) => saveExpense(d, { ...v, account: acc }));
+            toast.success(`${acc} expense saved.`);
+          } catch (error) {
+            toast.error(error instanceof Error ? error.message : "Could not save expense.");
+          }
         }}
         onDelete={
           personalEdit && db.expenses.some((x) => x.id === personalEdit.id)

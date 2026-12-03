@@ -81,18 +81,20 @@ describe("invoice money is exact to the currency's smallest unit", () => {
     );
   });
 
-  it("clamps negative qty/price and absurd discounts", () => {
-    const t = invoiceTotals(
-      inv({
-        items: [
-          { qty: -2, price: 50 },
-          { qty: 1, price: 10 },
-        ] as Invoice["items"],
-        discount: 250,
-      }),
-    );
-    expect(t.subtotal).toBe(10);
-    expect(t.total).toBe(0);
+  it("rejects negative quantities/prices and discounts outside the 0–100% range", () => {
+    expect(() => invoiceTotals(inv({
+      items: [
+        { qty: -2, price: 50 },
+        { qty: 1, price: 10 },
+      ] as Invoice["items"],
+    }))).toThrow(/quantity/i);
+    expect(() => invoiceTotals(inv({
+      items: [{ qty: 1, price: -10 }] as Invoice["items"],
+    }))).toThrow(/price/i);
+    expect(() => invoiceTotals(inv({
+      items: [{ qty: 1, price: 10 }] as Invoice["items"],
+      discount: 250,
+    }))).toThrow(/discount/i);
   });
 });
 
@@ -124,7 +126,7 @@ describe("paid status on KHR invoices", () => {
     const i = inv({ items: [{ qty: 1, price: 99.99 }] as Invoice["items"] });
     const paid = invoicePaid(
       i,
-      [1, 2, 3].map(() => pay({ amount: 33.33 })),
+      [1, 2, 3].map((n) => pay({ id: `p-${n}`, amount: 33.33 })),
       4100,
     );
     expect(paid).toBe(99.99);
