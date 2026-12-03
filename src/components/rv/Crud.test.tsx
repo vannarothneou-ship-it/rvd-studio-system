@@ -123,6 +123,18 @@ describe("EditModal interaction feedback", () => {
     expect(toast.success).toHaveBeenCalledWith("Client saved.");
   });
 
+  it("keeps the editor open when the save handler rejects validation", async () => {
+    const onSave = vi.fn(() => false);
+    const { onClose } = renderEditor(onSave);
+    fireEvent.change(screen.getByRole("textbox", { name: /Business name/ }), {
+      target: { value: "Acme Studio" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(screen.getByRole("dialog", { name: "Client" })).toBeInTheDocument());
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it("keeps the editor open and reports a save failure", () => {
     const { onClose } = renderEditor(() => {
       throw new Error("Storage unavailable");
