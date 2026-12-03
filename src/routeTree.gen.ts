@@ -16,6 +16,7 @@ import { Route as FinanceRouteImport } from "./routes/finance";
 import { Route as InvoicesRouteImport } from "./routes/invoices";
 import { Route as MoreRouteImport } from "./routes/more";
 import { Route as PersonalRouteImport } from "./routes/personal";
+import { Route as PortfolioRouteImport } from "./routes/portfolio";
 import { Route as ProjectsRouteImport } from "./routes/projects";
 import { Route as ServicesRouteImport } from "./routes/services";
 import { Route as SettingsRouteImport } from "./routes/settings";
@@ -57,6 +58,11 @@ const MoreRoute = MoreRouteImport.update({
 const PersonalRoute = PersonalRouteImport.update({
   id: "/personal",
   path: "/personal",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const PortfolioRoute = PortfolioRouteImport.update({
+  id: "/portfolio",
+  path: "/portfolio",
   getParentRoute: () => rootRouteImport,
 } as any);
 const ProjectsRoute = ProjectsRouteImport.update({
@@ -103,6 +109,7 @@ export interface FileRoutesByFullPath {
   "/invoices": typeof InvoicesRouteWithChildren;
   "/more": typeof MoreRoute;
   "/personal": typeof PersonalRoute;
+  "/portfolio": typeof PortfolioRoute;
   "/projects": typeof ProjectsRoute;
   "/services": typeof ServicesRoute;
   "/settings": typeof SettingsRoute;
@@ -119,6 +126,7 @@ export interface FileRoutesByTo {
   "/invoices": typeof InvoicesRouteWithChildren;
   "/more": typeof MoreRoute;
   "/personal": typeof PersonalRoute;
+  "/portfolio": typeof PortfolioRoute;
   "/projects": typeof ProjectsRoute;
   "/services": typeof ServicesRoute;
   "/settings": typeof SettingsRoute;
@@ -136,6 +144,7 @@ export interface FileRoutesById {
   "/invoices": typeof InvoicesRouteWithChildren;
   "/more": typeof MoreRoute;
   "/personal": typeof PersonalRoute;
+  "/portfolio": typeof PortfolioRoute;
   "/projects": typeof ProjectsRoute;
   "/services": typeof ServicesRoute;
   "/settings": typeof SettingsRoute;
@@ -154,6 +163,7 @@ export interface FileRouteTypes {
     | "/invoices"
     | "/more"
     | "/personal"
+    | "/portfolio"
     | "/projects"
     | "/services"
     | "/settings"
@@ -170,6 +180,7 @@ export interface FileRouteTypes {
     | "/invoices"
     | "/more"
     | "/personal"
+    | "/portfolio"
     | "/projects"
     | "/services"
     | "/settings"
@@ -186,6 +197,7 @@ export interface FileRouteTypes {
     | "/invoices"
     | "/more"
     | "/personal"
+    | "/portfolio"
     | "/projects"
     | "/services"
     | "/settings"
@@ -203,6 +215,7 @@ export interface RootRouteChildren {
   InvoicesRoute: typeof InvoicesRouteWithChildren;
   MoreRoute: typeof MoreRoute;
   PersonalRoute: typeof PersonalRoute;
+  PortfolioRoute: typeof PortfolioRoute;
   ProjectsRoute: typeof ProjectsRoute;
   ServicesRoute: typeof ServicesRoute;
   SettingsRoute: typeof SettingsRoute;
@@ -260,6 +273,13 @@ declare module "@tanstack/react-router" {
       path: "/personal";
       fullPath: "/personal";
       preLoaderRoute: typeof PersonalRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/portfolio": {
+      id: "/portfolio";
+      path: "/portfolio";
+      fullPath: "/portfolio";
+      preLoaderRoute: typeof PortfolioRouteImport;
       parentRoute: typeof rootRouteImport;
     };
     "/projects": {
@@ -334,6 +354,7 @@ const rootRouteChildren: RootRouteChildren = {
   InvoicesRoute: InvoicesRouteWithChildren,
   MoreRoute: MoreRoute,
   PersonalRoute: PersonalRoute,
+  PortfolioRoute: PortfolioRoute,
   ProjectsRoute: ProjectsRoute,
   ServicesRoute: ServicesRoute,
   SettingsRoute: SettingsRoute,

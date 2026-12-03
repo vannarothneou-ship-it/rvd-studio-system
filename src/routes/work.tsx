@@ -1,4 +1,8 @@
-import { createFileRoute } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  Navigate,
+  useRouterState,
+} from "@tanstack/react-router";
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { showUndoToast } from "@/lib/undo";
@@ -126,7 +130,7 @@ export const Route = createFileRoute("/work")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  component: WorkPage,
+  component: LegacyWorkRedirect,
 });
 
 type TasksViewMode = "list" | "projects" | "calendar";
@@ -276,10 +280,8 @@ function parseBulkWorkText(raw: string, existingCodes: string[]): WorkTask[] {
   return rows;
 }
 
-function WorkPage() {
+export function WorkWorkspace({ embedded = false }: { embedded?: boolean }) {
   const db = useDB((d) => d);
-  const search = Route.useSearch();
-  const navigate = Route.useNavigate();
   const workTasks = useMemo(() => db.workTasks ?? [], [db.workTasks]);
   const [tab, setTab] = useRememberedFilter<WorkTab>(
     "work.tab",
@@ -287,16 +289,12 @@ function WorkPage() {
     WORK_TABS,
   );
 
+  const visibleTab: WorkTab = embedded ? "tasks" : tab;
   useEffect(() => {
-    if (search["view"] && search["view"] !== tab) setTab(search["view"]);
-  }, [search["view"], tab, setTab]);
+    if (embedded && tab !== "tasks") setTab("tasks");
+  }, [embedded, tab, setTab]);
 
-  const selectTab = (next: WorkTab) => {
-    setTab(next);
-    void navigate({
-      search: (prev) => ({ ...prev, view: next }),
-    });
-  };
+  const selectTab = (next: WorkTab) => setTab(next);
   const [tasksView, setTasksView] = useRememberedFilter<TasksViewMode>(
     "work.tasksView",
     "list",
@@ -1117,7 +1115,7 @@ function WorkPage() {
   return (
     <>
       <PageHeader
-        title="Full-Time Work & Portfolio"
+        title={embedded ? "Work Tasks" : "Full-Time Work & Portfolio"}
         owner={db.settings.ownerName}
         action={
           <div className="no-print grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center">
@@ -1150,15 +1148,7 @@ function WorkPage() {
         }
       />
 
-      <ProjectsWorkspaceNav
-        active={
-          tab === "tasks"
-            ? "work-tasks"
-            : tab === "summary"
-              ? "portfolio-summary"
-              : "gallery"
-        }
-      />
+      <ProjectsWorkspaceNav active="work-tasks" />
 
       <div className="no-print">
         <WorkspaceBalanceCard workspace="work" />
@@ -1171,23 +1161,15 @@ function WorkPage() {
           layoutGroup="work-main-tabs"
           value={tab}
           onChange={selectTab}
-          options={[
-            {
-              id: "tasks",
-              label: "Tasks",
-              icon: Briefcase,
-            },
-            {
-              id: "summary",
-              label: "Portfolio",
-              icon: Sparkles,
-            },
-            {
-              id: "gallery",
-              label: "Gallery",
-              icon: Layers,
-            },
-          ]}
+          options={
+            embedded
+              ? [{ id: "tasks", label: "Tasks", icon: Briefcase }]
+              : [
+                  { id: "tasks", label: "Tasks", icon: Briefcase },
+                  { id: "summary", label: "Portfolio", icon: Sparkles },
+                  { id: "gallery", label: "Gallery", icon: Layers },
+                ]
+          }
         />
         <p className="hidden text-xs text-muted-foreground sm:block">
           Organize daily tasks by project (DBG, Connexion, OCIC) in List or
@@ -1195,7 +1177,7 @@ function WorkPage() {
         </p>
       </div>
 
-      {tab === "tasks" && (
+      {visibleTab === "tasks" && (
         <div className="space-y-4">
           {/* Tasks KPI Strip */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -1648,7 +1630,7 @@ function WorkPage() {
         </div>
       )}
 
-      {tab === "summary" && (
+      {visibleTab === "summary" && (
         <Suspense fallback={<SkeletonCard lines={4} className="h-[320px]" />}>
           <LazyPortfolioSummaryView
             headline={
@@ -1699,7 +1681,7 @@ function WorkPage() {
         </Suspense>
       )}
 
-      {tab === "gallery" && (
+      {visibleTab === "gallery" && (
         <div className="space-y-4">
           {/* Gallery Filter Bar */}
           <Glass className="p-4 sm:p-5">
@@ -2590,4 +2572,15 @@ function BulkImportDrawer({
       </div>
     </SlideDrawer>
   );
+}
+
+function LegacyWorkRedirect() {
+  const search = useRouterState({
+    select: (state) => state.location.search,
+  }) as Record<string, unknown>;
+  const view = search["view"];
+  if (view === "summary" || view === "gallery") {
+    return <Navigate to="/portfolio" search={{ view }} replace />;
+  }
+  return <Navigate to="/projects" search={{ view: "tasks" }} replace />;
 }

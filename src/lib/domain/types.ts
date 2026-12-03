@@ -646,7 +646,8 @@ export type CaseStudyAspect =
   | "sheet"
   | "social-4x5"
   | "square-1x1"
-  | "slide-16x9";
+  | "slide-16x9"
+  | "story-9x16";
 export type CaseStudyBlockType =
   | "header"
   | "subheader"
@@ -655,7 +656,11 @@ export type CaseStudyBlockType =
   | "image"
   | "gallery"
   | "metrics"
-  | "quote";
+  | "quote"
+  | "eyebrow"
+  | "list"
+  | "tag"
+  | "stat";
 
 export interface CaseStudyBlock {
   id: string;
@@ -666,7 +671,20 @@ export interface CaseStudyBlock {
   showCaption?: boolean;
   mediaIds?: string[];
   stats?: { label: string; value: string }[];
+  listStyle?: "circle" | "outline" | "plain";
+  imageFit?: "contain" | "cover";
+  imageZoom?: number;
+  imageX?: number;
+  imageY?: number;
+  imageFlipX?: boolean;
+  imageRadius?: number;
   align?: "left" | "center";
+}
+
+export interface CaseStudyPage {
+  id: string;
+  title: string;
+  blocks: CaseStudyBlock[];
 }
 
 export interface CaseStudyDoc {
@@ -681,6 +699,8 @@ export interface CaseStudyDoc {
   theme: CaseStudyTheme;
   aspect: CaseStudyAspect;
   blocks: CaseStudyBlock[];
+  pages?: CaseStudyPage[];
+  showFooter?: boolean;
   updatedAt: string;
 }
 

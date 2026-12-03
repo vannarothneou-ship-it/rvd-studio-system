@@ -9,6 +9,7 @@ import {
   FolderKanban,
   Grid2x2,
   Home,
+  Images,
   Moon,
   ScanLine,
   Search,
@@ -67,6 +68,7 @@ const SIDEBAR_GROUPS = [
       { to: "/calendar", label: "Calendar", icon: CalendarDays },
       { to: "/personal", label: "Money", icon: Wallet },
       { to: "/projects", label: "Projects", icon: FolderKanban },
+      { to: "/portfolio", label: "Portfolio", icon: Images },
     ],
   },
   {
@@ -110,6 +112,9 @@ export function Shell({ children }: { children: ReactNode }) {
 
 function ShellInner({ children }: { children: ReactNode }) {
   const path = useRouterState({ select: (r) => r.location.pathname });
+  const routeSearch = useRouterState({
+    select: (r) => r.location.search,
+  }) as Record<string, unknown>;
   const navigate = useNavigate();
   const { openScanner } = useReceiptScanner();
 
@@ -158,13 +163,15 @@ function ShellInner({ children }: { children: ReactNode }) {
   });
 
   const isProjectsWorkspace =
-    path.startsWith("/projects") || path.startsWith("/work");
+    path.startsWith("/projects") ||
+    path.startsWith("/work") ||
+    path.startsWith("/portfolio");
 
   const isActive = (to: string) =>
     to === "/"
       ? path === "/"
       : to === "/projects"
-        ? isProjectsWorkspace
+        ? path.startsWith("/projects") || path.startsWith("/work")
         : path.startsWith(to);
 
   const isStudioRoute =
@@ -174,7 +181,8 @@ function ShellInner({ children }: { children: ReactNode }) {
     path.startsWith("/invoices") ||
     path.startsWith("/finance") ||
     path.startsWith("/projects") ||
-    path.startsWith("/work");
+    path.startsWith("/work") ||
+    path.startsWith("/portfolio");
 
   const pageLabel =
     path === "/"
@@ -185,21 +193,23 @@ function ShellInner({ children }: { children: ReactNode }) {
           ? "Money"
           : path.startsWith("/projects")
             ? "Projects"
-            : path.startsWith("/more")
-              ? "More"
-              : path.startsWith("/studio")
-                ? "Studio"
-                : path.startsWith("/clients")
-                  ? "Clients"
-                  : path.startsWith("/services")
-                    ? "Services"
-                    : path.startsWith("/invoices")
-                      ? "Documents"
-                      : path.startsWith("/finance")
-                        ? "Finance"
-                        : path.startsWith("/work")
-                          ? "Projects"
-                          : "Settings";
+            : path.startsWith("/portfolio")
+              ? "Portfolio"
+              : path.startsWith("/more")
+                ? "More"
+                : path.startsWith("/studio")
+                  ? "Studio"
+                  : path.startsWith("/clients")
+                    ? "Clients"
+                    : path.startsWith("/services")
+                      ? "Services"
+                      : path.startsWith("/invoices")
+                        ? "Documents"
+                        : path.startsWith("/finance")
+                          ? "Finance"
+                          : path.startsWith("/work")
+                            ? "Projects"
+                            : "Settings";
 
   const handleBottomTabClick =
     (to: string) => (e: React.MouseEvent<HTMLAnchorElement>) => {
@@ -221,9 +231,11 @@ function ShellInner({ children }: { children: ReactNode }) {
     "/projects",
     "/more",
   ] as const;
-  const activeTabIndex = swipeTabs.findIndex((t) =>
-    t === "/" ? path === "/" : path.startsWith(t),
-  );
+  const activeTabIndex = path.startsWith("/portfolio")
+    ? swipeTabs.indexOf("/projects")
+    : swipeTabs.findIndex((t) =>
+        t === "/" ? path === "/" : path.startsWith(t),
+      );
 
   const prevTabIndexRef = useRef<number>(activeTabIndex);
   const [swipeDir, setSwipeDir] = useState<-1 | 0 | 1>(0);
@@ -533,38 +545,6 @@ function ShellInner({ children }: { children: ReactNode }) {
                 : "page-enter",
           )}
         >
-          {isProjectsWorkspace && (
-            <nav
-              aria-label="Projects workspace"
-              className="no-print mb-4 flex flex-wrap items-center gap-2 border-b border-border/70 pb-3"
-            >
-              <Link
-                to="/projects"
-                aria-current={path.startsWith("/projects") ? "page" : undefined}
-                className={cn(
-                  "inline-flex min-h-9 items-center rounded-full px-3.5 text-xs font-medium transition-colors",
-                  path.startsWith("/projects")
-                    ? "bg-foreground text-background"
-                    : "text-muted-foreground hover:bg-surface-2 hover:text-foreground",
-                )}
-              >
-                Client Projects
-              </Link>
-              <Link
-                to="/work"
-                search={{ view: undefined }}
-                aria-current={path.startsWith("/work") ? "page" : undefined}
-                className={cn(
-                  "inline-flex min-h-9 items-center rounded-full px-3.5 text-xs font-medium transition-colors",
-                  path.startsWith("/work")
-                    ? "bg-foreground text-background"
-                    : "text-muted-foreground hover:bg-surface-2 hover:text-foreground",
-                )}
-              >
-                Work &amp; Portfolio
-              </Link>
-            </nav>
-          )}
           {persistStatus.lastError && (
             <div
               role="alert"
@@ -612,7 +592,12 @@ function ShellInner({ children }: { children: ReactNode }) {
         <div className="pointer-events-auto mx-auto grid max-w-md grid-cols-5 items-center gap-0.5 rounded-[22px] border border-[var(--glass-border)] bg-[var(--glass-strong)] px-1 py-1 shadow-[0_14px_34px_-12px_oklch(0_0_0/65%),inset_0_0.5px_0_oklch(1_0_0/12%)] backdrop-blur-2xl backdrop-saturate-150 min-[375px]:gap-1 min-[375px]:px-1.5">
           {MOBILE_TABS.map((tab) => {
             const Icon = tab.icon;
-            const on = isActive(tab.to);
+            const on =
+              tab.to === "/projects"
+                ? path.startsWith("/projects") ||
+                  path.startsWith("/work") ||
+                  path.startsWith("/portfolio")
+                : isActive(tab.to);
             return (
               <Link
                 key={tab.to}

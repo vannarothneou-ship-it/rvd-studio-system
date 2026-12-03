@@ -1,17 +1,8 @@
 import { Link } from "@tanstack/react-router";
-import {
-  BriefcaseBusiness,
-  ChartNoAxesCombined,
-  FolderKanban,
-  Images,
-} from "lucide-react";
+import { BriefcaseBusiness, FolderKanban, Images } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-type WorkspaceSection =
-  | "client-projects"
-  | "work-tasks"
-  | "portfolio-summary"
-  | "gallery";
+type WorkspaceSection = "client-projects" | "work-tasks" | "portfolio";
 
 const links = [
   {
@@ -25,24 +16,15 @@ const links = [
     id: "work-tasks" as const,
     label: "Work Tasks",
     description: "Internal work, deadlines & progress",
-    to: "/work" as const,
+    to: "/projects" as const,
     search: { view: "tasks" as const },
     icon: BriefcaseBusiness,
   },
   {
-    id: "portfolio-summary" as const,
-    label: "Portfolio Summary",
-    description: "Highlights, output & performance",
-    to: "/work" as const,
-    search: { view: "summary" as const },
-    icon: ChartNoAxesCombined,
-  },
-  {
-    id: "gallery" as const,
-    label: "Gallery",
-    description: "Visual work, mockups & case studies",
-    to: "/work" as const,
-    search: { view: "gallery" as const },
+    id: "portfolio" as const,
+    label: "Portfolio",
+    description: "Selected work, gallery & case studies",
+    to: "/portfolio" as const,
     icon: Images,
   },
 ];
@@ -51,7 +33,7 @@ export function ProjectsWorkspaceNav({ active }: { active: WorkspaceSection }) {
   return (
     <nav
       aria-label="Projects workspace"
-      className="mb-5 grid grid-cols-2 gap-2 rounded-2xl border border-border/80 bg-card/55 p-2 xl:grid-cols-4"
+      className="mb-5 grid grid-cols-1 gap-2 rounded-2xl border border-border/80 bg-card/55 p-2 sm:grid-cols-3"
     >
       {links.map((item) => {
         const Icon = item.icon;
@@ -84,20 +66,35 @@ export function ProjectsWorkspaceNav({ active }: { active: WorkspaceSection }) {
             </span>
           </>
         );
-        return item.id === "client-projects" ? (
+        if (item.id === "work-tasks") {
+          return (
+            <Link
+              key={item.id}
+              to="/projects"
+              search={{ view: "tasks" }}
+              aria-current={selected ? "page" : undefined}
+              className={linkClass}
+            >
+              {content}
+            </Link>
+          );
+        }
+        if (item.id === "portfolio") {
+          return (
+            <Link
+              key={item.id}
+              to="/portfolio"
+              aria-current={selected ? "page" : undefined}
+              className={linkClass}
+            >
+              {content}
+            </Link>
+          );
+        }
+        return (
           <Link
             key={item.id}
             to="/projects"
-            aria-current={selected ? "page" : undefined}
-            className={linkClass}
-          >
-            {content}
-          </Link>
-        ) : (
-          <Link
-            key={item.id}
-            to="/work"
-            search={item.search}
             aria-current={selected ? "page" : undefined}
             className={linkClass}
           >

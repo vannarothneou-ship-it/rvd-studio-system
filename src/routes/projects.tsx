@@ -1,4 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { WorkWorkspace } from "@/routes/work";
+import { ProjectsWorkspaceNav } from "@/components/rv/ProjectsWorkspaceNav";
 import {
   Suspense,
   lazy,
@@ -122,10 +124,12 @@ import {
   type ShowcaseWorkItem,
 } from "@/lib/store";
 import { useRememberedFilter, useUIStore } from "@/lib/ui-store";
-import { ProjectsWorkspaceNav } from "@/components/rv/ProjectsWorkspaceNav";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/projects")({
+  validateSearch: (search: Record<string, unknown>): { view?: "tasks" } => ({
+    ...(search["view"] === "tasks" ? { view: "tasks" as const } : {}),
+  }),
   head: () => ({
     meta: [
       { title: "Projects · RothVan Studio" },
@@ -360,6 +364,7 @@ function nextProjectStage(status: string): string | null {
 }
 
 function Page() {
+  const search = Route.useSearch();
   const db = useDB((d) => d);
   const nav = useNavigate();
   const isDesktopMd = useIsDesktopMd();
@@ -1929,6 +1934,8 @@ function Page() {
       onCalendarEventResize,
     ],
   );
+
+  if (search.view === "tasks") return <WorkWorkspace embedded />;
 
   return (
     <>

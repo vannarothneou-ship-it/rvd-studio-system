@@ -12,21 +12,28 @@ import {
   type DragStartEvent,
 } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
   Copy,
   Download,
+  Eye,
+  EyeOff,
   FileText,
   GripVertical,
   Heading1,
   Heading2,
   Image as ImageIcon,
   LayoutGrid,
+  List,
   Minus,
   Plus,
   Quote,
+  Redo2,
   Sparkles,
+  Tag,
+  TrendingUp,
+  Undo2,
   Trash2,
   Type,
   X,
@@ -60,8 +67,50 @@ const BLOCK_ADDS: {
   { type: "image", label: "Image", icon: ImageIcon },
   { type: "gallery", label: "2-Up", icon: LayoutGrid },
   { type: "quote", label: "Note", icon: Quote },
+  { type: "eyebrow", label: "Eyebrow", icon: Type },
+  { type: "list", label: "List", icon: List },
+  { type: "tag", label: "Tag", icon: Tag },
+  { type: "stat", label: "Stat", icon: TrendingUp },
   { type: "divider", label: "Divider", icon: Minus },
 ];
+
+const LAYOUT_TEMPLATES: {
+  id: string;
+  label: string;
+  types: CaseStudyBlockType[];
+}[] = [
+  {
+    id: "guide",
+    label: "Guide",
+    types: ["header", "eyebrow", "paragraph", "list", "image"],
+  },
+  {
+    id: "mood",
+    label: "Moodboard",
+    types: ["header", "tag", "gallery", "quote"],
+  },
+  {
+    id: "bento",
+    label: "Bento",
+    types: ["header", "metrics", "image", "paragraph", "stat"],
+  },
+  {
+    id: "split",
+    label: "Split Story",
+    types: ["header", "image", "subheader", "paragraph"],
+  },
+  {
+    id: "showcase",
+    label: "Showcase",
+    types: ["header", "eyebrow", "gallery", "paragraph", "tag"],
+  },
+];
+
+type SavedCaseStudyTemplate = {
+  id: string;
+  name: string;
+  blocks: CaseStudyBlock[];
+};
 
 export function reorderCaseStudyBlocks(
   blocks: CaseStudyBlock[],
@@ -363,6 +412,18 @@ export function CaseStudyBuilder({
   const [resolvedUrls, setResolvedUrls] = useState<Record<string, string>>({});
   const [mobilePane, setMobilePane] = useState<"edit" | "preview">("edit");
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null);
+  const [activePageIndex, setActivePageIndex] = useState(0);
+  const historyRef = useRef<CaseStudyDoc[]>([]);
+  const redoRef = useRef<CaseStudyDoc[]>([]);
+  const previousDocRef = useRef<CaseStudyDoc | null>(null);
+  const skipHistoryRef = useRef(false);
+  const [historyRevision, setHistoryRevision] = useState(0);
+  const [previewMode, setPreviewMode] = useState(false);
+  const [savedTemplates, setSavedTemplates] = useState<
+    SavedCaseStudyTemplate[]
+  >([]);
+  const [layoutSearch, setLayoutSearch] = useState("");
+  const jsonInputRef = useRef<HTMLInputElement | null>(null);
   const [activeDrag, setActiveDrag] = useState<DragPayload | null>(null);
   const [insertAtIndex, setInsertAtIndex] = useState<number | null>(null);
   const [exporting, setExporting] = useState<"png" | "jpeg" | "pdf" | null>(
@@ -383,9 +444,19 @@ export function CaseStudyBuilder({
       setSelectedBlockId(null);
       return;
     }
+    historyRef.current = [];
+    redoRef.current = [];
+    previousDocRef.current = null;
+    skipHistoryRef.current = false;
+    setHistoryRevision((revision) => revision + 1);
     const baseMedia = [...item.media];
     setMedia(baseMedia);
     const nextDoc = existingDoc ? { ...existingDoc } : autoBuildCaseStudy(item);
+    nextDoc.pages = nextDoc.pages?.length
+      ? nextDoc.pages
+      : [{ id: uid(), title: "Page 1", blocks: nextDoc.blocks }];
+    nextDoc.blocks = nextDoc.pages[0]!.blocks;
+    setActivePageIndex(0);
     const assetCount = baseMedia.length;
     nextDoc.blocks = nextDoc.blocks.map((block) =>
       block.type === "metrics"
@@ -399,9 +470,56 @@ export function CaseStudyBuilder({
           }
         : block,
     );
+    nextDoc.pages = (nextDoc.pages ?? []).map((page, index) =>
+      index === 0 ? { ...page, blocks: nextDoc.blocks } : page,
+    );
     setDoc(nextDoc);
     setSelectedBlockId(nextDoc.blocks[0]?.id ?? null);
   }, [item, existingDoc]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const stored = window.localStorage.getItem("rvd-case-study-templates");
+      if (!stored) return;
+      const parsed = JSON.parse(stored) as SavedCaseStudyTemplate[];
+      if (Array.isArray(parsed)) setSavedTemplates(parsed);
+    } catch {
+      window.localStorage.removeItem("rvd-case-study-templates");
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!doc) return;
+    if (skipHistoryRef.current) {
+      skipHistoryRef.current = false;
+      previousDocRef.current = doc;
+      setHistoryRevision((revision) => revision + 1);
+      return;
+    }
+    if (previousDocRef.current && previousDocRef.current !== doc) {
+      historyRef.current = [
+        ...historyRef.current,
+        previousDocRef.current,
+      ].slice(-40);
+      redoRef.current = [];
+    }
+    previousDocRef.current = doc;
+    setHistoryRevision((revision) => revision + 1);
+  }, [doc]);
+
+  useEffect(() => {
+    if (!doc) return;
+    const currentPages = doc.pages?.length
+      ? doc.pages
+      : [{ id: "page-1", title: "Page 1", blocks: doc.blocks }];
+    const activePage = currentPages[activePageIndex];
+    if (!activePage || activePage.blocks === doc.blocks) return;
+    const nextPages = currentPages.map((page, index) =>
+      index === activePageIndex ? { ...page, blocks: doc.blocks } : page,
+    );
+    setDoc((prev) => (prev ? { ...prev, pages: nextPages } : prev));
+  }, [doc?.blocks, activePageIndex]);
 
   useEffect(() => {
     if (media.length === 0) return;
@@ -433,13 +551,105 @@ export function CaseStudyBuilder({
   useEffect(() => {
     if (!item) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        if (previewMode) {
+          setPreviewMode(false);
+          setMobilePane("edit");
+          return;
+        }
+        onClose();
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      const isEditing =
+        target?.isContentEditable ||
+        target?.tagName === "INPUT" ||
+        target?.tagName === "TEXTAREA" ||
+        target?.tagName === "SELECT";
+      if (
+        e.key.toLowerCase() === "p" &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !isEditing
+      ) {
+        e.preventDefault();
+        if (previewMode) {
+          setPreviewMode(false);
+          setMobilePane("edit");
+        } else {
+          setPreviewMode(true);
+          setMobilePane("preview");
+        }
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [item, onClose]);
+  }, [item, onClose, previewMode]);
 
   if (!item || !doc) return null;
+
+  const pages = doc.pages?.length
+    ? doc.pages
+    : [{ id: "page-1", title: "Page 1", blocks: doc.blocks }];
+  const selectedBlock =
+    doc.blocks.find((block) => block.id === selectedBlockId) ?? null;
+
+  const undo = () => {
+    const previous = historyRef.current.pop();
+    if (!previous) return;
+    redoRef.current.push(doc);
+    skipHistoryRef.current = true;
+    setDoc(previous);
+    setHistoryRevision((revision) => revision + 1);
+  };
+
+  const redo = () => {
+    const next = redoRef.current.pop();
+    if (!next) return;
+    historyRef.current.push(doc);
+    skipHistoryRef.current = true;
+    setDoc(next);
+    setHistoryRevision((revision) => revision + 1);
+  };
+
+  const canUndo = historyRevision >= 0 && historyRef.current.length > 0;
+  const canRedo = historyRevision >= 0 && redoRef.current.length > 0;
+
+  const selectPage = (index: number) => {
+    const nextPages = pages.map((page, pageIndex) =>
+      pageIndex === activePageIndex ? { ...page, blocks: doc.blocks } : page,
+    );
+    const nextPage = nextPages[index];
+    if (!nextPage) return;
+    setDoc({ ...doc, pages: nextPages, blocks: nextPage.blocks });
+    setActivePageIndex(index);
+    setSelectedBlockId(nextPage.blocks[0]?.id ?? null);
+  };
+
+  const addPage = () => {
+    const nextPage = {
+      id: uid(),
+      title: "Page " + (pages.length + 1),
+      blocks: [
+        {
+          id: uid(),
+          type: "header" as const,
+          title: doc.title || "New page",
+          text: doc.subtitle,
+          align: "left" as const,
+        },
+      ],
+    };
+    const nextPages = [
+      ...pages.map((page, index) =>
+        index === activePageIndex ? { ...page, blocks: doc.blocks } : page,
+      ),
+      nextPage,
+    ];
+    setDoc({ ...doc, pages: nextPages, blocks: nextPage.blocks });
+    setActivePageIndex(nextPages.length - 1);
+    setSelectedBlockId(nextPage.blocks[0]?.id ?? null);
+  };
 
   const buildNewBlock = (type: CaseStudyBlockType): CaseStudyBlock => {
     const imgs = media.filter((m) => m.kind === "image");
@@ -466,6 +676,23 @@ export function CaseStudyBuilder({
         type,
         text: "Describe the creative objective, typographic system, and rollout deliverables.",
       };
+    }
+    if (type === "eyebrow") {
+      return { id: uid(), type, text: "Brand direction" };
+    }
+    if (type === "list") {
+      return {
+        id: uid(),
+        type,
+        text: "Primary logo\nClear space\nTypography system",
+        listStyle: "circle",
+      };
+    }
+    if (type === "tag") {
+      return { id: uid(), type, text: "Brand identity" };
+    }
+    if (type === "stat") {
+      return { id: uid(), type, title: "Campaign reach", text: "250K+" };
     }
     if (type === "divider") {
       return { id: uid(), type };
@@ -503,6 +730,87 @@ export function CaseStudyBuilder({
       mediaIds: imgs.slice(0, 2).map((m) => m.id),
       caption: "Campaign Mockups",
     };
+  };
+
+  const applyLayoutTemplate = (types: CaseStudyBlockType[]) => {
+    const nextBlocks = types.map((type) => buildNewBlock(type));
+    setDoc({ ...doc, blocks: nextBlocks });
+    setSelectedBlockId(nextBlocks[0]?.id ?? null);
+    toast.success("Layout applied to current page");
+  };
+
+  const cloneTemplateBlocks = (blocks: CaseStudyBlock[]) =>
+    blocks.map((block) => ({
+      ...block,
+      id: uid(),
+      ...(block.mediaIds ? { mediaIds: [...block.mediaIds] } : {}),
+      ...(block.stats
+        ? { stats: block.stats.map((stat) => ({ ...stat })) }
+        : {}),
+    }));
+
+  const saveCurrentTemplate = () => {
+    const name = window.prompt("Name this layout template")?.trim();
+    if (!name) return;
+    const nextTemplates = [
+      ...savedTemplates,
+      { id: uid(), name, blocks: cloneTemplateBlocks(doc.blocks) },
+    ];
+    setSavedTemplates(nextTemplates);
+    window.localStorage.setItem(
+      "rvd-case-study-templates",
+      JSON.stringify(nextTemplates),
+    );
+    toast.success("Layout template saved");
+  };
+
+  const applySavedTemplate = (template: SavedCaseStudyTemplate) => {
+    const nextBlocks = cloneTemplateBlocks(template.blocks);
+    setDoc({ ...doc, blocks: nextBlocks });
+    setSelectedBlockId(nextBlocks[0]?.id ?? null);
+    toast.success("Saved layout applied");
+  };
+
+  const removeSavedTemplate = (templateId: string) => {
+    const nextTemplates = savedTemplates.filter(
+      (template) => template.id !== templateId,
+    );
+    setSavedTemplates(nextTemplates);
+    window.localStorage.setItem(
+      "rvd-case-study-templates",
+      JSON.stringify(nextTemplates),
+    );
+  };
+
+  const buildPortfolioKit = () => {
+    const kit = [
+      {
+        title: "Overview",
+        types: ["header", "eyebrow", "paragraph", "image", "tag"],
+      },
+      {
+        title: "Visual System",
+        types: ["header", "subheader", "list", "gallery", "stat"],
+      },
+      {
+        title: "Deliverables",
+        types: ["header", "metrics", "paragraph", "list"],
+      },
+    ] as { title: string; types: CaseStudyBlockType[] }[];
+    const currentPages = pages.map((page, index) =>
+      index === activePageIndex ? { ...page, blocks: doc.blocks } : page,
+    );
+    const kitPages = kit.map((page) => ({
+      id: uid(),
+      title: page.title,
+      blocks: page.types.map((type) => buildNewBlock(type)),
+    }));
+    setDoc({
+      ...doc,
+      pages: [...currentPages, ...kitPages],
+      blocks: doc.blocks,
+    });
+    toast.success("Three-page portfolio kit added");
   };
 
   const updateBlock = (blockId: string, patch: Partial<CaseStudyBlock>) => {
@@ -847,6 +1155,111 @@ export function CaseStudyBuilder({
     }
   };
 
+  const exportProjectJson = () => {
+    const blob = new Blob([JSON.stringify(doc, null, 2)], {
+      type: "application/json",
+    });
+    const href = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = href;
+    link.download =
+      (doc.title || "portfolio-case-study")
+        .replace(/[^a-z0-9-_]+/gi, "-")
+        .toLowerCase() + ".json";
+    link.click();
+    URL.revokeObjectURL(href);
+    toast.success("Project JSON exported");
+  };
+
+  const importProjectJson = async (file: File) => {
+    try {
+      const parsed = JSON.parse(await file.text()) as Partial<CaseStudyDoc>;
+      const validBlocks =
+        Array.isArray(parsed.blocks) &&
+        parsed.blocks.every(
+          (block) =>
+            block &&
+            typeof block.id === "string" &&
+            typeof block.type === "string",
+        );
+      if (!validBlocks) {
+        throw new Error(
+          "This file does not contain a valid case study block list.",
+        );
+      }
+      const validPages =
+        Array.isArray(parsed.pages) &&
+        parsed.pages.length > 0 &&
+        parsed.pages.every(
+          (page) =>
+            page && typeof page.id === "string" && Array.isArray(page.blocks),
+        );
+      const importedPages = validPages
+        ? parsed.pages!
+        : [
+            {
+              id: uid(),
+              title: "Page 1",
+              blocks: parsed.blocks as CaseStudyBlock[],
+            },
+          ];
+      const nextDoc: CaseStudyDoc = {
+        ...doc,
+        title: typeof parsed.title === "string" ? parsed.title : doc.title,
+        subtitle:
+          typeof parsed.subtitle === "string" ? parsed.subtitle : doc.subtitle,
+        projectGroup:
+          typeof parsed.projectGroup === "string"
+            ? parsed.projectGroup
+            : doc.projectGroup,
+        designType:
+          typeof parsed.designType === "string"
+            ? parsed.designType
+            : doc.designType,
+        preparedBy:
+          typeof parsed.preparedBy === "string"
+            ? parsed.preparedBy
+            : (doc.preparedBy ?? ""),
+        theme: (["obsidian", "paper", "slate"] as const).includes(
+          parsed.theme as CaseStudyTheme,
+        )
+          ? (parsed.theme as CaseStudyTheme)
+          : doc.theme,
+        aspect: (
+          [
+            "sheet",
+            "social-4x5",
+            "square-1x1",
+            "slide-16x9",
+            "story-9x16",
+          ] as const
+        ).includes(parsed.aspect as CaseStudyAspect)
+          ? (parsed.aspect as CaseStudyAspect)
+          : doc.aspect,
+        showFooter:
+          typeof parsed.showFooter === "boolean"
+            ? parsed.showFooter
+            : (doc.showFooter ?? true),
+        blocks: importedPages[0]!.blocks,
+        pages: importedPages,
+        id: doc.id,
+        itemId: doc.itemId,
+        source: doc.source,
+        updatedAt: new Date().toISOString(),
+      };
+      setDoc(nextDoc);
+      setActivePageIndex(0);
+      setSelectedBlockId(nextDoc.blocks[0]?.id ?? null);
+      toast.success("Project JSON imported");
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Could not import project JSON",
+      );
+    }
+  };
+
   const imageFiles = media.filter((m) => m.kind === "image");
 
   const themeClass =
@@ -858,7 +1271,7 @@ export function CaseStudyBuilder({
 
   const accentText =
     doc.theme === "paper"
-      ? "text-[#b57c16]"
+      ? "text-[#8a5a0a]"
       : doc.theme === "slate"
         ? "text-[#59c19c]"
         : "text-[#e2b857]";
@@ -893,7 +1306,8 @@ export function CaseStudyBuilder({
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3 sm:px-5">
           <div className="min-w-0">
             <p className="font-num text-[0.7rem] font-semibold uppercase tracking-wider text-primary">
-              Drag &amp; Drop Case Study Builder · {doc.projectGroup}
+              Drag &amp; Drop Case Study Builder · {doc.projectGroup} · Page{" "}
+              {activePageIndex + 1}/{pages.length}
             </p>
             <h2 className="truncate font-display text-base font-bold sm:text-lg">
               {doc.title || item.title}
@@ -914,6 +1328,78 @@ export function CaseStudyBuilder({
               />
             </div>
 
+            <input
+              ref={jsonInputRef}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0];
+                if (file) void importProjectJson(file);
+                event.currentTarget.value = "";
+              }}
+            />
+            <Btn
+              type="button"
+              onClick={exportProjectJson}
+              className="min-h-[34px] px-2.5 py-1 text-xs"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">JSON</span>
+            </Btn>
+            <Btn
+              type="button"
+              onClick={() => jsonInputRef.current?.click()}
+              className="min-h-[34px] px-2.5 py-1 text-xs"
+            >
+              <FileText className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">Load</span>
+            </Btn>
+            <Btn
+              type="button"
+              onClick={() => {
+                if (previewMode) {
+                  setPreviewMode(false);
+                  setMobilePane("edit");
+                } else {
+                  setPreviewMode(true);
+                  setMobilePane("preview");
+                }
+              }}
+              aria-label={
+                previewMode ? "Exit preview mode" : "Enter preview mode"
+              }
+              className="min-h-[34px] px-2.5 py-1 text-xs"
+            >
+              {previewMode ? (
+                <EyeOff className="h-3.5 w-3.5" />
+              ) : (
+                <Eye className="h-3.5 w-3.5" />
+              )}
+              <span className="hidden md:inline">
+                {previewMode ? "Exit Preview" : "Preview"}
+              </span>
+            </Btn>
+            <Btn
+              type="button"
+              onClick={undo}
+              disabled={!canUndo}
+              aria-label="Undo last edit"
+              className="min-h-[34px] px-2.5 py-1 text-xs"
+            >
+              <Undo2 className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">Undo</span>
+            </Btn>
+            <Btn
+              type="button"
+              onClick={redo}
+              disabled={!canRedo}
+              aria-label="Redo last edit"
+              className="min-h-[34px] px-2.5 py-1 text-xs"
+            >
+              <Redo2 className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">Redo</span>
+            </Btn>
             <Btn
               type="button"
               onClick={() => void handleCopyCaption()}
@@ -992,10 +1478,45 @@ export function CaseStudyBuilder({
               data-export-ignore
               className={cn(
                 "min-h-0 overflow-y-auto border-border/80 p-3 lg:col-span-4 lg:border-r",
-                mobilePane === "preview" ? "hidden lg:block" : "block",
+                previewMode
+                  ? "hidden"
+                  : mobilePane === "preview"
+                    ? "hidden lg:block"
+                    : "block",
               )}
             >
               <div className="space-y-4">
+                <section className="space-y-2 rounded-2xl border border-border/70 bg-muted/25 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="label-mono">Pages · {pages.length}</p>
+                    <Btn
+                      type="button"
+                      onClick={addPage}
+                      className="h-8 px-2.5 text-xs"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Add page
+                    </Btn>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {pages.map((page, index) => (
+                      <button
+                        key={page.id}
+                        type="button"
+                        onClick={() => selectPage(index)}
+                        aria-pressed={activePageIndex === index}
+                        className={cn(
+                          "min-h-8 rounded-lg border px-2.5 text-xs font-medium tabular-nums transition-colors",
+                          activePageIndex === index
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "border-border bg-background text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {page.title}
+                      </button>
+                    ))}
+                  </div>
+                </section>
                 <div className="space-y-2">
                   <p className="label-mono">Page Setup</p>
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/70 bg-muted/35 p-3">
@@ -1031,10 +1552,11 @@ export function CaseStudyBuilder({
                       <div className="flex flex-wrap gap-1.5">
                         {(
                           [
-                            ["sheet", "A4 Sheet"],
-                            ["social-4x5", "Social 4:5"],
-                            ["square-1x1", "1:1"],
-                            ["slide-16x9", "16:9"],
+                            ["sheet", "Vertical"],
+                            ["social-4x5", "Portrait 4:5"],
+                            ["square-1x1", "Square"],
+                            ["slide-16x9", "Horizontal"],
+                            ["story-9x16", "Story 9:16"],
                           ] as [CaseStudyAspect, string][]
                         ).map(([id, lbl]) => (
                           <button
@@ -1054,7 +1576,121 @@ export function CaseStudyBuilder({
                       </div>
                     </div>
                   </div>
+                  <label className="flex min-h-9 items-center justify-between gap-3 rounded-xl border border-border/70 bg-background px-3 text-xs">
+                    <span className="font-medium text-foreground">
+                      Page footer
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={doc.showFooter !== false}
+                      onChange={(event) =>
+                        setDoc({ ...doc, showFooter: event.target.checked })
+                      }
+                      className="h-4 w-4 accent-primary"
+                    />
+                  </label>
                 </div>
+
+                {selectedBlock?.type === "image" && (
+                  <section className="space-y-3 rounded-2xl border border-border/70 bg-muted/25 p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="label-mono">Selected · Image</p>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateBlock(selectedBlock.id, {
+                            imageFlipX: !selectedBlock.imageFlipX,
+                          })
+                        }
+                        className="rounded-lg border border-border px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground"
+                      >
+                        {selectedBlock.imageFlipX ? "Unflip" : "Flip"}
+                      </button>
+                    </div>
+                    <div className="flex gap-1.5">
+                      {(["contain", "cover"] as const).map((fit) => (
+                        <button
+                          key={fit}
+                          type="button"
+                          onClick={() =>
+                            updateBlock(selectedBlock.id, { imageFit: fit })
+                          }
+                          aria-pressed={
+                            (selectedBlock.imageFit ?? "contain") === fit
+                          }
+                          className={cn(
+                            "flex-1 rounded-lg border px-2 py-1.5 text-xs capitalize",
+                            (selectedBlock.imageFit ?? "contain") === fit
+                              ? "border-primary bg-primary/10 text-foreground"
+                              : "border-border text-muted-foreground",
+                          )}
+                        >
+                          {fit}
+                        </button>
+                      ))}
+                    </div>
+                    {(
+                      [
+                        [
+                          "Zoom",
+                          "imageZoom",
+                          selectedBlock.imageZoom ?? 1,
+                          1,
+                          2,
+                          0.05,
+                        ],
+                        [
+                          "Pan X",
+                          "imageX",
+                          selectedBlock.imageX ?? 0,
+                          -50,
+                          50,
+                          1,
+                        ],
+                        [
+                          "Pan Y",
+                          "imageY",
+                          selectedBlock.imageY ?? 0,
+                          -50,
+                          50,
+                          1,
+                        ],
+                        [
+                          "Corner radius",
+                          "imageRadius",
+                          selectedBlock.imageRadius ?? 12,
+                          0,
+                          32,
+                          1,
+                        ],
+                      ] as const
+                    ).map(([label, key, value, min, max, step]) => (
+                      <label key={key} className="block space-y-1.5">
+                        <span className="flex items-center justify-between text-xs text-muted-foreground">
+                          {label}
+                          <span className="font-num tabular-nums">
+                            {key === "imageZoom"
+                              ? Math.round(value * 100) + "%"
+                              : value + (key === "imageRadius" ? " px" : "")}
+                          </span>
+                        </span>
+                        <input
+                          type="range"
+                          min={min}
+                          max={max}
+                          step={step}
+                          value={value}
+                          onChange={(event) =>
+                            updateBlock(selectedBlock.id, {
+                              [key]: Number(event.target.value),
+                            })
+                          }
+                          className="w-full accent-primary"
+                        />
+                      </label>
+                    ))}
+                  </section>
+                )}
 
                 {/* Dropzone / Auto Template Builder */}
                 <div className="space-y-2 rounded-2xl border border-border/70 bg-muted/25 p-3">
@@ -1096,6 +1732,86 @@ export function CaseStudyBuilder({
                     ))}
                   </div>
                 </div>
+
+                <section className="space-y-3 rounded-2xl border border-border/70 bg-muted/25 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="label-mono">Layouts</p>
+                    <Btn
+                      type="button"
+                      onClick={buildPortfolioKit}
+                      className="h-8 px-2.5 text-xs"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      Build portfolio kit
+                    </Btn>
+                  </div>
+                  <input
+                    value={layoutSearch}
+                    onChange={(event) => setLayoutSearch(event.target.value)}
+                    placeholder="Search layouts"
+                    aria-label="Search layout templates"
+                    className="field h-9 w-full"
+                  />
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {LAYOUT_TEMPLATES.filter((template) =>
+                      template.label
+                        .toLowerCase()
+                        .includes(layoutSearch.toLowerCase()),
+                    ).map((template) => (
+                      <button
+                        key={template.id}
+                        type="button"
+                        onClick={() => applyLayoutTemplate(template.types)}
+                        className="min-h-9 rounded-lg border border-border bg-background px-2 text-left text-xs font-medium text-foreground transition-colors hover:border-primary/50 hover:bg-accent"
+                      >
+                        {template.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center justify-between gap-2 border-t border-border/70 pt-2">
+                    <span className="label-mono">
+                      Saved templates · {savedTemplates.length}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={saveCurrentTemplate}
+                      className="text-xs font-semibold text-primary hover:underline"
+                    >
+                      Save current
+                    </button>
+                  </div>
+                  {savedTemplates.length > 0 ? (
+                    <div className="space-y-1.5">
+                      {savedTemplates.map((template) => (
+                        <div
+                          key={template.id}
+                          className="flex items-center gap-1.5"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => applySavedTemplate(template)}
+                            className="min-h-8 min-w-0 flex-1 truncate rounded-lg border border-border bg-background px-2.5 text-left text-xs text-foreground hover:border-primary/50"
+                          >
+                            {template.name}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => removeSavedTemplate(template.id)}
+                            aria-label={"Delete " + template.name}
+                            className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">
+                      Save a page layout to reuse it in future case studies on
+                      this device.
+                    </p>
+                  )}
+                </section>
 
                 <div className="space-y-2">
                   <p className="label-mono">
@@ -1195,18 +1911,23 @@ export function CaseStudyBuilder({
             {/* Right Pane: Interactive Live Sheet Presentation Preview */}
             <div
               className={cn(
-                "min-h-0 overflow-y-auto bg-background/60 p-4 sm:p-6 lg:col-span-8",
-                mobilePane === "edit" ? "hidden lg:block" : "block",
+                "min-h-0 overflow-y-auto bg-background/60 p-4 sm:p-6",
+                previewMode ? "lg:col-span-12" : "lg:col-span-8",
+                mobilePane === "edit" && !previewMode
+                  ? "hidden lg:block"
+                  : "block",
               )}
             >
               <div
                 className={cn(
                   "mx-auto overflow-hidden rounded-2xl border p-6 shadow-xl transition-colors sm:p-10",
-                  doc.aspect === "square-1x1"
-                    ? "max-w-xl"
-                    : doc.aspect === "social-4x5"
-                      ? "max-w-lg"
-                      : "max-w-3xl",
+                  doc.aspect === "story-9x16"
+                    ? "max-w-xs"
+                    : doc.aspect === "square-1x1"
+                      ? "max-w-xl"
+                      : doc.aspect === "social-4x5" || doc.aspect === "sheet"
+                        ? "max-w-lg"
+                        : "max-w-3xl",
                   themeClass,
                 )}
               >
@@ -1304,21 +2025,7 @@ export function CaseStudyBuilder({
                                 onClick={() => addBlock(entry.type, index + 1)}
                                 className="rounded-md border border-border bg-card px-2 py-1 text-[0.65rem] text-muted-foreground"
                               >
-                                {entry.type === "header"
-                                  ? "H1"
-                                  : entry.type === "subheader"
-                                    ? "H2"
-                                    : entry.type === "paragraph"
-                                      ? "Text"
-                                      : entry.type === "metrics"
-                                        ? "Metrics"
-                                        : entry.type === "image"
-                                          ? "Image"
-                                          : entry.type === "gallery"
-                                            ? "2-Up"
-                                            : entry.type === "quote"
-                                              ? "Note"
-                                              : "Divider"}
+                                {entry.label}
                               </button>
                             ))}
                           </div>
@@ -1437,6 +2144,134 @@ export function CaseStudyBuilder({
                         </p>,
                       );
                     }
+                    if (block.type === "eyebrow") {
+                      return wrap(
+                        <p
+                          className={cn(
+                            "font-num text-xs font-bold uppercase tracking-[0.18em]",
+                            accentText,
+                          )}
+                        >
+                          <span
+                            contentEditable
+                            suppressContentEditableWarning
+                            role="textbox"
+                            aria-label="Edit eyebrow"
+                            onInput={(e) =>
+                              updateBlock(block.id, {
+                                text: e.currentTarget.textContent ?? "",
+                              })
+                            }
+                            className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40"
+                          >
+                            {block.text}
+                          </span>
+                        </p>,
+                      );
+                    }
+                    if (block.type === "tag") {
+                      return wrap(
+                        <div>
+                          <span
+                            className={cn(
+                              "inline-flex rounded-full border px-3 py-1 text-xs font-semibold",
+                              cardSurface,
+                              accentText,
+                            )}
+                          >
+                            <span
+                              contentEditable
+                              suppressContentEditableWarning
+                              role="textbox"
+                              aria-label="Edit tag"
+                              onInput={(e) =>
+                                updateBlock(block.id, {
+                                  text: e.currentTarget.textContent ?? "",
+                                })
+                              }
+                              className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40"
+                            >
+                              {block.text}
+                            </span>
+                          </span>
+                        </div>,
+                      );
+                    }
+                    if (block.type === "list") {
+                      const listItems = (block.text ?? "")
+                        .split("\n")
+                        .filter((line) => line.length > 0);
+                      const listStyle = block.listStyle ?? "circle";
+                      return wrap(
+                        <div className="space-y-2">
+                          <div
+                            data-export-ignore
+                            className="flex flex-wrap gap-1"
+                          >
+                            {(["circle", "outline", "plain"] as const).map(
+                              (style) => (
+                                <button
+                                  key={style}
+                                  type="button"
+                                  onClick={() =>
+                                    updateBlock(block.id, { listStyle: style })
+                                  }
+                                  aria-pressed={listStyle === style}
+                                  className={cn(
+                                    "rounded-md border px-2 py-1 text-[0.65rem] capitalize",
+                                    listStyle === style
+                                      ? "border-primary bg-primary/10 text-foreground"
+                                      : "border-border text-muted-foreground",
+                                  )}
+                                >
+                                  {style}
+                                </button>
+                              ),
+                            )}
+                          </div>
+                          <div className="space-y-2">
+                            {listItems.map((line, itemIndex) => (
+                              <div
+                                key={itemIndex}
+                                className="flex items-start gap-2 text-sm leading-relaxed"
+                              >
+                                <span
+                                  className={cn(
+                                    "mt-0.5 inline-flex h-5 min-w-5 items-center justify-center text-xs font-semibold",
+                                    accentText,
+                                  )}
+                                >
+                                  {listStyle === "plain"
+                                    ? itemIndex + 1 + "."
+                                    : listStyle === "outline"
+                                      ? "○"
+                                      : "●"}
+                                </span>
+                                <span
+                                  contentEditable
+                                  suppressContentEditableWarning
+                                  role="textbox"
+                                  aria-label={
+                                    "Edit list item " + (itemIndex + 1)
+                                  }
+                                  onInput={(e) => {
+                                    const nextItems = [...listItems];
+                                    nextItems[itemIndex] =
+                                      e.currentTarget.textContent ?? "";
+                                    updateBlock(block.id, {
+                                      text: nextItems.join("\n"),
+                                    });
+                                  }}
+                                  className="min-w-0 flex-1 outline-none focus-visible:ring-1 focus-visible:ring-primary/40"
+                                >
+                                  {line}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>,
+                      );
+                    }
                     if (block.type === "divider") {
                       return wrap(
                         <div className="py-1">
@@ -1505,6 +2340,56 @@ export function CaseStudyBuilder({
                               </p>
                             </div>
                           ))}
+                        </div>,
+                      );
+                    }
+                    if (block.type === "stat") {
+                      return wrap(
+                        <div
+                          className={cn("rounded-2xl border p-4", cardSurface)}
+                        >
+                          <p
+                            className={cn(
+                              "font-num text-xs font-semibold uppercase tracking-wider",
+                              mutedText,
+                            )}
+                          >
+                            <span
+                              contentEditable
+                              suppressContentEditableWarning
+                              role="textbox"
+                              aria-label="Edit stat label"
+                              onInput={(e) =>
+                                updateBlock(block.id, {
+                                  title: e.currentTarget.textContent ?? "",
+                                })
+                              }
+                              className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40"
+                            >
+                              {block.title}
+                            </span>
+                          </p>
+                          <p
+                            className={cn(
+                              "font-num mt-2 text-2xl font-bold tabular-nums",
+                              accentText,
+                            )}
+                          >
+                            <span
+                              contentEditable
+                              suppressContentEditableWarning
+                              role="textbox"
+                              aria-label="Edit stat value"
+                              onInput={(e) =>
+                                updateBlock(block.id, {
+                                  text: e.currentTarget.textContent ?? "",
+                                })
+                              }
+                              className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40"
+                            >
+                              {block.text}
+                            </span>
+                          </p>
                         </div>,
                       );
                     }
@@ -1582,7 +2467,17 @@ export function CaseStudyBuilder({
                               <img
                                 src={url}
                                 alt={block.caption || doc.title}
-                                className="max-h-full max-w-full rounded-xl object-contain"
+                                className={cn(
+                                  "h-full w-full",
+                                  block.imageFit === "cover"
+                                    ? "object-cover"
+                                    : "object-contain",
+                                )}
+                                style={{
+                                  objectPosition: `${50 + (block.imageX ?? 0)}% ${50 + (block.imageY ?? 0)}%`,
+                                  transform: `scale(${block.imageZoom ?? 1}) ${block.imageFlipX ? "scaleX(-1)" : ""}`,
+                                  borderRadius: `${block.imageRadius ?? 12}px`,
+                                }}
                               />
                             ) : (
                               <span className={cn("text-xs", mutedText)}>
@@ -1670,54 +2565,56 @@ export function CaseStudyBuilder({
                   <CanvasTailDropzone active={activeDrag !== null} />
                 </div>
 
-                <div
-                  className={cn(
-                    "mt-8 flex items-center justify-between border-t border-current/15 pt-4 text-xs",
-                    mutedText,
-                  )}
-                >
-                  <span>
-                    Prepared by{" "}
+                {doc.showFooter !== false && (
+                  <div
+                    className={cn(
+                      "mt-8 flex items-center justify-between border-t border-current/15 pt-4 text-xs",
+                      mutedText,
+                    )}
+                  >
+                    <span>
+                      Prepared by{" "}
+                      <span
+                        contentEditable
+                        suppressContentEditableWarning
+                        role="textbox"
+                        aria-label="Edit byline"
+                        onInput={(e) =>
+                          setDoc((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  preparedBy: e.currentTarget.textContent ?? "",
+                                }
+                              : prev,
+                          )
+                        }
+                        className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40"
+                      >
+                        {doc.preparedBy || ownerName}
+                      </span>
+                    </span>
                     <span
+                      className={cn("font-semibold", accentText)}
                       contentEditable
                       suppressContentEditableWarning
                       role="textbox"
-                      aria-label="Edit byline"
+                      aria-label="Edit footer project group"
                       onInput={(e) =>
                         setDoc((prev) =>
                           prev
                             ? {
                                 ...prev,
-                                preparedBy: e.currentTarget.textContent ?? "",
+                                projectGroup: e.currentTarget.textContent ?? "",
                               }
                             : prev,
                         )
                       }
-                      className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40"
                     >
-                      {doc.preparedBy || ownerName}
+                      {doc.projectGroup}
                     </span>
-                  </span>
-                  <span
-                    className={cn("font-semibold", accentText)}
-                    contentEditable
-                    suppressContentEditableWarning
-                    role="textbox"
-                    aria-label="Edit footer project group"
-                    onInput={(e) =>
-                      setDoc((prev) =>
-                        prev
-                          ? {
-                              ...prev,
-                              projectGroup: e.currentTarget.textContent ?? "",
-                            }
-                          : prev,
-                      )
-                    }
-                  >
-                    {doc.projectGroup}
-                  </span>
-                </div>
+                  </div>
+                )}
               </div>
             </div>
           </div>

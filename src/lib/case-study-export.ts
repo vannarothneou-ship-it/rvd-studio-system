@@ -32,7 +32,7 @@ const THEMES: Record<CaseStudyTheme, ThemePalette> = {
     card: "#ffffff",
     ink: "#1c1c1e",
     muted: "#64615a",
-    accent: "#b57c16",
+    accent: "#8a5a0a",
     border: "rgba(28,28,30,0.12)",
   },
   slate: {
@@ -52,15 +52,18 @@ function aspectWidthHeight(aspect: CaseStudyAspect): {
   pageHeight: number;
 } {
   if (aspect === "social-4x5") {
-    return { width: 1080, minHeight: 1350, pageHeight: 1350 };
+    return { width: 1000, minHeight: 1250, pageHeight: 1250 };
   }
   if (aspect === "square-1x1") {
-    return { width: 1080, minHeight: 1080, pageHeight: 1080 };
+    return { width: 1000, minHeight: 1000, pageHeight: 1000 };
   }
   if (aspect === "slide-16x9") {
     return { width: 1600, minHeight: 900, pageHeight: 900 };
   }
-  return { width: 1240, minHeight: 1754, pageHeight: 1754 };
+  if (aspect === "story-9x16") {
+    return { width: 1000, minHeight: 1778, pageHeight: 1778 };
+  }
+  return { width: 1000, minHeight: 1414, pageHeight: 1414 };
 }
 
 function wrapLines(
@@ -144,6 +147,39 @@ function drawImageContained(
   const dx = x + (boxW - dw) / 2;
   const dy = y + (boxH - dh) / 2;
   ctx.drawImage(img, dx, dy, dw, dh);
+}
+
+function drawImageCrop(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  x: number,
+  y: number,
+  boxW: number,
+  boxH: number,
+  options: {
+    fit?: "contain" | "cover";
+    zoom?: number;
+    panX?: number;
+    panY?: number;
+    flipX?: boolean;
+  },
+) {
+  const fitScale =
+    options.fit === "cover"
+      ? Math.max(boxW / img.width, boxH / img.height)
+      : Math.min(boxW / img.width, boxH / img.height);
+  const scale = fitScale * Math.max(1, Math.min(2, options.zoom ?? 1));
+  const drawW = img.width * scale;
+  const drawH = img.height * scale;
+  const dx = x + (boxW - drawW) * (0.5 + (options.panX ?? 0) / 100);
+  const dy = y + (boxH - drawH) * (0.5 + (options.panY ?? 0) / 100);
+  ctx.save();
+  if (options.flipX) {
+    ctx.translate(x * 2 + boxW, 0);
+    ctx.scale(-1, 1);
+  }
+  ctx.drawImage(img, dx, dy, drawW, drawH);
+  ctx.restore();
 }
 
 /**
@@ -301,13 +337,24 @@ export async function renderCaseStudyMasterCanvas(
       y += 12 + lines.length * 36;
       if (block.text) y += 26;
       y += 14;
+    } else if (block.type === "eyebrow") {
+      y += 36;
+    } else if (block.type === "tag") {
+      y += 62;
+    } else if (block.type === "list") {
+      pCtx.font = "400 20px 'Plus Jakarta Sans', Inter, sans-serif";
+      const items = (block.text || "").split("\n").filter(Boolean);
+      for (const item of items) {
+        y += Math.max(1, wrapLines(pCtx, item, innerW - 44).length) * 32 + 8;
+      }
+      y += 12;
     } else if (block.type === "paragraph") {
       pCtx.font = "400 20px 'Plus Jakarta Sans', Inter, sans-serif";
       const lines = wrapLines(pCtx, block.text || "", innerW);
       y += Math.max(1, lines.length) * 32 + 22;
     } else if (block.type === "divider") {
       y += 34;
-    } else if (block.type === "metrics") {
+    } else if (block.type === "metrics" || block.type === "stat") {
       y += 116;
     } else if (block.type === "quote") {
       pCtx.font = "italic 22px Georgia, Merriweather, serif";
@@ -429,6 +476,55 @@ export async function renderCaseStudyMasterCanvas(
         cy += 36;
       }
       cy += 12;
+    } else if (block.type === "eyebrow") {
+      ctx.font = "700 13px 'Plus Jakarta Sans', Inter, sans-serif";
+      ctx.fillStyle = palette.accent;
+      ctx.fillText((block.text || "SECTION").toUpperCase(), padX, cy);
+      cy += 34;
+    } else if (block.type === "tag") {
+      const label = block.text || "Tag";
+      ctx.font = "600 14px 'Plus Jakarta Sans', Inter, sans-serif";
+      const tagW = Math.min(innerW, ctx.measureText(label).width + 36);
+      drawRoundedRect(ctx, padX, cy - 22, tagW, 42, 18);
+      ctx.fillStyle = palette.card;
+      ctx.fill();
+      ctx.strokeStyle = palette.border;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = palette.accent;
+      ctx.fillText(label, padX + 18, cy + 5);
+      cy += 62;
+    } else if (block.type === "list") {
+      ctx.font = "400 20px 'Plus Jakarta Sans', Inter, sans-serif";
+      ctx.fillStyle = palette.ink;
+      const items = (block.text || "").split("\n").filter(Boolean);
+      items.forEach((item, index) => {
+        const lines = wrapLines(ctx, item, innerW - 44);
+        if (block.listStyle === "plain") {
+          ctx.font = "700 16px 'Plus Jakarta Sans', Inter, sans-serif";
+          ctx.fillStyle = palette.accent;
+          ctx.fillText(String(index + 1) + ".", padX, cy);
+          ctx.font = "400 20px 'Plus Jakarta Sans', Inter, sans-serif";
+          ctx.fillStyle = palette.ink;
+        } else {
+          ctx.beginPath();
+          ctx.arc(padX + 8, cy - 7, 4, 0, Math.PI * 2);
+          if (block.listStyle === "outline") {
+            ctx.strokeStyle = palette.accent;
+            ctx.lineWidth = 2;
+            ctx.stroke();
+          } else {
+            ctx.fillStyle = palette.accent;
+            ctx.fill();
+          }
+        }
+        for (const line of lines) {
+          ctx.fillText(line, padX + 32, cy);
+          cy += 32;
+        }
+        cy += 8;
+      });
+      cy += 12;
     } else if (block.type === "paragraph") {
       ctx.font = "400 20px 'Plus Jakarta Sans', Inter, sans-serif";
       ctx.fillStyle = palette.ink;
@@ -471,6 +567,22 @@ export async function renderCaseStudyMasterCanvas(
           st.value.length > 20 ? `${st.value.slice(0, 18)}…` : st.value;
         ctx.fillText(val, bx + 16, cy + 64);
       });
+      cy += boxH + 24;
+    } else if (block.type === "stat") {
+      const boxW = Math.min(innerW, 360);
+      const boxH = 92;
+      drawRoundedRect(ctx, padX, cy, boxW, boxH, 16);
+      ctx.fillStyle = palette.card;
+      ctx.fill();
+      ctx.strokeStyle = palette.border;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.font = "700 11px 'Plus Jakarta Sans', Inter, sans-serif";
+      ctx.fillStyle = palette.muted;
+      ctx.fillText((block.title || "STAT").toUpperCase(), padX + 16, cy + 30);
+      ctx.font = "700 24px 'Plus Jakarta Sans', Inter, sans-serif";
+      ctx.fillStyle = palette.accent;
+      ctx.fillText(block.text || "—", padX + 16, cy + 66);
       cy += boxH + 24;
     } else if (block.type === "quote") {
       ctx.font = "italic 22px Georgia, Merriweather, serif";
@@ -517,16 +629,23 @@ export async function renderCaseStudyMasterCanvas(
 
       if (img) {
         ctx.save();
-        drawRoundedRect(ctx, padX + 12, cy + 12, innerW - 24, boxH - 24, 14);
-        ctx.clip();
-        drawImageContained(
+        const radius = Math.max(0, Math.min(32, block.imageRadius ?? 12));
+        drawRoundedRect(
           ctx,
-          img,
           padX + 12,
           cy + 12,
           innerW - 24,
           boxH - 24,
+          radius,
         );
+        ctx.clip();
+        drawImageCrop(ctx, img, padX + 12, cy + 12, innerW - 24, boxH - 24, {
+          fit: block.imageFit ?? "contain",
+          zoom: block.imageZoom ?? 1,
+          panX: block.imageX ?? 0,
+          panY: block.imageY ?? 0,
+          flipX: block.imageFlipX ?? false,
+        });
         ctx.restore();
       } else {
         ctx.font = "500 16px 'Plus Jakarta Sans', Inter, sans-serif";
@@ -603,28 +722,107 @@ export async function renderCaseStudyMasterCanvas(
     }
   }
 
-  // Footer
-  const fy = totalH - 42;
-  ctx.strokeStyle = palette.border;
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(padX, fy - 24);
-  ctx.lineTo(W - padX, fy - 24);
-  ctx.stroke();
+  if (doc.showFooter !== false) {
+    const fy = totalH - 42;
+    ctx.strokeStyle = palette.border;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padX, fy - 24);
+    ctx.lineTo(W - padX, fy - 24);
+    ctx.stroke();
 
-  ctx.font = "600 13px 'Plus Jakarta Sans', Inter, sans-serif";
-  ctx.fillStyle = palette.muted;
-  ctx.fillText(
-    `Prepared by ${doc.preparedBy || ownerName || "RothVan Design"}`,
-    padX,
-    fy,
-  );
-  ctx.textAlign = "right";
-  ctx.fillStyle = palette.accent;
-  ctx.fillText(doc.projectGroup || "RothVan Studio", W - padX, fy);
-  ctx.textAlign = "left";
+    ctx.font = "600 13px 'Plus Jakarta Sans', Inter, sans-serif";
+    ctx.fillStyle = palette.muted;
+    ctx.fillText(
+      `Prepared by ${doc.preparedBy || ownerName || "RothVan Design"}`,
+      padX,
+      fy,
+    );
+    ctx.textAlign = "right";
+    ctx.fillStyle = palette.accent;
+    ctx.fillText(doc.projectGroup || "RothVan Studio", W - padX, fy);
+    ctx.textAlign = "left";
+  }
 
   return canvas;
+}
+
+function crc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) {
+      crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function zipStoredFiles(
+  files: { name: string; bytes: Uint8Array }[],
+): Uint8Array {
+  const encoder = new TextEncoder();
+  const localParts: Uint8Array[] = [];
+  const centralParts: Uint8Array[] = [];
+  let localOffset = 0;
+  let centralSize = 0;
+  const write16 = (view: DataView, offset: number, value: number) =>
+    view.setUint16(offset, value, true);
+  const write32 = (view: DataView, offset: number, value: number) =>
+    view.setUint32(offset, value >>> 0, true);
+
+  for (const file of files) {
+    const name = encoder.encode(file.name);
+    const crc = crc32(file.bytes);
+    const local = new Uint8Array(30 + name.length);
+    const localView = new DataView(local.buffer);
+    write32(localView, 0, 0x04034b50);
+    write16(localView, 4, 20);
+    write16(localView, 6, 0);
+    write16(localView, 8, 0);
+    write32(localView, 14, crc);
+    write32(localView, 18, file.bytes.length);
+    write32(localView, 22, file.bytes.length);
+    write16(localView, 26, name.length);
+    local.set(name, 30);
+    localParts.push(local, file.bytes);
+
+    const central = new Uint8Array(46 + name.length);
+    const centralView = new DataView(central.buffer);
+    write32(centralView, 0, 0x02014b50);
+    write16(centralView, 4, 20);
+    write16(centralView, 6, 20);
+    write16(centralView, 8, 0);
+    write16(centralView, 10, 0);
+    write32(centralView, 16, crc);
+    write32(centralView, 20, file.bytes.length);
+    write32(centralView, 24, file.bytes.length);
+    write16(centralView, 28, name.length);
+    write32(centralView, 42, localOffset);
+    central.set(name, 46);
+    centralParts.push(central);
+    localOffset += local.length + file.bytes.length;
+    centralSize += central.length;
+  }
+
+  const centralOffset = localOffset;
+  const end = new Uint8Array(22);
+  const endView = new DataView(end.buffer);
+  write32(endView, 0, 0x06054b50);
+  write16(endView, 8, files.length);
+  write16(endView, 10, files.length);
+  write32(endView, 12, centralSize);
+  write32(endView, 16, centralOffset);
+  const parts = [...localParts, ...centralParts, end];
+  const result = new Uint8Array(
+    parts.reduce((sum, part) => sum + part.length, 0),
+  );
+  let offset = 0;
+  for (const part of parts) {
+    result.set(part, offset);
+    offset += part.length;
+  }
+  return result;
 }
 
 export async function downloadCaseStudy(
@@ -633,7 +831,18 @@ export async function downloadCaseStudy(
   ownerName: string,
   format: "png" | "jpeg" | "pdf",
 ): Promise<void> {
-  const master = await renderCaseStudyMasterCanvas(doc, mediaList, ownerName);
+  const documentPages = doc.pages?.length
+    ? doc.pages
+    : [{ id: "page-1", title: "Page 1", blocks: doc.blocks }];
+  const masters = await Promise.all(
+    documentPages.map((page) =>
+      renderCaseStudyMasterCanvas(
+        { ...doc, blocks: page.blocks },
+        mediaList,
+        ownerName,
+      ),
+    ),
+  );
   const slug =
     (doc.title || "case-study")
       .toLowerCase()
@@ -652,42 +861,59 @@ export async function downloadCaseStudy(
     }
   };
 
-  if (format === "png") {
-    triggerHref(master.toDataURL("image/png"), `${slug}-case-study.png`);
+  if (format === "png" || format === "jpeg") {
+    const mime = format === "png" ? "image/png" : "image/jpeg";
+    const extension = format === "png" ? "png" : "jpg";
+    const files = masters.map((master, index) => ({
+      name: `${slug}-page-${String(index + 1).padStart(2, "0")}.${extension}`,
+      bytes: dataUrlToUint8Array(master.toDataURL(mime, 0.92)),
+    }));
+    if (files.length === 1) {
+      const safeBytes = new Uint8Array(files[0]!.bytes.byteLength);
+      safeBytes.set(files[0]!.bytes);
+      const href = URL.createObjectURL(
+        new Blob([safeBytes.buffer], { type: mime }),
+      );
+      triggerHref(href, files[0]!.name, true);
+    } else {
+      const archive = zipStoredFiles(files);
+      const safeArchive = new Uint8Array(archive.byteLength);
+      safeArchive.set(archive);
+      const href = URL.createObjectURL(
+        new Blob([safeArchive.buffer], { type: "application/zip" }),
+      );
+      triggerHref(href, `${slug}-portfolio-pages.zip`, true);
+    }
     return;
   }
 
-  if (format === "jpeg") {
-    triggerHref(master.toDataURL("image/jpeg", 0.92), `${slug}-case-study.jpg`);
-    return;
-  }
-
-  // Slice master canvas vertically into clean A4-proportioned pages for PDF
-  const pageH = Math.round(master.width * 1.414);
   const pages: { jpegBytes: Uint8Array; width: number; height: number }[] = [];
-  for (let sy = 0; sy < master.height; sy += pageH) {
-    const sliceH = Math.min(pageH, master.height - sy);
-    const pageCanvas = document.createElement("canvas");
-    pageCanvas.width = master.width;
-    pageCanvas.height = sliceH;
-    const pCtx = pageCanvas.getContext("2d")!;
-    pCtx.drawImage(
-      master,
-      0,
-      sy,
-      master.width,
-      sliceH,
-      0,
-      0,
-      master.width,
-      sliceH,
-    );
-    const jpgDataUrl = pageCanvas.toDataURL("image/jpeg", 0.92);
-    pages.push({
-      jpegBytes: dataUrlToUint8Array(jpgDataUrl),
-      width: pageCanvas.width,
-      height: pageCanvas.height,
-    });
+  for (const master of masters) {
+    const pageH = aspectWidthHeight(doc.aspect).pageHeight;
+    for (let sy = 0; sy < master.height; sy += pageH) {
+      const sliceH = Math.min(pageH, master.height - sy);
+      const pageCanvas = document.createElement("canvas");
+      pageCanvas.width = master.width;
+      pageCanvas.height = sliceH;
+      const pCtx = pageCanvas.getContext("2d")!;
+      pCtx.drawImage(
+        master,
+        0,
+        sy,
+        master.width,
+        sliceH,
+        0,
+        0,
+        master.width,
+        sliceH,
+      );
+      const jpgDataUrl = pageCanvas.toDataURL("image/jpeg", 0.92);
+      pages.push({
+        jpegBytes: dataUrlToUint8Array(jpgDataUrl),
+        width: pageCanvas.width,
+        height: pageCanvas.height,
+      });
+    }
   }
 
   const pdfBytes = buildPdfFromJpegs(pages);
