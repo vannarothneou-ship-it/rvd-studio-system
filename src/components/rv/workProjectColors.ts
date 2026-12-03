@@ -21,7 +21,11 @@ export interface WorkProjectMeta {
 }
 
 /** Mix each project hue with theme surfaces so event chips adapt to light/dark mode. */
-function createAccent(dot: string, hue: string, backgroundMix = 24): WorkProjectAccent {
+function createAccent(
+  dot: string,
+  hue: string,
+  backgroundMix = 24,
+): WorkProjectAccent {
   return {
     dot,
     calBg: `color-mix(in oklch, ${hue} ${backgroundMix}%, var(--calendar-work-surface))`,
