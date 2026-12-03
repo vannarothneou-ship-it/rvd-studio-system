@@ -614,7 +614,7 @@ export async function renderCaseStudyMasterCanvas(
 
   ctx.font = "600 13px 'Plus Jakarta Sans', Inter, sans-serif";
   ctx.fillStyle = palette.muted;
-  ctx.fillText(`Prepared by ${ownerName || "RothVan Design"}`, padX, fy);
+  ctx.fillText(`Prepared by ${doc.preparedBy || ownerName || "RothVan Design"}`, padX, fy);
   ctx.textAlign = "right";
   ctx.fillStyle = palette.accent;
   ctx.fillText(doc.projectGroup || "RothVan Studio", W - padX, fy);
