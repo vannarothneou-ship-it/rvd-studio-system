@@ -176,6 +176,7 @@ export const Route = createFileRoute("/finance")({
     ],
   }),
   component: Page,
+  errorComponent: WorkflowRouteError,
 });
 
 const STUDIO_RANGES: { id: CashRange; label: string; desc: string }[] = [
@@ -2799,88 +2800,90 @@ function Page() {
       />
 
       {/* Right-Side Slide-Over Drawer for Adding / Editing Studio Expenses */}
-      <EditModal
-        presentation="drawer"
-        side="right"
-        item={edit}
-        fields={(v) => expenseFields(v)}
-        onFieldChange={(next, key) =>
-          key === "category"
-            ? {
-                ...next,
-                subCategory: inferSubCategory(
-                  next.category,
-                  `${next.description} ${next.vendor}`,
-                ),
-              }
-            : next
-        }
-        subtitle="RothVan Design"
-        title="Studio Expense"
-        onClose={() => setEdit(null)}
-        onSave={(v) => {
-          try {
-            setDB((d) => saveExpense(d, {
-              ...v,
-              account: "Studio",
-              subCategory: v.subCategory?.trim() ||
-                inferSubCategory(v.category, `${v.description} ${v.vendor}`),
-            }));
-            toast.success("Studio expense saved.");
-          } catch (error) {
-            toast.error(error instanceof Error ? error.message : "Could not save expense.");
+      <WorkflowComponentBoundary name="finance-expense-editor">
+  <EditModal
+          presentation="drawer"
+          side="right"
+          item={edit}
+          fields={(v) => expenseFields(v)}
+          onFieldChange={(next, key) =>
+            key === "category"
+              ? {
+                  ...next,
+                  subCategory: inferSubCategory(
+                    next.category,
+                    `${next.description} ${next.vendor}`,
+                  ),
+                }
+              : next
           }
-        }}
-        onDelete={
-          db.expenses.some((x) => x.id === edit?.id)
-            ? (v) => {
-                const removed = db.expenses.find((x) => x.id === v.id) ?? v;
-                setDB((d) => ({
-                  ...d,
-                  expenses: d.expenses.filter((x) => x.id !== removed.id),
-                }));
-                showUndoToast("Studio expense deleted", () =>
+          subtitle="RothVan Design"
+          title="Studio Expense"
+          onClose={() => setEdit(null)}
+          onSave={(v) => {
+            try {
+              setDB((d) => saveExpense(d, {
+                ...v,
+                account: "Studio",
+                subCategory: v.subCategory?.trim() ||
+                  inferSubCategory(v.category, `${v.description} ${v.vendor}`),
+              }));
+              toast.success("Studio expense saved.");
+            } catch (error) {
+              toast.error(error instanceof Error ? error.message : "Could not save expense.");
+            }
+          }}
+          onDelete={
+            db.expenses.some((x) => x.id === edit?.id)
+              ? (v) => {
+                  const removed = db.expenses.find((x) => x.id === v.id) ?? v;
                   setDB((d) => ({
                     ...d,
-                    expenses: upsert(d.expenses, removed),
-                  })),
-                );
-              }
-            : undefined
-        }
-      />
-
-      {/* Fast-Tap Personal Expense Drawer (from Combined Ledger or Category Inspector) */}
-      <QuickExpenseDrawer
-        item={personalEdit}
-        onClose={() => setPersonalEdit(null)}
-        onSave={(v) => {
-          const acc = expenseAccount(v);
-          try {
-            setDB((d) => saveExpense(d, { ...v, account: acc }));
-            toast.success(`${acc} expense saved.`);
-          } catch (error) {
-            toast.error(error instanceof Error ? error.message : "Could not save expense.");
+                    expenses: d.expenses.filter((x) => x.id !== removed.id),
+                  }));
+                  showUndoToast("Studio expense deleted", () =>
+                    setDB((d) => ({
+                      ...d,
+                      expenses: upsert(d.expenses, removed),
+                    })),
+                  );
+                }
+              : undefined
           }
-        }}
-        onDelete={
-          personalEdit && db.expenses.some((x) => x.id === personalEdit.id)
-            ? (v) => {
-                const removed = db.expenses.find((x) => x.id === v.id) ?? v;
-                setDB((d) => ({
-                  ...d,
-                  expenses: d.expenses.filter((x) => x.id !== removed.id),
-                }));
-                showUndoToast("Expense deleted", () =>
+        />
+  
+        {/* Fast-Tap Personal Expense Drawer (from Combined Ledger or Category Inspector) */}
+        <QuickExpenseDrawer
+          item={personalEdit}
+          onClose={() => setPersonalEdit(null)}
+          onSave={(v) => {
+            const acc = expenseAccount(v);
+            try {
+              setDB((d) => saveExpense(d, { ...v, account: acc }));
+              toast.success(`${acc} expense saved.`);
+            } catch (error) {
+              toast.error(error instanceof Error ? error.message : "Could not save expense.");
+            }
+          }}
+          onDelete={
+            personalEdit && db.expenses.some((x) => x.id === personalEdit.id)
+              ? (v) => {
+                  const removed = db.expenses.find((x) => x.id === v.id) ?? v;
                   setDB((d) => ({
                     ...d,
-                    expenses: upsert(d.expenses, removed),
-                  })),
-                );
-              }
-            : undefined
-        }
-      />
+                    expenses: d.expenses.filter((x) => x.id !== removed.id),
+                  }));
+                  showUndoToast("Expense deleted", () =>
+                    setDB((d) => ({
+                      ...d,
+                      expenses: upsert(d.expenses, removed),
+                    })),
+                  );
+                }
+              : undefined
+          }
+        />
+      </WorkflowComponentBoundary>
 
       {/* Fast-Tap Personal Income Drawer (from Combined Ledger) */}
       <QuickIncomeDrawer
@@ -2948,66 +2951,68 @@ function Page() {
       />
 
       {/* Invoice-Linked Client Payment Editor Drawer */}
-      <PaymentEditorDrawer
-        payment={paymentEdit}
-        isExisting
-        invoice={
-          paymentEdit
-            ? db.invoices.find((i) => i.id === paymentEdit.invoiceId)
-            : undefined
-        }
-        clientName={
-          paymentEdit
-            ? db.clients.find(
-                (c) =>
-                  c.id ===
-                  db.invoices.find((i) => i.id === paymentEdit.invoiceId)
-                    ?.clientId,
-              )?.name
-            : undefined
-        }
-        invoiceTotal={
-          paymentEdit
-            ? (() => {
-                const inv = db.invoices.find(
-                  (i) => i.id === paymentEdit.invoiceId,
-                );
-                return inv ? invoiceView(inv, db).total : 0;
-              })()
-            : 0
-        }
-        remainingWithoutSelf={
-          paymentEdit
-            ? (() => {
-                const inv = db.invoices.find(
-                  (i) => i.id === paymentEdit.invoiceId,
-                );
-                if (!inv) return 0;
-                return invoiceView(inv, {
-                  ...db,
-                  payments: db.payments.filter((x) => x.id !== paymentEdit.id),
-                }).balance;
-              })()
-            : 0
-        }
-        onClose={() => setPaymentEdit(null)}
-        onSave={(next) => {
-          try {
-            setDB((d) => updatePayment(d, next));
-            toast.success("Payment date & details updated.");
-          } catch (err) {
-            toast.error(
-              err instanceof Error ? err.message : "Unable to update payment",
-            );
+      <WorkflowComponentBoundary name="finance-payment-editor">
+        <PaymentEditorDrawer
+          payment={paymentEdit}
+          isExisting
+          invoice={
+            paymentEdit
+              ? db.invoices.find((i) => i.id === paymentEdit.invoiceId)
+              : undefined
           }
-        }}
-        onDelete={(removed) => {
-          setDB((d) => deletePayment(d, removed.id));
-          showUndoToast("Payment deleted", () =>
-            setDB((d) => restorePayment(d, removed)),
-          );
-        }}
-      />
+          clientName={
+            paymentEdit
+              ? db.clients.find(
+                  (c) =>
+                    c.id ===
+                    db.invoices.find((i) => i.id === paymentEdit.invoiceId)
+                      ?.clientId,
+                )?.name
+              : undefined
+          }
+          invoiceTotal={
+            paymentEdit
+              ? (() => {
+                  const inv = db.invoices.find(
+                    (i) => i.id === paymentEdit.invoiceId,
+                  );
+                  return inv ? invoiceView(inv, db).total : 0;
+                })()
+              : 0
+          }
+          remainingWithoutSelf={
+            paymentEdit
+              ? (() => {
+                  const inv = db.invoices.find(
+                    (i) => i.id === paymentEdit.invoiceId,
+                  );
+                  if (!inv) return 0;
+                  return invoiceView(inv, {
+                    ...db,
+                    payments: db.payments.filter((x) => x.id !== paymentEdit.id),
+                  }).balance;
+                })()
+              : 0
+          }
+          onClose={() => setPaymentEdit(null)}
+          onSave={(next) => {
+            try {
+              setDB((d) => updatePayment(d, next));
+              toast.success("Payment date & details updated.");
+            } catch (err) {
+              toast.error(
+                err instanceof Error ? err.message : "Unable to update payment",
+              );
+            }
+          }}
+          onDelete={(removed) => {
+            setDB((d) => deletePayment(d, removed.id));
+            showUndoToast("Payment deleted", () =>
+              setDB((d) => restorePayment(d, removed)),
+            );
+          }}
+        />
+      </WorkflowComponentBoundary>
 
       {/* Right-Side Goal Planner Drawer for Studio Goals */}
       <GoalPlannerDrawer

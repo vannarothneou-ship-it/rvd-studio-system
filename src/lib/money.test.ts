@@ -9,6 +9,7 @@ import {
   fromMinorUnits,
   multiplyMinorQty,
   safeExchangeRate,
+  splitDeposit,
   subtractMinor,
   sumMinor,
   toMinorUnits,
@@ -76,6 +77,33 @@ describe("integer minor-unit money utilities", () => {
       exchangeRate: 4100,
       usdAmount: 5,
       usdMinor: 500,
+    });
+  });
+
+  it("rejects unsafe integer arithmetic instead of producing corrupted totals", () => {
+    expect(() => addMinor(Number.MAX_SAFE_INTEGER, 1)).toThrow(
+      /safe integer precision/i,
+    );
+    expect(() => subtractMinor(Number.MAX_SAFE_INTEGER, -1)).toThrow(
+      /safe integer precision/i,
+    );
+    expect(() => toMinorUnits(Number.MAX_SAFE_INTEGER, "USD")).toThrow(
+      /safe integer precision/i,
+    );
+    expect(() => multiplyMinorQty(Number.MAX_SAFE_INTEGER, 2)).toThrow(
+      /safe integer precision/i,
+    );
+    expect(() => sumMinor([Number.MAX_SAFE_INTEGER, 1])).toThrow(
+      /safe integer precision/i,
+    );
+  });
+
+  it("keeps non-finite display inputs safe and clamps invalid deposit ratios", () => {
+    expect(toMinorUnits(Number.NaN, "USD")).toBe(0);
+    expect(fromMinorUnits(Number.POSITIVE_INFINITY, "USD")).toBe(0);
+    expect(splitDeposit(100, "USD", Number.NaN)).toEqual({
+      deposit: 50,
+      balance: 50,
     });
   });
 });

@@ -1,4 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { WorkflowRouteError } from "@/components/rv/WorkflowErrorBoundary";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -153,6 +154,7 @@ export const Route = createFileRoute("/invoices/$id")({
     ],
   }),
   component: Editor,
+  errorComponent: WorkflowRouteError,
 });
 
 const DEFAULT_SECTION_ORDER = [

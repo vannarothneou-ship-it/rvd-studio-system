@@ -209,6 +209,22 @@ describe("RothVanRepository over Dexie", () => {
     expect(computeBackupStatus(twoDaysAgo).needsBackupNudge).toBe(false);
   });
 
+
+  it("preserves concurrent note writes by applying each update to the latest snapshot", async () => {
+    await repo.initialize();
+
+    const [first, second] = await Promise.all([
+      repo.addNote({ title: "Concurrent note A", scope: "Studio" }),
+      repo.addNote({ title: "Concurrent note B", scope: "Studio" }),
+    ]);
+
+    const snapshot = await repo.getSnapshot();
+    const savedTitles = new Set(snapshot.notes?.map((note) => note.title));
+
+    expect(savedTitles.has(first.title)).toBe(true);
+    expect(savedTitles.has(second.title)).toBe(true);
+  });
+
   it("blocks cloud restore when local changes are waiting to sync", async () => {
     await repo.initialize();
     repo.setSyncQueueActive(true);

@@ -1,3 +1,4 @@
+import { WorkflowRouteError } from "@/components/rv/WorkflowErrorBoundary";
 import {
   createFileRoute,
   Link,
@@ -80,6 +81,7 @@ export const Route = createFileRoute("/invoices")({
     ],
   }),
   component: Invoices,
+  errorComponent: WorkflowRouteError,
 });
 
 const FILTERS = ["All", "Draft", "Sent", "Partial", "Paid", "Overdue"];

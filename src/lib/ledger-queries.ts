@@ -72,14 +72,12 @@ export function useOptimisticLedgerMutation<TVariables = void>(options?: {
     { updater: (prev: DB) => DB; variables?: TVariables }
   >({
     mutationFn: async ({ updater, variables }) => {
-      const prev = getDB();
-      const next = updater(prev);
       const activity =
         options?.activity && variables !== undefined
           ? options.activity(variables)
           : undefined;
       const repo = await loadRepository();
-      return repo.saveSnapshot(next, activity);
+      return repo.updateSnapshot(updater, activity);
     },
     onMutate: async () => {
       await queryClient.cancelQueries({ queryKey: LEDGER_QUERY_KEYS.root });
@@ -89,8 +87,10 @@ export function useOptimisticLedgerMutation<TVariables = void>(options?: {
       // Avoid restoring a stale snapshot if another mutation succeeded in flight.
       syncSnapshotToQueryClient(queryClient, getDB());
     },
-    onSuccess: (saved) => {
-      syncSnapshotToQueryClient(queryClient, saved);
+    onSuccess: () => {
+      // A later serialized mutation may already have committed by the time
+      // this callback runs; always mirror the current store snapshot.
+      syncSnapshotToQueryClient(queryClient, getDB());
     },
   });
 }
@@ -132,10 +132,9 @@ export function useAddQuickNoteMutation() {
       syncSnapshotToQueryClient(queryClient, nextSnapshot);
       return { previousSnapshot };
     },
-    onError: (_err, _vars, context) => {
-      if (context?.previousSnapshot) {
-        syncSnapshotToQueryClient(queryClient, context.previousSnapshot);
-      }
+    onError: () => {
+      // Do not roll back to a stale snapshot when other mutations succeeded.
+      syncSnapshotToQueryClient(queryClient, getDB());
     },
     onSettled: async () => {
       const repo = await loadRepository();

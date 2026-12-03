@@ -1,4 +1,8 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import {
+  WorkflowComponentBoundary,
+  WorkflowRouteError,
+} from "@/components/rv/WorkflowErrorBoundary";
 import { WorkWorkspace } from "@/routes/work";
 import { ProjectsWorkspaceNav } from "@/components/rv/ProjectsWorkspaceNav";
 import {
@@ -149,6 +153,7 @@ export const Route = createFileRoute("/projects")({
     ],
   }),
   component: Page,
+  errorComponent: WorkflowRouteError,
 });
 
 type ViewMode = "board" | "timeline" | "calendar" | "list";
@@ -2187,32 +2192,44 @@ function Page() {
       />
 
       {caseStudyItem && (
-        <Suspense fallback={null}>
-          <LazyCaseStudyBuilder
-            item={caseStudyItem}
-            existingDoc={
-              db.caseStudies?.[caseStudyKey("studio", caseStudyItem.id)]
+        <WorkflowComponentBoundary name="case-study-builder">
+          <Suspense
+            fallback={
+              <div
+                role="status"
+                aria-live="polite"
+                className="rounded-xl border border-border bg-muted/40 p-4 text-sm text-muted-foreground"
+              >
+                Loading case study editor…
+              </div>
             }
-            ownerName={db.settings.ownerName}
-            onClose={() => setCaseStudyItem(null)}
-            onSave={(doc, updatedMedia) => {
-              setDB((d) => {
-                const next = saveCaseStudy(d, doc);
-                return {
-                  ...next,
-                  projects: next.projects.map((project) =>
-                    project.id === caseStudyItem.id
-                      ? { ...project, media: updatedMedia }
-                      : project,
-                  ),
-                };
-              });
-              setCaseStudyItem((prev) =>
-                prev ? { ...prev, media: updatedMedia } : prev,
-              );
-            }}
-          />
-        </Suspense>
+          >
+            <LazyCaseStudyBuilder
+              item={caseStudyItem}
+              existingDoc={
+                db.caseStudies?.[caseStudyKey("studio", caseStudyItem.id)]
+              }
+              ownerName={db.settings.ownerName}
+              onClose={() => setCaseStudyItem(null)}
+              onSave={(doc, updatedMedia) => {
+                setDB((d) => {
+                  const next = saveCaseStudy(d, doc);
+                  return {
+                    ...next,
+                    projects: next.projects.map((project) =>
+                      project.id === caseStudyItem.id
+                        ? { ...project, media: updatedMedia }
+                        : project,
+                    ),
+                  };
+                });
+                setCaseStudyItem((prev) =>
+                  prev ? { ...prev, media: updatedMedia } : prev,
+                );
+              }}
+            />
+          </Suspense>
+        </WorkflowComponentBoundary>
       )}
     </>
   );
