@@ -672,6 +672,12 @@ export interface CaseStudyBlock {
   mediaIds?: string[];
   stats?: { label: string; value: string }[];
   listStyle?: "circle" | "outline" | "plain";
+  imageFit?: "contain" | "cover";
+  imageZoom?: number;
+  imageX?: number;
+  imageY?: number;
+  imageFlipX?: boolean;
+  imageRadius?: number;
   align?: "left" | "center";
 }
 
