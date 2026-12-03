@@ -117,6 +117,7 @@ export {
   clientDeleteBlocker,
   projectDeleteBlocker,
   serviceDeleteBlocker,
+  invoiceDeleteBlocker,
 } from "./domain/relationships";
 export * from "./domain/types";
 export { uid, today, addDays } from "./domain/dates";
@@ -3899,15 +3900,6 @@ export function postRecurringEntry(
     studioIncome: [sinc, ...(db.studioIncome ?? [])],
     recurringEntries: nextEntries,
   };
-}
-export function invoiceDeleteBlocker(db: DB, invoiceId: string): string | null {
-  const count = db.payments.filter((p) => p.invoiceId === invoiceId).length;
-  if (count > 0) {
-    const doc = db.invoices.find((i) => i.id === invoiceId);
-    const kind = doc ? documentKind(doc).toLowerCase() : "invoice";
-    return `This ${kind} has ${count} recorded payment${count === 1 ? "" : "s"}. Remove the payment${count === 1 ? "" : "s"} first before deleting it.`;
-  }
-  return null;
 }
 export function updateProject(db: DB, project: Project): DB {
   if (project.start && project.due && project.due < project.start)
