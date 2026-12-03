@@ -7,7 +7,11 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-type WorkspaceSection = "client-projects" | "work-tasks" | "portfolio-summary" | "gallery";
+type WorkspaceSection =
+  | "client-projects"
+  | "work-tasks"
+  | "portfolio-summary"
+  | "gallery";
 
 const links = [
   {
@@ -79,23 +83,25 @@ export function ProjectsWorkspaceNav({ active }: { active: WorkspaceSection }) {
           </>
         );
         return item.id === "client-projects" ? (
-            <Link
-              to="/projects"
-              aria-current={selected ? "page" : undefined}
-              className={linkClass}
-            >
-              {content}
-            </Link>
-          ) : (
-            <Link
-              to="/work"
-              search={item.search}
-              aria-current={selected ? "page" : undefined}
-              className={linkClass}
-            >
-              {content}
-            </Link>
-          );
+          <Link
+            key={item.id}
+            to="/projects"
+            aria-current={selected ? "page" : undefined}
+            className={linkClass}
+          >
+            {content}
+          </Link>
+        ) : (
+          <Link
+            key={item.id}
+            to="/work"
+            search={item.search}
+            aria-current={selected ? "page" : undefined}
+            className={linkClass}
+          >
+            {content}
+          </Link>
+        );
       })}
     </nav>
   );
