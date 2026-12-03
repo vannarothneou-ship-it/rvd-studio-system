@@ -375,10 +375,17 @@ function ShellInner({ children }: { children: ReactNode }) {
                     aria-current={on ? "page" : undefined}
                     className={cn(
                       "ios-tap flex min-h-[38px] items-center gap-2.5 rounded-[10px] border px-2.5 text-[0.84rem] font-medium tracking-[-0.01em] transition-colors",
-                      on ? "border-border/80 bg-surface-2 text-foreground" : "border-transparent text-muted-foreground hover:bg-card hover:text-foreground",
+                      on
+                        ? "border-border/80 bg-surface-2 text-foreground"
+                        : "border-transparent text-muted-foreground hover:bg-card hover:text-foreground",
                     )}
                   >
-                    <Icon className={cn("h-4 w-4 shrink-0", on ? "text-accent-blue" : "text-current")} />
+                    <Icon
+                      className={cn(
+                        "h-4 w-4 shrink-0",
+                        on ? "text-accent-blue" : "text-current",
+                      )}
+                    />
                     <span className="truncate">{item.label}</span>
                   </Link>
                 </li>
@@ -492,7 +499,11 @@ function ShellInner({ children }: { children: ReactNode }) {
               <button
                 type="button"
                 onClick={() =>
-                  openScanner(scope === "Studio" || (scope === "All" && isStudioRoute) ? "Studio" : "Personal")
+                  openScanner(
+                    scope === "Studio" || (scope === "All" && isStudioRoute)
+                      ? "Studio"
+                      : "Personal",
+                  )
                 }
                 aria-label="Scan receipt"
                 className="hidden items-center gap-1.5 rounded-full bg-primary px-3.5 py-2 text-[0.8125rem] font-medium leading-none tracking-[-0.01em] text-primary-foreground shadow-xs hover:bg-[var(--primary-hover,var(--primary))] sm:inline-flex"
@@ -586,7 +597,12 @@ function ShellInner({ children }: { children: ReactNode }) {
                   )}
                   strokeWidth={on ? 2.25 : 1.75}
                 />
-                {on ? <span aria-hidden="true" className="absolute bottom-1 h-1 w-1 rounded-full bg-accent-blue" /> : null}
+                {on ? (
+                  <span
+                    aria-hidden="true"
+                    className="absolute bottom-1 h-1 w-1 rounded-full bg-accent-blue"
+                  />
+                ) : null}
               </Link>
             );
           })}
