@@ -30,6 +30,7 @@ export {
 import {
   formatCompactMinorMoney,
   formatMinorMoney,
+  convertMinorCurrency,
   fromMinorUnits,
   normalizeMajorAmount,
   sumMinor,
@@ -1184,7 +1185,15 @@ export function invoiceView(inv: Invoice, db: DB) {
         "USD",
       )
     : 0;
-  const balance = isInvoice(inv) ? Math.max(0, t.total - paid) : 0;
+  const balance = isInvoice(inv)
+    ? fromMinorUnits(
+        Math.max(
+          0,
+          toMinorUnits(t.total, inv.currency) - toMinorUnits(paid, inv.currency),
+        ),
+        inv.currency,
+      )
+    : 0;
   const status = invoiceStatus(inv, paid);
   const paidPct =
     isInvoice(inv) && t.total > 0.005
@@ -3359,10 +3368,10 @@ export function saveDocument(db: DB, document: Invoice): DB {
   if (previous?.sent && !inv.sent) {
     throw new Error("A sent document cannot be reverted to Draft.");
   }
-  if (previous && kind === "Quotation") {
-    const priorResponse = previous.response ?? "Pending";
+  if (kind === "Quotation") {
+    const priorResponse = previous?.response ?? "Pending";
     const nextResponse = inv.response ?? "Pending";
-    if (priorResponse !== "Pending" && nextResponse !== priorResponse) {
+    if (previous && priorResponse !== "Pending" && nextResponse !== priorResponse) {
       throw new Error("An accepted or declined quotation response is final.");
     }
     if (nextResponse !== "Pending" && !inv.sent) {
@@ -3547,13 +3556,12 @@ export function recordPayment(db: DB, payment: Payment): DB {
   const rate = safeKhrRate(
     payment.exchangeRate ?? inv.exchangeRate ?? db.settings.khrRate,
   );
-  const amount =
-    payment.currency === inv.currency
-      ? payment.amount
-      : inv.currency === "USD"
-        ? toUSD(payment.amount, payment.currency, rate)
-        : Math.round(payment.amount * rate);
-  const paymentMinor = toMinorUnits(amount, inv.currency);
+  const paymentMinor = convertMinorCurrency(
+    toMinorUnits(payment.amount, payment.currency),
+    payment.currency,
+    inv.currency,
+    rate,
+  );
   const balanceMinor = toMinorUnits(invoiceView(inv, db).balance, inv.currency);
   if (paymentMinor <= 0 || paymentMinor > balanceMinor) {
     throw new Error("Enter a payment within the outstanding balance.");
@@ -3618,13 +3626,12 @@ export function updatePayment(db: DB, updatedPayment: Payment): DB {
     payments: db.payments.filter((p) => p.id !== updatedPayment.id),
   };
   const availableBalance = invoiceView(inv, withoutExisting).balance;
-  const convertedAmt =
-    updatedPayment.currency === inv.currency
-      ? updatedPayment.amount
-      : inv.currency === "USD"
-        ? toUSD(updatedPayment.amount, updatedPayment.currency, rate)
-        : Math.round(updatedPayment.amount * rate);
-  const convertedMinor = toMinorUnits(convertedAmt, inv.currency);
+  const convertedMinor = convertMinorCurrency(
+    toMinorUnits(updatedPayment.amount, updatedPayment.currency),
+    updatedPayment.currency,
+    inv.currency,
+    rate,
+  );
   const availableMinor = toMinorUnits(availableBalance, inv.currency);
   if (convertedMinor <= 0 || convertedMinor > availableMinor) {
     throw new Error("Enter a payment within the invoice total.");
