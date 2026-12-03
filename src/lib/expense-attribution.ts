@@ -28,13 +28,12 @@ export function reviewExpenseAttribution(db: DB): ExpenseAttributionIssue[] {
         : "unlinked";
       if (!kind) return [];
 
-      const text = ` ${expense.description} ${expense.vendor} `.toLocaleLowerCase();
+      const text = \` \${expense.description} \${expense.vendor} \`.toLowerCase();
       const matches = projects.filter((project) => {
-        const code = project.code.trim().toLocaleLowerCase();
-        const name = project.name.trim().toLocaleLowerCase();
-        const codeMatch = code.length >= 2 && new RegExp(
-          `(^|[^\\p{L}\\p{N}])${escapeRegExp(code)}([^\\p{L}\\p{N}]|$)`, "u",
-        ).test(text);
+        const code = project.code.trim().toLowerCase();
+        const name = project.name.trim().toLowerCase();
+        const tokens = text.split(/[^a-z0-9]+/i);
+        const codeMatch = code.length >= 2 && tokens.includes(code);
         const nameMatch = name.length >= 4 && text.includes(name);
         return codeMatch || nameMatch;
       });
@@ -50,8 +49,4 @@ export function reviewExpenseAttribution(db: DB): ExpenseAttributionIssue[] {
         candidateProjectIds: uniqueIds,
       }];
     });
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
