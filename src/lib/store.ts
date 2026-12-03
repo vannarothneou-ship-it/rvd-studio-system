@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { isLinkedPaymentStudioIncome } from "./domain/ledger-relations";
 import {
   documentKind,
   invoicePaid,
@@ -972,27 +973,7 @@ export function useDB<T>(sel: (d: DB) => T): T {
 }
 
 /* ---------- Rules ---------- */
-export function nextInvoiceNo(
-  issue: string,
-  existing: { no: string }[],
-  kind: DocumentType = "Invoice",
-) {
-  const prefix =
-    {
-      Invoice: "RVIN-",
-      Quotation: "RVQT-",
-      Agreement: "RVAG-",
-      "Delivery note": "RVDN-",
-    }[kind] + issue.slice(2).replace(/-/g, "");
-  const n =
-    Math.max(
-      0,
-      ...existing
-        .filter((i) => i.no.startsWith(prefix))
-        .map((i) => Number(i.no.slice(prefix.length)) || 0),
-    ) + 1;
-  return prefix + String(n).padStart(2, "0");
-}
+export { nextInvoiceNo, convertDocument } from "./domain/document-workflow";
 interface LedgerIndex {
   invIds: Set<string>;
   paymentsByInvoice: Map<string, Payment[]>;
@@ -1143,32 +1124,6 @@ function getLedgerIndex(db: DB): LedgerIndex {
   return idx;
 }
 
-export function convertDocument(
-  source: Invoice,
-  kind: DocumentType,
-  existing: Invoice[],
-  issue = today(),
-  dueDays = 28,
-): Invoice {
-  return {
-    ...source,
-    id: uid(),
-    kind,
-    sourceId: source.id,
-    no: nextInvoiceNo(issue, existing, kind),
-    issue,
-    due: addDays(issue, dueDays),
-    sent: false,
-    response: "Pending",
-    followUp: "",
-    followUps: [],
-    confirmedBy: "",
-    confirmedOn: "",
-    clientSignature: "",
-    items: source.items.map((it) => ({ ...it, id: uid() })),
-    showSchedule: kind !== "Delivery note" && source.showSchedule,
-  };
-}
 export function invoiceView(inv: Invoice, db: DB) {
   const t = invoiceTotals(inv);
   const idx = getLedgerIndex(db);
@@ -3388,17 +3343,7 @@ export function reconcileProjects(db: DB): DB {
     }),
   };
 }
-export function isLinkedPaymentStudioIncome(
-  si: Pick<StudioIncome, "id" | "linkedPaymentId">,
-  paymentIds: ReadonlySet<string>,
-): boolean {
-  if (si.linkedPaymentId && paymentIds.has(si.linkedPaymentId)) return true;
-  if (si.id.startsWith("sinc-pay-")) {
-    const stripped = si.id.slice("sinc-pay-".length);
-    if (paymentIds.has(stripped)) return true;
-  }
-  return false;
-}
+export { isLinkedPaymentStudioIncome };
 
 function buildLinkedStudioIncomeForPayment(
   db: DB,
