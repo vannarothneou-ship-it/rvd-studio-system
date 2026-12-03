@@ -364,16 +364,16 @@ export function CaseStudyBuilder({
   };
 
   const updateBlock = (blockId: string, patch: Partial<CaseStudyBlock>) => {
-    setDoc((prev) =>
-      prev
-        ? {
-            ...prev,
-            blocks: prev.blocks.map((b) =>
-              b.id === blockId ? { ...b, ...patch } : b,
-            ),
-          }
-        : prev,
-    );
+    setDoc((prev) => {
+      if (!prev) return prev;
+      const target = prev.blocks.find((block) => block.id === blockId);
+      return {
+        ...prev,
+        ...(target?.type === "header" && patch.title !== undefined ? { title: patch.title } : {}),
+        ...(target?.type === "header" && patch.text !== undefined ? { subtitle: patch.text } : {}),
+        blocks: prev.blocks.map((block) => block.id === blockId ? { ...block, ...patch } : block),
+      };
+    });
   };
 
   const moveBlock = (idx: number, dir: -1 | 1) => {
@@ -920,7 +920,7 @@ export function CaseStudyBuilder({
                           onSwitchLayout={() => switchImageLayout(block.id)}>
                           {content}
                         </CanvasSortableBlock>
-                        <div data-export-ignore className="flex justify-center py-1 opacity-0 transition-opacity group-hover/insert:opacity-100">
+                        <div data-export-ignore className="flex justify-center py-1 opacity-0 transition-opacity group-hover/insert:opacity-100 group-focus-within/insert:opacity-100">
                           <button type="button" onClick={() => setInsertAtIndex(insertAtIndex === index + 1 ? null : index + 1)} className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-2.5 py-1 text-[0.65rem] text-muted-foreground hover:border-primary/50"><Plus className="h-3 w-3" /> Insert Block</button>
                         </div>
                         {insertAtIndex === index + 1 && <div data-export-ignore className="flex flex-wrap justify-center gap-1.5 py-2">{BLOCK_ADDS.map((entry) => <button key={entry.type} type="button" onClick={() => addBlock(entry.type, index + 1)} className="rounded-md border border-border bg-card px-2 py-1 text-[0.65rem] text-muted-foreground">{entry.type === "header" ? "H1" : entry.type === "subheader" ? "H2" : entry.type === "paragraph" ? "Text" : entry.type === "metrics" ? "Metrics" : entry.type === "image" ? "Image" : entry.type === "gallery" ? "2-Up" : entry.type === "quote" ? "Note" : "Divider"}</button>)}</div>}
