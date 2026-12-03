@@ -414,10 +414,10 @@ export function D3SeriesChart<T>({
               x2={xCenter(safeActiveIdx)}
               y1={0}
               y2={innerH}
-              stroke="var(--primary)"
+              stroke="var(--accent-blue)"
               strokeWidth={1}
               strokeDasharray="3 3"
-              strokeOpacity={0.45}
+              strokeOpacity={0.75}
             />
           )}
 

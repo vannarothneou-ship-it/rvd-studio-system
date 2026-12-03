@@ -134,9 +134,9 @@ export function SlidingTabs<T extends string>({
   return (
     <div
       className={cn(
-        "no-scrollbar max-w-full flex-nowrap items-center gap-0.5 overflow-x-auto rounded-lg border border-border bg-muted p-0.5",
+        "no-scrollbar max-w-full flex-nowrap items-center gap-0.5 overflow-x-auto rounded-full border border-border bg-background/85 p-0.5",
         stretch ? "flex w-full" : "inline-flex",
-        size === "xs" ? "text-[0.72rem]" : "text-xs",
+        size === "xs" ? "text-[0.75rem]" : "text-[0.8125rem]",
         className,
       )}
     >
@@ -154,19 +154,19 @@ export function SlidingTabs<T extends string>({
             aria-label={opt.label}
             title={hideLabel ? undefined : opt.label}
             className={cn(
-              "relative inline-flex min-h-[36px] shrink-0 items-center justify-center whitespace-nowrap rounded-md font-medium transition-colors duration-150 active:scale-[0.97] sm:min-h-0",
+              "relative inline-flex min-h-[36px] shrink-0 items-center justify-center whitespace-nowrap rounded-full font-medium tracking-[-0.01em] transition-colors duration-150 active:scale-[0.97] sm:min-h-0",
               stretch && "flex-1",
               hideLabel
                 ? size === "xs"
                   ? "px-2.5 py-1.5"
                   : "px-3 py-1.5"
                 : size === "xs"
-                  ? "px-2.5 py-1"
-                  : "px-3 py-1.5",
+                  ? "px-3 py-1.5"
+                  : "px-3.5 py-2",
               active
                 ? tone === "invert"
-                  ? "text-background"
-                  : "text-primary-foreground"
+                  ? "text-primary-foreground"
+                  : "text-foreground"
                 : "text-muted-foreground hover:text-foreground",
             )}
           >
@@ -176,8 +176,10 @@ export function SlidingTabs<T extends string>({
                 transition={{ type: "spring", stiffness: 500, damping: 36 }}
                 aria-hidden="true"
                 className={cn(
-                  "absolute inset-0 rounded-md",
-                  tone === "invert" ? "bg-foreground" : "bg-primary",
+                  "absolute inset-0 rounded-full",
+                  tone === "invert"
+                    ? "bg-primary shadow-xs"
+                    : "border border-border/80 bg-surface-2 shadow-[inset_0_0.5px_0_oklch(1_0_0/10%)]",
                 )}
               />
             )}
@@ -196,7 +198,7 @@ export function SlidingTabs<T extends string>({
                 <span className="whitespace-nowrap">{opt.label}</span>
               )}
               {opt.badge !== undefined && (
-                <span className="font-num text-[0.68rem] opacity-80">
+                <span className="font-num text-[0.7rem] opacity-75">
                   {opt.badge}
                 </span>
               )}
@@ -237,9 +239,9 @@ export function PageHeader({
   action?: ReactNode;
 }) {
   return (
-    <header className="rise mb-3 flex flex-col gap-2.5 sm:mb-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+    <header className="rise mb-4 flex flex-col gap-2.5 sm:mb-5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
       <div className="min-w-0">
-        <h1 className="truncate font-display text-xl font-bold tracking-[-0.025em] text-foreground sm:text-3xl">
+        <h1 className="font-display-poster truncate font-display text-2xl font-medium tracking-[-0.04em] text-foreground sm:text-[2.25rem]">
           {title}
         </h1>
       </div>
@@ -263,13 +265,13 @@ export function Btn({
     <button
       {...p}
       className={cn(
-        "ios-tap inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-4 py-2 text-sm font-medium transition-[transform,background-color,border-color,color,opacity] duration-150 disabled:opacity-50 sm:min-h-[38px]",
+        "ios-tap inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full px-4 py-2.5 text-[0.875rem] font-medium leading-none tracking-[-0.01em] transition-[transform,background-color,border-color,color,opacity] duration-150 disabled:opacity-50 sm:min-h-[38px]",
         variant === "gold" &&
           "bg-primary text-primary-foreground shadow-xs hover:bg-[var(--primary-hover,var(--primary))]",
         variant === "ghost" &&
-          "border border-border bg-secondary text-secondary-foreground hover:bg-accent",
+          "border border-border bg-card text-foreground hover:bg-surface-2",
         variant === "danger" &&
-          "border border-destructive/40 text-destructive hover:bg-destructive/10",
+          "border border-destructive/40 bg-destructive/10 text-destructive hover:bg-destructive/18",
         className,
       )}
     />
@@ -340,12 +342,12 @@ export function Modal({
         )}
       >
         <div className="mb-4 flex items-center justify-between gap-2 border-b border-border pb-3">
-          <h2 className="font-display text-lg font-bold tracking-tight sm:text-xl">
+          <h2 className="font-display text-lg font-semibold tracking-[-0.03em] sm:text-xl">
             {title}
           </h2>
           <button
             onClick={onClose}
-            className="grid h-11 w-11 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground sm:h-9 sm:w-9"
+            className="grid h-11 w-11 place-items-center rounded-full bg-card text-muted-foreground hover:bg-surface-2 hover:text-foreground sm:h-9 sm:w-9"
             aria-label="Close"
           >
             <X className="h-4 w-4" />
@@ -438,7 +440,7 @@ export function BottomSheet({
                     type="button"
                     onClick={onClose}
                     aria-label="Close"
-                    className="grid h-11 w-11 place-items-center rounded-xl text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:h-9 sm:w-9"
+                    className="grid h-11 w-11 place-items-center rounded-full bg-card text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground sm:h-9 sm:w-9"
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -552,7 +554,7 @@ export function SlideDrawer({
                     type="button"
                     onClick={onClose}
                     aria-label="Close"
-                    className="hidden h-9 w-9 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:grid"
+                    className="hidden h-9 w-9 shrink-0 place-items-center rounded-full bg-card text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground sm:grid"
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -587,7 +589,8 @@ export function F({
 }
 
 export type SelOption =
-  string | { value: string; label: string; icon?: LucideIcon };
+  | string
+  | { value: string; label: string; icon?: LucideIcon };
 
 export function Sel({
   value,
@@ -835,16 +838,16 @@ export function Sel({
 
 const tone: Record<string, string> = {
   Paid: "border-positive/30 bg-positive/15 text-positive",
-  Partial: "border-primary/35 bg-primary/15 text-primary",
+  Partial: "border-accent-blue/35 bg-accent-blue/15 text-accent-blue",
   Sent: "border-border bg-secondary text-foreground",
   Draft: "border-border bg-muted text-muted-foreground",
   Overdue: "border-destructive/35 bg-destructive/15 text-destructive",
   Active: "border-positive/30 bg-positive/15 text-positive",
-  Lead: "border-primary/35 bg-primary/15 text-primary",
-  Quoted: "border-primary/35 bg-primary/15 text-primary",
+  Lead: "border-accent-blue/35 bg-accent-blue/15 text-accent-blue",
+  Quoted: "border-accent-blue/35 bg-accent-blue/15 text-accent-blue",
   Delivered: "border-positive/30 bg-positive/15 text-positive",
   Closed: "border-positive/30 bg-positive/18 text-positive",
-  "In production": "border-primary/35 bg-primary/15 text-primary",
+  "In production": "border-accent-blue/35 bg-accent-blue/15 text-accent-blue",
   "On hold": "border-warning/35 bg-warning/15 text-warning",
   Accepted: "border-positive/30 bg-positive/15 text-positive",
   Signed: "border-positive/30 bg-positive/15 text-positive",
@@ -856,28 +859,30 @@ const tone: Record<string, string> = {
   "At risk": "border-warning/35 bg-warning/15 text-warning",
   Delayed: "border-destructive/35 bg-destructive/15 text-destructive",
   Request: "border-border bg-muted text-muted-foreground",
-  Design: "border-primary/35 bg-primary/15 text-primary",
+  Design: "border-accent-blue/35 bg-accent-blue/15 text-accent-blue",
   Review: "border-warning/35 bg-warning/15 text-warning",
   Approved: "border-positive/30 bg-positive/15 text-positive",
-  Production: "border-primary/40 bg-primary/20 text-primary",
-  Current: "border-primary/35 bg-primary/15 text-primary",
+  Production: "border-accent-blue/40 bg-accent-blue/20 text-accent-blue",
+  Current: "border-accent-blue/35 bg-accent-blue/15 text-accent-blue",
   "In review": "border-warning/35 bg-warning/15 text-warning",
   Completed: "border-positive/30 bg-positive/15 text-positive",
   Backlog: "border-border bg-muted text-muted-foreground",
   Unpaid: "border-border bg-muted text-muted-foreground",
-  "Pay Upon Completion": "border-primary/40 bg-primary/15 text-primary",
-  "Pay After Completion": "border-primary/40 bg-primary/15 text-primary",
+  "Pay Upon Completion":
+    "border-accent-blue/40 bg-accent-blue/15 text-accent-blue",
+  "Pay After Completion":
+    "border-accent-blue/40 bg-accent-blue/15 text-accent-blue",
 };
 export function Pill({ s }: { s: string }) {
   const resolvedTone =
     tone[s] ??
     (s.startsWith("Partially Paid")
-      ? "border-primary/40 bg-primary/15 text-primary"
+      ? "border-accent-blue/40 bg-accent-blue/15 text-accent-blue"
       : "border-border bg-secondary text-muted-foreground");
   return (
     <span
       className={cn(
-        "font-num inline-flex shrink-0 items-center whitespace-nowrap rounded-md border px-2 py-0.5 text-[0.68rem] font-semibold tracking-wide",
+        "font-num inline-flex shrink-0 items-center whitespace-nowrap rounded-md border px-2 py-0.5 text-[0.68rem] font-medium tracking-wide",
         resolvedTone,
       )}
     >
@@ -900,27 +905,49 @@ export function Stat({
   fullValue,
   tone: t,
   icon: Icon,
+  invert = false,
 }: {
   label: string;
   value: string;
   fullValue?: string | undefined;
   tone?: "pos" | "neg" | undefined;
   icon?: LucideIcon | undefined;
+  invert?: boolean;
 }) {
   return (
     <div
       className="flex min-w-0 flex-col justify-between gap-0.5"
       title={fullValue ?? value}
     >
-      <p className="label-mono flex items-center gap-1 truncate">
-        {Icon && <Icon className="h-3 w-3 shrink-0 text-primary/80" />}
+      <p
+        className={cn(
+          "label-mono flex items-center gap-1 truncate",
+          invert && "text-white/75",
+        )}
+      >
+        {Icon && (
+          <Icon
+            className={cn(
+              "h-3 w-3 shrink-0",
+              invert ? "text-white/80" : "text-accent-blue/85",
+            )}
+          />
+        )}
         <span className="truncate">{label}</span>
       </p>
       <p
         className={cn(
           "font-num truncate text-base font-bold leading-tight sm:text-lg",
-          t === "pos" && "text-positive",
-          t === "neg" && "text-destructive",
+          invert
+            ? t === "pos"
+              ? "text-emerald-200"
+              : t === "neg"
+                ? "text-rose-200"
+                : "text-white"
+            : cn(
+                t === "pos" && "text-positive",
+                t === "neg" && "text-destructive",
+              ),
         )}
       >
         {value}

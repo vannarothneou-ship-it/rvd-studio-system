@@ -283,10 +283,8 @@ describe("Editable Studio Income Dates, Flexible Payments, & Project Workflow", 
       paymentStatusOverride: "Paid",
     });
     expect(
-      invoiceView(
-        overridden.invoices.find((i) => i.id === inv.id)!,
-        overridden,
-      ).paymentStatusLabel,
+      invoiceView(overridden.invoices.find((i) => i.id === inv.id)!, overridden)
+        .paymentStatusLabel,
     ).toBe("Paid");
   });
 

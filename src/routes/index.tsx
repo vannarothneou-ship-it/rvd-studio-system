@@ -850,11 +850,11 @@ function CommandDashboard() {
       />
 
       {/* Today on Your Calendar compact strip */}
-      <div className="mb-4 rounded-2xl border border-border/75 bg-card/60 px-4 py-3">
+      <div className="mb-4 rounded-2xl border border-border/80 bg-card/85 px-4 py-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
             <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
-              <CalendarDays className="h-4 w-4 text-primary" />
+              <CalendarDays className="h-4 w-4 text-accent-blue" />
               <span className="font-num">
                 {shortDate(todaySchedule.todayIso)}
               </span>
@@ -862,7 +862,7 @@ function CommandDashboard() {
             {todaySchedule.specialToday.map((sp) => (
               <span
                 key={sp.id}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-primary"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-accent-blue"
               >
                 {sp.kind === "sel" ? <Moon className="h-3.5 w-3.5" /> : null}·{" "}
                 {sp.title}
@@ -915,15 +915,15 @@ function CommandDashboard() {
                   },
                 );
               }}
-              className="ios-tap inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 text-xs font-medium text-foreground hover:border-primary/45"
+              className="ios-tap inline-flex min-h-[36px] items-center gap-1 rounded-full border border-border bg-secondary px-3 text-xs font-medium text-foreground hover:bg-surface-2"
               title="Download .ics for iPhone Calendar"
             >
-              <Download className="h-3.5 w-3.5 text-primary" />
+              <Download className="h-3.5 w-3.5 text-accent-blue" />
               <span className="hidden sm:inline">.ics</span>
             </button>
             <Link
               to="/calendar"
-              className="ios-tap inline-flex min-h-[36px] items-center gap-1 text-xs font-semibold text-primary hover:underline"
+              className="ios-tap inline-flex min-h-[36px] items-center gap-1 text-xs font-semibold text-accent-blue hover:underline"
             >
               <span>Calendar</span>
               <ArrowRight className="h-3.5 w-3.5" />
@@ -932,14 +932,14 @@ function CommandDashboard() {
         </div>
       </div>
 
-      {/* Hero Personal Balance + Banking Quick Tiles */}
-      <Glass className="mb-4 overflow-hidden">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+      {/* Hero Personal Balance + Atmospheric Spotlight Card */}
+      <section className="spotlight-violet rise mb-4 overflow-hidden rounded-[24px] p-5 sm:rounded-[30px] sm:p-7">
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <Wallet className="h-3.5 w-3.5 shrink-0 text-primary" />
-                <span className="font-semibold text-foreground">
+              <div className="flex items-center gap-2 text-xs text-white/80">
+                <Wallet className="h-3.5 w-3.5 shrink-0 text-white" />
+                <span className="font-semibold text-white">
                   Personal Balance
                 </span>
               </div>
@@ -947,7 +947,7 @@ function CommandDashboard() {
                 type="button"
                 onClick={toggleHideBalances}
                 aria-label={hideBalances ? "Show balances" : "Hide balances"}
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-secondary text-muted-foreground transition-colors hover:text-foreground"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/20 bg-white/14 text-white transition-colors hover:bg-white/24"
               >
                 {hideBalances ? (
                   <Eye className="h-3.5 w-3.5" />
@@ -957,14 +957,9 @@ function CommandDashboard() {
               </button>
             </div>
 
-            <div className="mt-1.5 flex flex-wrap items-baseline gap-2.5">
+            <div className="mt-2 flex flex-wrap items-baseline gap-3">
               <p
-                className={cn(
-                  "font-num text-3xl font-extrabold tracking-tight sm:text-5xl",
-                  bal.personalBalance >= 0
-                    ? "text-foreground"
-                    : "text-destructive",
-                )}
+                className="font-num text-4xl font-medium leading-[0.95] tracking-[-0.045em] text-white sm:text-[3.5rem]"
                 title={hideBalances ? "Hidden" : money(bal.personalBalance)}
               >
                 {hideBalances ? (
@@ -973,33 +968,26 @@ function CommandDashboard() {
                   <AnimatedNumber value={bal.personalBalance} />
                 )}
               </p>
-              <span
-                className={cn(
-                  "font-num text-xs font-semibold",
-                  bal.personalMonthNet >= 0
-                    ? "text-positive"
-                    : "text-destructive",
-                )}
-              >
+              <span className="font-num inline-flex items-center rounded-full bg-white/14 px-2.5 py-0.5 text-xs font-medium text-white">
                 {hideBalances
                   ? "Month ••••"
                   : `${money(bal.personalMonthNet, "USD", true)} this mo`}
               </span>
             </div>
 
-            <p className="font-num mt-1 text-xs text-muted-foreground">
+            <p className="font-num mt-2 text-xs text-white/75">
               Studio {mask(compactMoney(bal.studioBalance))} · Open A/R{" "}
               {mask(compactMoney(bal.openAR))} · {output.workCompleted} work
               done
             </p>
           </div>
 
-          {/* 4 Aligned Quick Action Tiles */}
-          <div className="grid grid-cols-4 gap-2 lg:w-[25rem] lg:shrink-0">
+          {/* 4 Aligned Quick Action Pills */}
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:w-[27rem] lg:shrink-0">
             <button
               type="button"
               onClick={() => openScanner("Personal")}
-              className="ios-tap flex min-h-[60px] flex-col items-center justify-center gap-1 rounded-xl border border-primary/45 bg-primary/15 px-2 py-2.5 text-[0.72rem] font-semibold text-primary transition-colors hover:bg-primary/25"
+              className="ios-tap flex min-h-[46px] items-center justify-center gap-1.5 rounded-full bg-white px-4 py-2.5 text-xs font-semibold text-black shadow-sm transition-colors hover:bg-white/90"
             >
               <ScanLine className="h-4 w-4 shrink-0" />
               <span className="whitespace-nowrap">Scan</span>
@@ -1007,30 +995,30 @@ function CommandDashboard() {
             <button
               type="button"
               onClick={openNewExpense}
-              className="ios-tap flex min-h-[60px] flex-col items-center justify-center gap-1 rounded-xl border border-border bg-secondary px-2 py-2.5 text-[0.72rem] font-semibold text-foreground transition-colors hover:border-primary/40 hover:bg-accent"
+              className="ios-tap flex min-h-[46px] items-center justify-center gap-1.5 rounded-full border border-white/20 bg-white/12 px-4 py-2.5 text-xs font-medium text-white transition-colors hover:bg-white/22"
             >
-              <ArrowUpRight className="h-4 w-4 shrink-0 text-destructive" />
+              <ArrowUpRight className="h-4 w-4 shrink-0" />
               <span className="whitespace-nowrap">Expense</span>
             </button>
             <button
               type="button"
               onClick={openNewIncome}
-              className="ios-tap flex min-h-[60px] flex-col items-center justify-center gap-1 rounded-xl border border-border bg-secondary px-2 py-2.5 text-[0.72rem] font-semibold text-foreground transition-colors hover:border-primary/40 hover:bg-accent"
+              className="ios-tap flex min-h-[46px] items-center justify-center gap-1.5 rounded-full border border-white/20 bg-white/12 px-4 py-2.5 text-xs font-medium text-white transition-colors hover:bg-white/22"
             >
-              <ArrowDownLeft className="h-4 w-4 shrink-0 text-positive" />
+              <ArrowDownLeft className="h-4 w-4 shrink-0" />
               <span className="whitespace-nowrap">Income</span>
             </button>
             <Link
               to="/invoices/$id"
               params={{ id: "new" }}
-              className="ios-tap flex min-h-[60px] flex-col items-center justify-center gap-1 rounded-xl border border-border bg-secondary px-2 py-2.5 text-[0.72rem] font-semibold text-foreground transition-colors hover:border-primary/40 hover:bg-accent"
+              className="ios-tap flex min-h-[46px] items-center justify-center gap-1.5 rounded-full border border-white/20 bg-white/12 px-4 py-2.5 text-xs font-medium text-white transition-colors hover:bg-white/22"
             >
-              <FileText className="h-4 w-4 shrink-0 text-primary" />
+              <FileText className="h-4 w-4 shrink-0" />
               <span className="whitespace-nowrap">Invoice</span>
             </Link>
           </div>
         </div>
-      </Glass>
+      </section>
 
       {(() => {
         const homeWidgets: BentoWidgetDef[] = [
@@ -1045,11 +1033,11 @@ function CommandDashboard() {
                   <div className="flex flex-col gap-3.5">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-2.5">
-                        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-primary/35 bg-primary/15 text-primary">
+                        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-accent-blue/30 bg-accent-blue/12 text-accent-blue">
                           <Briefcase className="h-4 w-4" />
                         </span>
                         <div className="min-w-0">
-                          <h2 className="truncate font-display text-lg font-bold leading-tight">
+                          <h2 className="truncate font-display text-lg font-semibold leading-tight tracking-[-0.025em]">
                             Studio
                           </h2>
                           <p className="hidden text-[0.7rem] text-muted-foreground sm:block">
@@ -1059,7 +1047,7 @@ function CommandDashboard() {
                       </div>
                       <Link
                         to="/studio"
-                        className="ios-tap inline-flex min-h-[36px] shrink-0 items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                        className="ios-tap inline-flex min-h-[36px] shrink-0 items-center gap-1 text-xs font-semibold text-accent-blue hover:underline"
                       >
                         Open <ArrowRight className="h-3.5 w-3.5" />
                       </Link>
@@ -1102,16 +1090,16 @@ function CommandDashboard() {
                       <Link
                         to="/invoices/$id"
                         params={{ id: "new" }}
-                        className="ios-tap inline-flex h-11 items-center justify-center gap-1.5 rounded-lg border border-primary/40 bg-primary/15 px-3 text-xs font-semibold text-primary transition-colors hover:bg-primary hover:text-primary-foreground"
+                        className="ios-tap inline-flex h-11 items-center justify-center gap-1.5 rounded-full bg-primary px-4 text-xs font-medium text-primary-foreground transition-colors hover:bg-[var(--primary-hover,var(--primary))]"
                       >
                         <Plus className="h-3.5 w-3.5 shrink-0" />
                         <span className="truncate">Invoice</span>
                       </Link>
                       <Link
                         to="/clients"
-                        className="ios-tap inline-flex h-11 items-center justify-center gap-1.5 rounded-lg border border-border bg-secondary px-3 text-xs font-medium text-foreground transition-colors hover:border-primary/45 hover:bg-accent"
+                        className="ios-tap inline-flex h-11 items-center justify-center gap-1.5 rounded-full border border-border bg-card px-4 text-xs font-medium text-foreground transition-colors hover:bg-surface-2"
                       >
-                        <Users className="h-3.5 w-3.5 shrink-0 text-primary" />
+                        <Users className="h-3.5 w-3.5 shrink-0 text-accent-blue" />
                         <span className="truncate">Clients</span>
                       </Link>
                     </div>
@@ -1123,7 +1111,7 @@ function CommandDashboard() {
                       </span>
                       <Link
                         to="/projects"
-                        className="shrink-0 font-medium text-primary hover:underline"
+                        className="shrink-0 font-medium text-accent-blue hover:underline"
                       >
                         Projects →
                       </Link>
@@ -1140,7 +1128,7 @@ function CommandDashboard() {
                           <Wallet className="h-4 w-4" />
                         </span>
                         <div className="min-w-0">
-                          <h2 className="truncate font-display text-lg font-bold leading-tight">
+                          <h2 className="truncate font-display text-lg font-semibold leading-tight tracking-[-0.025em]">
                             Personal Money
                           </h2>
                           <p className="hidden text-[0.7rem] text-muted-foreground sm:block">
@@ -1150,7 +1138,7 @@ function CommandDashboard() {
                       </div>
                       <Link
                         to="/personal"
-                        className="ios-tap inline-flex min-h-[36px] shrink-0 items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                        className="ios-tap inline-flex min-h-[36px] shrink-0 items-center gap-1 text-xs font-semibold text-accent-blue hover:underline"
                       >
                         Open <ArrowRight className="h-3.5 w-3.5" />
                       </Link>
@@ -1202,7 +1190,7 @@ function CommandDashboard() {
                       <button
                         type="button"
                         onClick={openNewExpense}
-                        className="ios-tap inline-flex h-11 items-center justify-center gap-1.5 rounded-lg border border-primary/40 bg-primary/15 px-3 text-xs font-semibold text-primary transition-colors hover:bg-primary hover:text-primary-foreground"
+                        className="ios-tap inline-flex h-11 items-center justify-center gap-1.5 rounded-full bg-primary px-4 text-xs font-medium text-primary-foreground transition-colors hover:bg-[var(--primary-hover,var(--primary))]"
                       >
                         <Plus className="h-3.5 w-3.5 shrink-0" />
                         <span className="truncate">Expense</span>
@@ -1210,7 +1198,7 @@ function CommandDashboard() {
                       <button
                         type="button"
                         onClick={openNewIncome}
-                        className="ios-tap inline-flex h-11 items-center justify-center gap-1.5 rounded-lg border border-border bg-secondary px-3 text-xs font-medium text-foreground transition-colors hover:border-primary/45 hover:bg-accent"
+                        className="ios-tap inline-flex h-11 items-center justify-center gap-1.5 rounded-full border border-border bg-card px-4 text-xs font-medium text-foreground transition-colors hover:bg-surface-2"
                       >
                         <ArrowDownLeft className="h-3.5 w-3.5 shrink-0 text-positive" />
                         <span className="truncate">Income</span>
@@ -1224,7 +1212,7 @@ function CommandDashboard() {
                       </span>
                       <Link
                         to="/personal"
-                        className="shrink-0 font-medium text-primary hover:underline"
+                        className="shrink-0 font-medium text-accent-blue hover:underline"
                       >
                         Cards &amp; Budget →
                       </Link>
@@ -1240,11 +1228,11 @@ function CommandDashboard() {
                   <div className="flex flex-col gap-3.5">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-2.5">
-                        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-primary/35 bg-primary/15 text-primary">
+                        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-accent-blue/30 bg-accent-blue/12 text-accent-blue">
                           <Layers3 className="h-4 w-4" />
                         </span>
                         <div className="min-w-0">
-                          <h2 className="truncate font-display text-lg font-bold leading-tight">
+                          <h2 className="truncate font-display text-lg font-semibold leading-tight tracking-[-0.025em]">
                             Work &amp; Portfolio
                           </h2>
                           <p className="hidden text-[0.7rem] text-muted-foreground sm:block">
@@ -1254,7 +1242,7 @@ function CommandDashboard() {
                       </div>
                       <Link
                         to="/work"
-                        className="ios-tap inline-flex min-h-[36px] shrink-0 items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                        className="ios-tap inline-flex min-h-[36px] shrink-0 items-center gap-1 text-xs font-semibold text-accent-blue hover:underline"
                       >
                         Open <ArrowRight className="h-3.5 w-3.5" />
                       </Link>
@@ -1290,7 +1278,7 @@ function CommandDashboard() {
                       <button
                         type="button"
                         onClick={() => openNewWorkTask(false)}
-                        className="ios-tap inline-flex h-11 items-center justify-center gap-1.5 rounded-lg border border-primary/40 bg-primary/15 px-3 text-xs font-semibold text-primary transition-colors hover:bg-primary hover:text-primary-foreground"
+                        className="ios-tap inline-flex h-11 items-center justify-center gap-1.5 rounded-full bg-primary px-4 text-xs font-medium text-primary-foreground transition-colors hover:bg-[var(--primary-hover,var(--primary))]"
                       >
                         <Plus className="h-3.5 w-3.5 shrink-0" />
                         <span className="truncate">Work Task</span>
@@ -1298,9 +1286,9 @@ function CommandDashboard() {
                       <button
                         type="button"
                         onClick={() => openNewWorkTask(true)}
-                        className="ios-tap inline-flex h-11 items-center justify-center gap-1.5 rounded-lg border border-border bg-secondary px-3 text-xs font-medium text-foreground transition-colors hover:border-primary/45 hover:bg-accent"
+                        className="ios-tap inline-flex h-11 items-center justify-center gap-1.5 rounded-full border border-border bg-card px-4 text-xs font-medium text-foreground transition-colors hover:bg-surface-2"
                       >
-                        <ImageIcon className="h-3.5 w-3.5 shrink-0 text-primary" />
+                        <ImageIcon className="h-3.5 w-3.5 shrink-0 text-accent-blue" />
                         <span className="truncate">Portfolio</span>
                       </button>
                     </div>
@@ -1311,7 +1299,7 @@ function CommandDashboard() {
                       </span>
                       <Link
                         to="/work"
-                        className="shrink-0 font-medium text-primary hover:underline"
+                        className="shrink-0 font-medium text-accent-blue hover:underline"
                       >
                         Calendar &amp; Summary →
                       </Link>
@@ -1331,10 +1319,10 @@ function CommandDashboard() {
                   <div>
                     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-2">
-                        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-border bg-secondary text-primary">
+                        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-border bg-secondary text-accent-blue">
                           <Activity className="h-4 w-4" />
                         </span>
-                        <h2 className="truncate font-display text-base font-bold leading-tight">
+                        <h2 className="truncate font-display text-base font-semibold leading-tight tracking-[-0.025em]">
                           {cashLens === "net"
                             ? "Net Flow"
                             : cashLens === "category"
@@ -1423,10 +1411,10 @@ function CommandDashboard() {
                 <div>
                   <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                     <div className="flex min-w-0 items-center gap-2">
-                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-border bg-secondary text-primary">
+                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-border bg-secondary text-accent-blue">
                         <Clock className="h-4 w-4" />
                       </span>
-                      <h2 className="truncate font-display text-base font-bold leading-tight">
+                      <h2 className="truncate font-display text-base font-semibold leading-tight tracking-[-0.025em]">
                         Recent Activity
                       </h2>
                     </div>
@@ -1506,7 +1494,7 @@ function CommandDashboard() {
                                             "text-positive",
                                           item.direction === "out" &&
                                             "text-destructive",
-                                          !item.direction && "text-primary",
+                                          !item.direction && "text-accent-blue",
                                         )}
                                       >
                                         <Icon className="h-4 w-4" />
@@ -1516,7 +1504,7 @@ function CommandDashboard() {
                                           {item.title}
                                         </p>
                                         <p className="truncate text-[0.7rem] text-muted-foreground">
-                                          <span className="font-medium text-primary/90">
+                                          <span className="font-medium text-accent-blue">
                                             {item.scope}
                                           </span>{" "}
                                           · {item.sub} · {shortDate(item.date)}
@@ -1555,7 +1543,7 @@ function CommandDashboard() {
                     <button
                       type="button"
                       onClick={() => setFeedExpanded((v) => !v)}
-                      className="text-xs font-medium text-primary hover:underline"
+                      className="text-xs font-medium text-accent-blue hover:underline"
                     >
                       {feedExpanded
                         ? "Show less"
@@ -1616,11 +1604,11 @@ function CommandDashboard() {
               <Glass className="h-full">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2.5">
                   <div className="flex min-w-0 items-center gap-2.5">
-                    <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-border bg-secondary text-primary">
+                    <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-border bg-secondary text-accent-blue">
                       <FolderKanban className="h-4 w-4" />
                     </span>
                     <div className="min-w-0">
-                      <h2 className="truncate font-display text-base font-bold leading-tight">
+                      <h2 className="truncate font-display text-base font-semibold leading-tight tracking-[-0.025em]">
                         Project Health
                       </h2>
                       <p className="truncate text-[0.7rem] text-muted-foreground">
@@ -1637,10 +1625,10 @@ function CommandDashboard() {
                         setHealthExpanded(false);
                       }}
                       className={cn(
-                        "font-num inline-flex min-h-[36px] items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors",
+                        "font-num inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors",
                         healthFilter === "all"
                           ? "border-primary bg-primary text-primary-foreground"
-                          : "border-border bg-secondary text-muted-foreground hover:text-foreground",
+                          : "border-border bg-card text-muted-foreground hover:bg-surface-2 hover:text-foreground",
                       )}
                     >
                       <span>All</span>
@@ -1653,10 +1641,10 @@ function CommandDashboard() {
                         setHealthExpanded(false);
                       }}
                       className={cn(
-                        "font-num inline-flex min-h-[36px] items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors",
+                        "font-num inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors",
                         healthFilter === "healthy"
                           ? "border-positive/55 bg-positive/20 text-positive"
-                          : "border-border bg-secondary text-muted-foreground hover:border-positive/40 hover:text-positive",
+                          : "border-border bg-card text-muted-foreground hover:border-positive/40 hover:text-positive",
                       )}
                     >
                       <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-positive" />
@@ -1670,10 +1658,10 @@ function CommandDashboard() {
                         setHealthExpanded(false);
                       }}
                       className={cn(
-                        "font-num inline-flex min-h-[36px] items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors",
+                        "font-num inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors",
                         healthFilter === "at-risk"
                           ? "border-warning/55 bg-warning/20 text-warning"
-                          : "border-border bg-secondary text-muted-foreground hover:border-warning/40 hover:text-warning",
+                          : "border-border bg-card text-muted-foreground hover:border-warning/40 hover:text-warning",
                       )}
                     >
                       <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-warning" />
@@ -1687,10 +1675,10 @@ function CommandDashboard() {
                         setHealthExpanded(false);
                       }}
                       className={cn(
-                        "font-num inline-flex min-h-[36px] items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors",
+                        "font-num inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors",
                         healthFilter === "delayed"
                           ? "border-destructive/55 bg-destructive/20 text-destructive"
-                          : "border-border bg-secondary text-muted-foreground hover:border-destructive/40 hover:text-destructive",
+                          : "border-border bg-card text-muted-foreground hover:border-destructive/40 hover:text-destructive",
                       )}
                     >
                       <AlertCircle className="h-3.5 w-3.5 shrink-0 text-destructive" />
@@ -1699,7 +1687,7 @@ function CommandDashboard() {
                     </button>
                     <Link
                       to="/projects"
-                      className="ios-tap ml-1 inline-flex min-h-[36px] items-center gap-1 rounded-md border border-border bg-secondary px-2.5 py-1 text-xs font-semibold text-primary hover:bg-accent"
+                      className="ios-tap ml-1 inline-flex min-h-[36px] items-center gap-1 rounded-full border border-border bg-card px-3 py-1 text-xs font-semibold text-accent-blue hover:bg-surface-2"
                     >
                       Projects <ArrowRight className="h-3 w-3" />
                     </Link>
@@ -1762,7 +1750,7 @@ function CommandDashboard() {
                     <button
                       type="button"
                       onClick={() => setHealthExpanded((v) => !v)}
-                      className="text-xs font-medium text-primary hover:underline"
+                      className="text-xs font-medium text-accent-blue hover:underline"
                     >
                       {healthExpanded
                         ? "Show fewer projects"
@@ -1795,8 +1783,8 @@ function CommandDashboard() {
                     <Glass className="h-full">
                       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
-                          <ImageIcon className="h-4 w-4 text-primary" />
-                          <h2 className="font-display text-base font-bold">
+                          <ImageIcon className="h-4 w-4 text-accent-blue" />
+                          <h2 className="font-display text-base font-semibold tracking-[-0.025em]">
                             Portfolio Showcase
                           </h2>
                           <span className="font-num text-xs text-muted-foreground">
@@ -1805,7 +1793,7 @@ function CommandDashboard() {
                         </div>
                         <Link
                           to="/work"
-                          className="text-xs font-semibold text-primary hover:underline"
+                          className="text-xs font-semibold text-accent-blue hover:underline"
                         >
                           Open Portfolio →
                         </Link>

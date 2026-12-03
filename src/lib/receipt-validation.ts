@@ -1,5 +1,10 @@
 export type ReceiptLowConfidenceField =
-  "amount" | "merchant" | "date" | "currency" | "method" | "tax";
+  | "amount"
+  | "merchant"
+  | "date"
+  | "currency"
+  | "method"
+  | "tax";
 
 export interface ReceiptLineItem {
   description: string;

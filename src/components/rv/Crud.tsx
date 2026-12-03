@@ -6,7 +6,8 @@ import { fileToDataUrl } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
 export type FieldOption =
-  string | { value: string; label: string; icon?: LucideIcon; dot?: string };
+  | string
+  | { value: string; label: string; icon?: LucideIcon; dot?: string };
 
 export type Field<T> = {
   k: keyof T & string;

@@ -311,20 +311,20 @@ function ShellInner({ children }: { children: ReactNode }) {
       {/* Desktop workspace navigation */}
       <aside
         aria-label="Workspace navigation"
-        className="no-print hidden w-60 shrink-0 flex-col border-r border-border/80 bg-background px-4 py-5 sm:sticky sm:top-0 sm:flex sm:h-[100dvh] xl:w-64"
+        className="no-print hidden w-60 shrink-0 flex-col border-r border-[var(--hairline-soft)] bg-background px-4 py-5 sm:sticky sm:top-0 sm:flex sm:h-[100dvh] xl:w-64"
       >
         <Link to="/" className="ios-tap mb-5 flex items-center gap-3 px-1">
           <img
             src="/apple-touch-icon.png"
             alt="RothVan"
-            className="h-8 w-8 shrink-0 rounded-xl border border-border object-cover"
+            className="h-8 w-8 shrink-0 rounded-full border border-border object-cover"
           />
           <div className="min-w-0">
-            <p className="truncate font-display text-sm font-bold tracking-tight text-foreground">
+            <p className="truncate font-display text-sm font-semibold tracking-[-0.02em] text-foreground">
               RothVan
             </p>
-            <p className="truncate text-[0.68rem] text-muted-foreground">
-              Creative workspace
+            <p className="truncate text-[0.72rem] text-muted-foreground">
+              Creative studio
             </p>
           </div>
         </Link>
@@ -332,7 +332,7 @@ function ShellInner({ children }: { children: ReactNode }) {
         <button
           type="button"
           onClick={() => openQuickAdd("expense")}
-          className="mb-5 inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground transition-colors hover:bg-[var(--primary-hover,var(--primary))] active:scale-[0.98]"
+          className="mb-6 inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-full bg-primary px-4 text-[0.875rem] font-medium leading-none tracking-[-0.01em] text-primary-foreground transition-colors hover:bg-[var(--primary-hover,var(--primary))] active:scale-[0.98]"
         >
           <Plus className="h-4 w-4" />
           <span>Quick Add</span>
@@ -341,7 +341,7 @@ function ShellInner({ children }: { children: ReactNode }) {
         <div className="no-scrollbar flex-1 space-y-6 overflow-y-auto pr-0.5">
           {SIDEBAR_GROUPS.map((group) => (
             <div key={group.label}>
-              <p className="mb-2 px-2 text-[0.64rem] font-semibold uppercase tracking-[0.14em] text-muted-foreground/75">
+              <p className="mb-1.5 px-2.5 text-[0.75rem] font-medium text-muted-foreground/80">
                 {group.label}
               </p>
               <ul className="space-y-0.5">
@@ -354,13 +354,18 @@ function ShellInner({ children }: { children: ReactNode }) {
                         to={item.to}
                         aria-current={on ? "page" : undefined}
                         className={cn(
-                          "ios-tap flex min-h-[38px] items-center gap-2.5 rounded-xl px-2.5 text-xs font-medium transition-colors",
+                          "ios-tap flex min-h-[38px] items-center gap-2.5 rounded-[10px] px-2.5 text-[0.84rem] font-medium tracking-[-0.01em] transition-colors",
                           on
-                            ? "bg-primary/12 font-semibold text-primary"
-                            : "text-muted-foreground hover:bg-accent/70 hover:text-foreground",
+                            ? "border border-border/80 bg-surface-2 text-foreground shadow-[inset_0_0.5px_0_oklch(1_0_0/10%)]"
+                            : "text-muted-foreground hover:bg-card hover:text-foreground",
                         )}
                       >
-                        <Icon className="h-4 w-4 shrink-0" />
+                        <Icon
+                          className={cn(
+                            "h-4 w-4 shrink-0",
+                            on ? "text-accent-blue" : "text-current",
+                          )}
+                        />
                         <span className="truncate">{item.label}</span>
                       </Link>
                     </li>
@@ -371,18 +376,18 @@ function ShellInner({ children }: { children: ReactNode }) {
           ))}
         </div>
 
-        <div className="mt-3 border-t border-border/70 pt-3">
+        <div className="mt-3 border-t border-[var(--hairline-soft)] pt-3">
           <PWAInstallButton />
         </div>
       </aside>
 
       {/* Main Column */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Global Sticky Top Header (Mobile + Desktop) */}
-        <header className="no-print sticky top-0 z-40 w-full border-b border-border bg-background/95 px-2 pt-[max(0.25rem,env(safe-area-inset-top))] backdrop-blur-md min-[375px]:px-3 sm:px-5 sm:py-2">
+        {/* Global Sticky Top Header (Mobile + Desktop 56px Artboard Nav) */}
+        <header className="no-print sticky top-0 z-40 w-full border-b border-[var(--hairline-soft)] bg-background/95 px-2 pt-[max(0.25rem,env(safe-area-inset-top))] backdrop-blur-md min-[375px]:px-3 sm:px-5 sm:py-0">
           <div
             className={cn(
-              "mx-auto flex h-11 items-center justify-between gap-1 min-[375px]:gap-2 sm:h-10",
+              "mx-auto flex h-12 items-center justify-between gap-1 min-[375px]:gap-2 sm:h-14",
               isWideWorkspace ? "max-w-[1680px]" : "max-w-6xl",
             )}
           >
@@ -394,9 +399,9 @@ function ShellInner({ children }: { children: ReactNode }) {
               <img
                 src="/apple-touch-icon.png"
                 alt="RothVan"
-                className="h-7 w-7 shrink-0 rounded-lg border border-border object-cover"
+                className="h-7 w-7 shrink-0 rounded-full border border-border object-cover"
               />
-              <span className="truncate font-display text-xs font-bold tracking-tight text-foreground min-[375px]:text-sm">
+              <span className="truncate font-display text-xs font-semibold tracking-[-0.02em] text-foreground min-[375px]:text-sm">
                 {pageLabel}
               </span>
             </Link>
@@ -405,7 +410,7 @@ function ShellInner({ children }: { children: ReactNode }) {
             <div
               role="group"
               aria-label="Global scope filter"
-              className="inline-flex shrink-0 items-center rounded-xl border border-border bg-muted/65 p-0.5"
+              className="inline-flex shrink-0 items-center rounded-full border border-border bg-card p-0.5"
             >
               {SCOPE_OPTIONS.map((opt) => {
                 const active = scope === opt.id;
@@ -416,9 +421,9 @@ function ShellInner({ children }: { children: ReactNode }) {
                     onClick={() => setScope(opt.id)}
                     aria-pressed={active}
                     className={cn(
-                      "min-h-[34px] rounded-lg px-1.5 text-[0.68rem] font-semibold transition-colors min-[375px]:px-2 min-[375px]:text-[0.7rem] sm:min-h-[30px] sm:px-3 sm:text-xs",
+                      "min-h-[34px] rounded-full px-2 text-[0.7rem] font-medium tracking-[-0.01em] transition-colors min-[375px]:px-2.5 sm:min-h-[30px] sm:px-3.5 sm:text-[0.8125rem]",
                       active
-                        ? "bg-primary text-primary-foreground shadow-xs"
+                        ? "bg-surface-2 text-foreground shadow-[inset_0_0.5px_0_oklch(1_0_0/12%)]"
                         : "text-muted-foreground hover:text-foreground",
                     )}
                   >
@@ -429,17 +434,17 @@ function ShellInner({ children }: { children: ReactNode }) {
               })}
             </div>
 
-            {/* Global Header Actions: Search, Privacy Eye, Scan, Theme */}
-            <div className="flex shrink-0 items-center gap-0.5 min-[375px]:gap-1 sm:gap-1.5">
+            {/* Global Header Actions: Search, Privacy Eye, Theme, Scan CTA */}
+            <div className="flex shrink-0 items-center gap-1 min-[375px]:gap-1.5 sm:gap-2">
               <button
                 type="button"
                 onClick={() => togglePalette(true)}
                 aria-label="Search & command bar (⌘K)"
-                className="inline-flex h-11 min-w-[40px] items-center justify-center gap-1.5 rounded-xl text-muted-foreground transition-colors hover:bg-accent hover:text-foreground min-[375px]:min-w-[44px] sm:h-9 sm:border sm:border-border/80 sm:bg-secondary/70 sm:px-2.5 sm:text-xs"
+                className="inline-flex h-11 min-w-[40px] items-center justify-center gap-1.5 rounded-full text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground min-[375px]:min-w-[44px] sm:h-9 sm:border sm:border-border sm:bg-card sm:px-3.5 sm:text-[0.8125rem]"
               >
                 <Search className="h-4 w-4 shrink-0" />
                 <span className="hidden lg:inline">Search</span>
-                <kbd className="font-num hidden rounded border border-border/70 bg-background/60 px-1 text-[0.62rem] font-semibold md:inline">
+                <kbd className="font-num hidden rounded border border-border bg-background px-1.5 py-0.5 text-[0.65rem] font-medium text-muted-foreground md:inline">
                   ⌘K
                 </kbd>
               </button>
@@ -451,10 +456,10 @@ function ShellInner({ children }: { children: ReactNode }) {
                 aria-pressed={privacyHidden}
                 title={privacyHidden ? "Show balances" : "Hide balances"}
                 className={cn(
-                  "grid h-11 w-10 place-items-center rounded-xl transition-colors min-[375px]:w-11 sm:h-9 sm:w-9",
+                  "grid h-11 w-10 place-items-center rounded-full transition-colors min-[375px]:w-11 sm:h-9 sm:w-9 sm:border sm:border-border sm:bg-card",
                   privacyHidden
-                    ? "bg-primary/15 text-primary"
-                    : "text-muted-foreground hover:bg-accent hover:text-foreground",
+                    ? "border-accent-blue/60 bg-accent-blue/15 text-accent-blue"
+                    : "text-muted-foreground hover:bg-surface-2 hover:text-foreground",
                 )}
               >
                 {privacyHidden ? (
@@ -466,27 +471,27 @@ function ShellInner({ children }: { children: ReactNode }) {
 
               <button
                 type="button"
-                onClick={() =>
-                  openScanner(isStudioRoute ? "Studio" : "Personal")
-                }
-                aria-label="Scan receipt"
-                className="hidden items-center gap-1.5 rounded-xl bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground shadow-xs hover:bg-[var(--primary-hover,var(--primary))] sm:inline-flex"
-              >
-                <ScanLine className="h-3.5 w-3.5 shrink-0" />
-                <span className="hidden lg:inline">Scan</span>
-              </button>
-
-              <button
-                type="button"
                 onClick={toggleTheme}
                 aria-label="Toggle theme"
-                className="hidden h-9 w-9 place-items-center rounded-xl text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:grid"
+                className="hidden h-9 w-9 place-items-center rounded-full border border-border bg-card text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground sm:grid"
               >
                 {light ? (
                   <Moon className="h-4 w-4" />
                 ) : (
-                  <Sun className="h-4 w-4 text-primary" />
+                  <Sun className="h-4 w-4 text-foreground" />
                 )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  openScanner(isStudioRoute ? "Studio" : "Personal")
+                }
+                aria-label="Scan receipt"
+                className="hidden items-center gap-1.5 rounded-full bg-primary px-3.5 py-2 text-[0.8125rem] font-medium leading-none tracking-[-0.01em] text-primary-foreground shadow-xs hover:bg-[var(--primary-hover,var(--primary))] sm:inline-flex"
+              >
+                <ScanLine className="h-3.5 w-3.5 shrink-0" />
+                <span className="hidden lg:inline">Scan</span>
               </button>
             </div>
           </div>
@@ -526,13 +531,13 @@ function ShellInner({ children }: { children: ReactNode }) {
                 <button
                   type="button"
                   onClick={() => retryPersistDB()}
-                  className="inline-flex min-h-[36px] items-center rounded-lg border border-border bg-background px-3 font-medium hover:bg-accent"
+                  className="inline-flex min-h-[36px] items-center rounded-full border border-border bg-card px-3.5 font-medium hover:bg-surface-2"
                 >
                   Retry Save
                 </button>
                 <Link
                   to="/settings"
-                  className="inline-flex min-h-[36px] items-center rounded-lg bg-primary px-3 font-medium text-primary-foreground hover:opacity-90"
+                  className="inline-flex min-h-[36px] items-center rounded-full bg-primary px-3.5 font-medium text-primary-foreground hover:bg-[var(--primary-hover,var(--primary))]"
                 >
                   Backup &amp; Storage
                 </Link>
@@ -548,7 +553,7 @@ function ShellInner({ children }: { children: ReactNode }) {
         type="button"
         onClick={() => openQuickAdd("expense")}
         aria-label="Quick Add"
-        className="no-print fixed right-4 bottom-[calc(4.9rem+env(safe-area-inset-bottom))] z-40 grid h-13 w-13 place-items-center rounded-2xl bg-primary text-primary-foreground shadow-[0_10px_28px_-6px_color-mix(in_oklch,var(--primary)_65%,transparent)] transition-transform duration-150 hover:bg-[var(--primary-hover,var(--primary))] active:scale-92 sm:hidden"
+        className="no-print fixed right-4 bottom-[calc(4.9rem+env(safe-area-inset-bottom))] z-40 grid h-13 w-13 place-items-center rounded-full bg-primary text-primary-foreground shadow-[0_12px_30px_-6px_rgb(0_0_0/75%)] transition-transform duration-150 hover:bg-[var(--primary-hover,var(--primary))] active:scale-92 sm:hidden"
       >
         <Plus className="h-6 w-6" strokeWidth={2.4} />
       </button>
@@ -558,7 +563,7 @@ function ShellInner({ children }: { children: ReactNode }) {
         aria-label="Mobile navigation"
         className="no-print pointer-events-none fixed inset-x-0 bottom-0 z-40 px-2 pt-1 pb-[max(0.55rem,env(safe-area-inset-bottom))] min-[375px]:px-3 sm:hidden"
       >
-        <div className="pointer-events-auto mx-auto grid max-w-md grid-cols-5 items-center gap-0.5 rounded-2xl border border-[var(--glass-border)] bg-[var(--glass-strong)] px-1 py-1 shadow-[0_14px_34px_-12px_oklch(0_0_0/52%),inset_0_1px_0_oklch(1_0_0/12%)] backdrop-blur-2xl backdrop-saturate-150 min-[375px]:gap-1 min-[375px]:px-1.5">
+        <div className="pointer-events-auto mx-auto grid max-w-md grid-cols-5 items-center gap-0.5 rounded-[22px] border border-[var(--glass-border)] bg-[var(--glass-strong)] px-1 py-1 shadow-[0_14px_34px_-12px_oklch(0_0_0/65%),inset_0_0.5px_0_oklch(1_0_0/12%)] backdrop-blur-2xl backdrop-saturate-150 min-[375px]:gap-1 min-[375px]:px-1.5">
           {MOBILE_TABS.map((tab) => {
             const Icon = tab.icon;
             const on = isActive(tab.to);
@@ -570,20 +575,20 @@ function ShellInner({ children }: { children: ReactNode }) {
                 aria-current={on ? "page" : undefined}
                 onClick={handleBottomTabClick(tab.to)}
                 className={cn(
-                  "ios-tap relative flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl transition-colors",
+                  "ios-tap relative flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-2xl transition-colors",
                   on
-                    ? "bg-primary/14 text-primary"
+                    ? "bg-surface-2 text-foreground shadow-[inset_0_0.5px_0_oklch(1_0_0/10%)]"
                     : "text-muted-foreground hover:text-foreground",
                 )}
               >
                 <Icon
                   className={cn(
                     "h-5 w-5 shrink-0 transition-transform duration-150",
-                    on && "scale-105",
+                    on && "scale-105 text-accent-blue",
                   )}
                   strokeWidth={on ? 2.25 : 1.85}
                 />
-                <span className="text-[0.62rem] font-semibold tracking-tight">
+                <span className="text-[0.62rem] font-medium tracking-tight">
                   {tab.label}
                 </span>
               </Link>

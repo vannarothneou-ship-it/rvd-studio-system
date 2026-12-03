@@ -284,7 +284,7 @@ export function TodayFocusCard({
           </div>
           <Link
             to="/calendar"
-            className="inline-flex min-h-[44px] items-center gap-1 text-xs font-semibold text-primary hover:underline"
+            className="inline-flex min-h-[44px] items-center gap-1 text-xs font-semibold text-accent-blue hover:underline"
           >
             Open calendar <ArrowRight className="h-3.5 w-3.5" />
           </Link>
@@ -298,11 +298,11 @@ export function TodayFocusCard({
       <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex min-w-0 items-center gap-2.5">
           <div className="min-w-0">
-            <p className="mb-1 text-[0.65rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+            <p className="mb-1 text-xs font-medium text-muted-foreground">
               Priorities
             </p>
             <div className="flex items-center gap-2">
-              <h2 className="font-display text-lg font-semibold leading-tight">
+              <h2 className="font-display text-lg font-semibold leading-tight tracking-[-0.025em]">
                 Needs attention
               </h2>
               <span className="font-num rounded-md bg-muted px-2 py-0.5 text-xs font-semibold text-foreground">
@@ -337,7 +337,7 @@ export function TodayFocusCard({
           No pending items under {scope}.
         </p>
       ) : (
-        <ul className="divide-y divide-border/60 rounded-xl border border-border/70 bg-card/50 px-3 sm:px-4">
+        <ul className="divide-y divide-border/60 rounded-2xl border border-border/80 bg-card/85 px-3 sm:px-4">
           {visible.map((item) => {
             const Icon =
               item.kind === "invoice" || item.kind === "quote"
@@ -356,7 +356,7 @@ export function TodayFocusCard({
               item.urgency === "critical"
                 ? "text-destructive"
                 : item.urgency === "high"
-                  ? "text-primary"
+                  ? "text-accent-blue"
                   : "text-muted-foreground";
 
             return (
@@ -371,14 +371,14 @@ export function TodayFocusCard({
                       onClick={() => handleCompleteWork(item)}
                       aria-label={`Complete ${item.title}`}
                       title="Mark completed"
-                      className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-positive/15 hover:text-positive active:scale-95"
+                      className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-positive/15 hover:text-positive active:scale-95"
                     >
                       <Circle className="h-4.5 w-4.5" />
                     </button>
                   ) : (
                     <span
                       className={cn(
-                        "grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-border/70 bg-muted/60",
+                        "grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-border/70 bg-muted/60",
                         urgencyClass,
                       )}
                     >
@@ -391,7 +391,7 @@ export function TodayFocusCard({
                       <Link
                         to="/invoices/$id"
                         params={{ id: item.invoiceId }}
-                        className="block truncate text-xs font-semibold text-foreground hover:text-primary sm:text-sm"
+                        className="block truncate text-xs font-semibold text-foreground hover:text-accent-blue sm:text-sm"
                       >
                         {item.title}
                       </Link>
@@ -405,21 +405,21 @@ export function TodayFocusCard({
                           if (task && onOpenWorkTask) onOpenWorkTask(task);
                           else navigate({ to: "/work" });
                         }}
-                        className="block w-full truncate text-left text-xs font-semibold text-foreground hover:text-primary sm:text-sm"
+                        className="block w-full truncate text-left text-xs font-semibold text-foreground hover:text-accent-blue sm:text-sm"
                       >
                         {item.title}
                       </button>
                     ) : item.kind === "project" ? (
                       <Link
                         to="/projects"
-                        className="block truncate text-xs font-semibold text-foreground hover:text-primary sm:text-sm"
+                        className="block truncate text-xs font-semibold text-foreground hover:text-accent-blue sm:text-sm"
                       >
                         {item.title}
                       </Link>
                     ) : (
                       <Link
                         to="/calendar"
-                        className="block truncate text-xs font-semibold text-foreground hover:text-primary sm:text-sm"
+                        className="block truncate text-xs font-semibold text-foreground hover:text-accent-blue sm:text-sm"
                       >
                         {item.title}
                       </Link>
@@ -440,7 +440,7 @@ export function TodayFocusCard({
                     <button
                       type="button"
                       onClick={() => handlePayFull(item)}
-                      className="inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-lg border border-positive/45 bg-positive/15 px-3 text-xs font-semibold text-positive transition-colors hover:bg-positive hover:text-white active:scale-95"
+                      className="inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-full border border-positive/45 bg-positive/15 px-3.5 text-xs font-semibold text-positive transition-colors hover:bg-positive hover:text-white active:scale-95"
                     >
                       <Check className="h-3.5 w-3.5" />
                       Pay full
@@ -452,7 +452,7 @@ export function TodayFocusCard({
                       <button
                         type="button"
                         onClick={() => handleConvertQuote(item)}
-                        className="inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-lg border border-primary/45 bg-primary/15 px-3 text-xs font-semibold text-primary transition-colors hover:bg-primary hover:text-primary-foreground active:scale-95"
+                        className="inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-full bg-primary px-3.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-[var(--primary-hover,var(--primary))] active:scale-95"
                       >
                         <span>→ Invoice</span>
                       </button>
@@ -460,7 +460,7 @@ export function TodayFocusCard({
                       <Link
                         to="/invoices/$id"
                         params={{ id: item.invoiceId }}
-                        className="inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-lg border border-border bg-secondary px-3 text-xs font-medium text-foreground transition-colors hover:border-primary/45 active:scale-95"
+                        className="inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-full border border-border bg-secondary px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-surface-2 active:scale-95"
                       >
                         Follow up
                       </Link>
@@ -470,7 +470,7 @@ export function TodayFocusCard({
                     <button
                       type="button"
                       onClick={() => handleAdvanceWork(item)}
-                      className="inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-lg border border-primary/35 bg-primary/12 px-3 text-xs font-semibold text-primary transition-colors hover:bg-primary hover:text-primary-foreground active:scale-95"
+                      className="inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-full border border-accent-blue/35 bg-accent-blue/12 px-3.5 text-xs font-semibold text-accent-blue transition-colors hover:bg-accent-blue hover:text-white active:scale-95"
                     >
                       <span>{nextWorkStage({ status: item.stage })}</span>
                       <ArrowRight className="h-3 w-3" />
@@ -481,7 +481,7 @@ export function TodayFocusCard({
                     <button
                       type="button"
                       onClick={() => handleMarkProjectDelivered(item)}
-                      className="inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-lg border border-primary/35 bg-primary/12 px-3 text-xs font-semibold text-primary transition-colors hover:bg-primary hover:text-primary-foreground active:scale-95"
+                      className="inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-full border border-accent-blue/35 bg-accent-blue/12 px-3.5 text-xs font-semibold text-accent-blue transition-colors hover:bg-accent-blue hover:text-white active:scale-95"
                     >
                       Delivered
                     </button>
@@ -491,7 +491,7 @@ export function TodayFocusCard({
                     <button
                       type="button"
                       onClick={() => handleDismissReminder(item)}
-                      className="inline-flex min-h-[40px] items-center gap-1 whitespace-nowrap rounded-lg border border-border bg-secondary px-3 text-xs font-medium text-foreground transition-colors hover:border-positive/45 hover:text-positive active:scale-95"
+                      className="inline-flex min-h-[40px] items-center gap-1 whitespace-nowrap rounded-full border border-border bg-secondary px-3.5 text-xs font-medium text-foreground transition-colors hover:border-positive/45 hover:text-positive active:scale-95"
                     >
                       <Check className="h-3.5 w-3.5" />
                       Done
@@ -502,7 +502,7 @@ export function TodayFocusCard({
                     <button
                       type="button"
                       onClick={() => handleDismissEvent(item)}
-                      className="inline-flex min-h-[40px] items-center gap-1 whitespace-nowrap rounded-lg border border-border bg-secondary px-3 text-xs font-medium text-foreground transition-colors hover:border-positive/45 hover:text-positive active:scale-95"
+                      className="inline-flex min-h-[40px] items-center gap-1 whitespace-nowrap rounded-full border border-border bg-secondary px-3.5 text-xs font-medium text-foreground transition-colors hover:border-positive/45 hover:text-positive active:scale-95"
                     >
                       <Check className="h-3.5 w-3.5" />
                       Ack
@@ -520,7 +520,7 @@ export function TodayFocusCard({
           <button
             type="button"
             onClick={() => setExpanded((e) => !e)}
-            className="text-xs font-semibold text-primary hover:underline"
+            className="text-xs font-semibold text-accent-blue hover:underline"
           >
             {expanded
               ? "Show top 5 actions"

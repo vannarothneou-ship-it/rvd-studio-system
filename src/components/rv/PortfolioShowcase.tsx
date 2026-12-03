@@ -131,7 +131,9 @@ export function PortfolioGalleryCard({
             <div className="relative flex h-full w-full flex-col justify-between bg-gradient-to-br from-muted/75 via-background to-muted/40 p-4">
               <div className="flex items-center justify-between text-[0.68rem] text-muted-foreground">
                 <span className="font-num font-semibold tracking-wide text-primary">
-                  {activeMedia.kind === "image" ? "PREVIEW UNAVAILABLE" : "HI-RES FILE"}
+                  {activeMedia.kind === "image"
+                    ? "PREVIEW UNAVAILABLE"
+                    : "HI-RES FILE"}
                 </span>
                 <span className="font-num">{item.code}</span>
               </div>
@@ -277,7 +279,9 @@ export function PortfolioGalleryCard({
           )}
           {(item.version || item.dimensions || item.fileFormats) && (
             <p className="mt-1 line-clamp-1 font-num text-[0.68rem] text-muted-foreground/85">
-              {[item.version, item.dimensions, item.fileFormats].filter(Boolean).join(" · ")}
+              {[item.version, item.dimensions, item.fileFormats]
+                .filter(Boolean)
+                .join(" · ")}
             </p>
           )}
         </div>

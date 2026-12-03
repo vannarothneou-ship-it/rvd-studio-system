@@ -37,6 +37,84 @@ export interface InvoiceDocSlots {
   clientName?: ReactNode;
   issueDate?: ReactNode;
   dueDate?: ReactNode;
+  /** Replaces the reference photos grid on the paper when editing inline. */
+  images?: ReactNode;
+}
+
+export const DOC_IMAGE_SIZE_CLASS: Record<
+  NonNullable<Invoice["images"][number]["size"]>,
+  string
+> = {
+  sm: "col-span-4",
+  md: "col-span-6",
+  lg: "col-span-9",
+  full: "col-span-12",
+};
+
+export const DOC_IMAGE_MAX_HEIGHT_CLASS: Record<
+  NonNullable<Invoice["images"][number]["size"]>,
+  string
+> = {
+  sm: "max-h-[26mm]",
+  md: "max-h-[42mm]",
+  lg: "max-h-[64mm]",
+  full: "max-h-[96mm]",
+};
+
+export const DOC_IMAGE_RATIO_CLASS: Record<
+  NonNullable<Invoice["images"][number]["ratio"]>,
+  string
+> = {
+  auto: "",
+  "1:1": "aspect-square",
+  "4:3": "aspect-[4/3]",
+  "16:9": "aspect-video",
+  "3:4": "aspect-[3/4]",
+};
+
+function DocImageGrid({ images }: { images: Invoice["images"] }) {
+  if (images.length === 0) return null;
+  return (
+    <div className="mt-2.5 grid grid-cols-12 gap-2">
+      {images.map((im, idx) => {
+        const size = im.size ?? "md";
+        const fit = im.fit ?? "contain";
+        const ratio = im.ratio ?? "auto";
+        return (
+          <figure
+            key={im.id}
+            className={`${DOC_IMAGE_SIZE_CLASS[size]} min-w-0`}
+          >
+            <div
+              className={`overflow-hidden rounded-sm bg-transparent ${
+                ratio === "auto"
+                  ? ""
+                  : `relative w-full ${DOC_IMAGE_RATIO_CLASS[ratio]}`
+              }`}
+            >
+              <img
+                src={im.src}
+                alt={im.caption || `Reference photo ${idx + 1}`}
+                referrerPolicy="no-referrer"
+                className={
+                  ratio === "auto"
+                    ? `block h-auto w-auto max-w-full rounded-sm object-contain ${DOC_IMAGE_MAX_HEIGHT_CLASS[size]}`
+                    : `h-full w-full rounded-sm ${
+                        fit === "cover" ? "object-cover" : "object-contain"
+                      }`
+                }
+              />
+            </div>
+            {im.caption && (
+              <figcaption className="mt-1 text-center text-[7.5pt] grey">
+                {im.caption}
+              </figcaption>
+            )}
+          </figure>
+        );
+      })}
+    </div>
+  );
 }
 
 export function InvoiceDoc({
@@ -163,66 +241,66 @@ export function InvoiceDoc({
           </thead>
           <tbody>
             {slots?.items ??
-              inv.items.map((it, i) => (
-                <tr key={it.id} className="align-top border-b border-[#eee]">
-                  <td className="py-2.5">{String(i + 1).padStart(2, "0")}</td>
-                  <td className="py-2.5 pr-3">
-                    <b>{it.description || "—"}</b>
-                    {it.scope.trim() && (
-                      <>
-                        <div className="mt-1 grey text-[8.5pt]">
-                          Scope of work
+              inv.items.map((it, i) => {
+                const itemImages = inv.images.filter(
+                  (im) => im.itemId === it.id,
+                );
+                return (
+                  <tr key={it.id} className="align-top border-b border-[#eee]">
+                    <td className="py-2.5">{String(i + 1).padStart(2, "0")}</td>
+                    <td className="py-2.5 pr-3">
+                      <b>{it.description || "—"}</b>
+                      {it.scope.trim() && (
+                        <>
+                          <div className="mt-1 grey text-[8.5pt]">
+                            Scope of work
+                          </div>
+                          <ul className="list-disc pl-4">
+                            {it.scope
+                              .split("\n")
+                              .filter(Boolean)
+                              .map((l, k) => (
+                                <li key={k}>{l}</li>
+                              ))}
+                          </ul>
+                        </>
+                      )}
+                      {it.timeline && (
+                        <div className="mt-1">
+                          <span className="grey">Timeline:</span> {it.timeline}
                         </div>
-                        <ul className="list-disc pl-4">
-                          {it.scope
-                            .split("\n")
-                            .filter(Boolean)
-                            .map((l, k) => (
-                              <li key={k}>{l}</li>
-                            ))}
-                        </ul>
+                      )}
+                      <DocImageGrid images={itemImages} />
+                    </td>
+                    <td className="py-2.5 text-center">{it.qty}</td>
+                    {!delivery && (
+                      <>
+                        <td className="py-2.5 text-right">
+                          {money(it.price, cur)}
+                        </td>
+                        <td className="py-2.5 text-right font-semibold">
+                          {money(lineTotal(it, cur), cur)}
+                        </td>
                       </>
                     )}
-                    {it.timeline && (
-                      <div className="mt-1">
-                        <span className="grey">Timeline:</span> {it.timeline}
-                      </div>
-                    )}
-                  </td>
-                  <td className="py-2.5 text-center">{it.qty}</td>
-                  {!delivery && (
-                    <>
-                      <td className="py-2.5 text-right">
-                        {money(it.price, cur)}
-                      </td>
-                      <td className="py-2.5 text-right font-semibold">
-                        {money(lineTotal(it, cur), cur)}
-                      </td>
-                    </>
-                  )}
-                </tr>
-              ))}
+                  </tr>
+                );
+              })}
           </tbody>
         </table>
         {slots?.afterItems}
-        {inv.images.length > 0 && (
-          <div className="mt-4 flex gap-2">
-            {inv.images.map((im) => (
-              <figure key={im.id} className="min-w-0 flex-1">
-                <img
-                  src={im.src}
-                  alt=""
-                  className="h-[32mm] w-full rounded-md object-cover"
-                />
-                {im.caption && (
-                  <figcaption className="mt-0.5 text-center text-[7pt] grey">
-                    {im.caption}
-                  </figcaption>
-                )}
-              </figure>
-            ))}
-          </div>
-        )}
+        {(() => {
+          if (slots?.images !== undefined) return slots.images;
+          const itemIds = new Set(inv.items.map((it) => it.id));
+          const generalImages = inv.images.filter(
+            (im) => !im.itemId || !itemIds.has(im.itemId),
+          );
+          return generalImages.length > 0 ? (
+            <div className="mt-3">
+              <DocImageGrid images={generalImages} />
+            </div>
+          ) : null;
+        })()}
         <div className="flex-1" />
         {delivery && (
           <div className="mt-4 space-y-1.5">

@@ -3,7 +3,12 @@ import { create } from "zustand";
 
 export type GlobalScope = "All" | "Personal" | "Studio";
 export type QuickAddTab =
-  "expense" | "income" | "scan" | "task" | "reminder" | "note";
+  | "expense"
+  | "income"
+  | "scan"
+  | "task"
+  | "reminder"
+  | "note";
 
 interface UIState {
   scope: GlobalScope;
@@ -68,7 +73,7 @@ function applyThemeToDom(theme: "dark" | "light") {
   document.documentElement.classList.toggle("light", isLight);
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
-    meta.setAttribute("content", isLight ? "#f6f7f9" : "#101218");
+    meta.setAttribute("content", isLight ? "#fafafa" : "#090909");
   }
 }
 

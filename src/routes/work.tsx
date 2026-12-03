@@ -1673,13 +1673,28 @@ function WorkPage() {
           <Glass className="p-4 sm:p-5">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-3">
               <p className="text-xs font-medium text-muted-foreground">
-                Showing <span className="font-num font-semibold text-foreground">{filteredShowcase.length}</span> deliverables
+                Showing{" "}
+                <span className="font-num font-semibold text-foreground">
+                  {filteredShowcase.length}
+                </span>{" "}
+                deliverables
                 <span className="mx-2 text-border">·</span>
-                <span className="font-num text-foreground">{filteredShowcase.filter((item) => item.media.length > 0).length}</span> with files
+                <span className="font-num text-foreground">
+                  {
+                    filteredShowcase.filter((item) => item.media.length > 0)
+                      .length
+                  }
+                </span>{" "}
+                with files
                 <span className="mx-2 text-border">·</span>
-                <span className="font-num text-foreground">{filteredShowcase.filter((item) => item.completed).length}</span> completed
+                <span className="font-num text-foreground">
+                  {filteredShowcase.filter((item) => item.completed).length}
+                </span>{" "}
+                completed
               </p>
-              <span className="text-[0.7rem] text-muted-foreground">Counts update with your filters</span>
+              <span className="text-[0.7rem] text-muted-foreground">
+                Counts update with your filters
+              </span>
             </div>
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
               <div className="flex flex-wrap items-center gap-2">
@@ -2282,30 +2297,73 @@ function WorkTaskDrawer({
 
         <F label="Deliverable version" className="col-span-2 sm:col-span-1">
           <div className="flex gap-2">
-            <input className="field font-num min-w-0 flex-1" placeholder="v1 or v3.1" value={draft.version ?? ""} onChange={(e) => setField("version", e.target.value.trimStart())} />
-            <Btn type="button" onClick={() => {
-              const current = (draft.version || "v1").trim();
-              const match = current.match(/^v?(\d+)(?:\.(\d+))?$/i);
-              const next = match ? (match[2] === undefined ? `v${Number(match[1]) + 1}` : `v${Number(match[1])}.${Number(match[2]) + 1}`) : "v2";
-              setField("version", next);
-            }} className="shrink-0 px-3 text-xs" title="Advance deliverable version">Next version</Btn>
+            <input
+              className="field font-num min-w-0 flex-1"
+              placeholder="v1 or v3.1"
+              value={draft.version ?? ""}
+              onChange={(e) => setField("version", e.target.value.trimStart())}
+            />
+            <Btn
+              type="button"
+              onClick={() => {
+                const current = (draft.version || "v1").trim();
+                const match = current.match(/^v?(\d+)(?:\.(\d+))?$/i);
+                const next = match
+                  ? match[2] === undefined
+                    ? `v${Number(match[1]) + 1}`
+                    : `v${Number(match[1])}.${Number(match[2]) + 1}`
+                  : "v2";
+                setField("version", next);
+              }}
+              className="shrink-0 px-3 text-xs"
+              title="Advance deliverable version"
+            >
+              Next version
+            </Btn>
           </div>
         </F>
 
         <F label="Pieces / artwork count" className="col-span-2 sm:col-span-1">
-          <input type="number" min={1} step={1} className="field font-num" value={draft.artworkCount} onChange={(e) => setField("artworkCount", Math.max(1, Math.floor(Number(e.target.value) || 1)))} />
+          <input
+            type="number"
+            min={1}
+            step={1}
+            className="field font-num"
+            value={draft.artworkCount}
+            onChange={(e) =>
+              setField(
+                "artworkCount",
+                Math.max(1, Math.floor(Number(e.target.value) || 1)),
+              )
+            }
+          />
         </F>
 
         <F label="Dimensions / size" className="col-span-2 sm:col-span-1">
-          <input className="field" placeholder="e.g. 900 × 1200 mm, A3, 1080 × 1350 px" value={draft.dimensions ?? ""} onChange={(e) => setField("dimensions", e.target.value)} />
+          <input
+            className="field"
+            placeholder="e.g. 900 × 1200 mm, A3, 1080 × 1350 px"
+            value={draft.dimensions ?? ""}
+            onChange={(e) => setField("dimensions", e.target.value)}
+          />
         </F>
 
         <F label="File formats" className="col-span-2 sm:col-span-1">
-          <input className="field" placeholder="AI, PDF, SVG, PNG, DWG…" value={draft.fileFormats ?? ""} onChange={(e) => setField("fileFormats", e.target.value)} />
+          <input
+            className="field"
+            placeholder="AI, PDF, SVG, PNG, DWG…"
+            value={draft.fileFormats ?? ""}
+            onChange={(e) => setField("fileFormats", e.target.value)}
+          />
         </F>
 
         <F label="Production specification" className="col-span-2">
-          <textarea className="field min-h-16" placeholder="Material, finish, bleed, scale, installation notes…" value={draft.productionSpec ?? ""} onChange={(e) => setField("productionSpec", e.target.value)} />
+          <textarea
+            className="field min-h-16"
+            placeholder="Material, finish, bleed, scale, installation notes…"
+            value={draft.productionSpec ?? ""}
+            onChange={(e) => setField("productionSpec", e.target.value)}
+          />
         </F>
 
         <F label="Task / deliverable code" className="col-span-2 sm:col-span-1">

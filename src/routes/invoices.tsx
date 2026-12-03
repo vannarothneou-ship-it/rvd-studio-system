@@ -81,7 +81,7 @@ export const Route = createFileRoute("/invoices")({
 });
 
 const FILTERS = ["All", "Draft", "Sent", "Partial", "Paid", "Overdue"];
-const INITIAL_LIMIT = 6;
+const INITIAL_LIMIT = 20;
 const INV_VIEW_MODES: readonly ("list" | "board")[] = ["list", "board"];
 
 function Invoices() {
@@ -391,7 +391,25 @@ function Invoices() {
               </div>
             </div>
             {rows.length === 0 ? (
-              <Empty>No invoices match.</Empty>
+              <Empty>
+                <span>No documents match the current filters.</span>
+                {(f !== "All" ||
+                  kind !== "All documents" ||
+                  q.trim() !== "") && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQ("");
+                      setF("All");
+                      setKind("All documents");
+                      setShowAll(false);
+                    }}
+                    className="ml-2 font-medium text-primary underline-offset-2 hover:underline"
+                  >
+                    Clear filters
+                  </button>
+                )}
+              </Empty>
             ) : viewMode === "board" ? (
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
                 {(
@@ -451,18 +469,25 @@ function Invoices() {
                         </p>
                       ) : (
                         <div className="flex flex-col gap-2">
-                          {colRows.map(({ i, v, c }) => (
-                            <Link
-                              key={i.id}
-                              to="/invoices/$id"
-                              params={{ id: i.id }}
-                              className="block rounded-lg border border-border bg-card p-2.5 transition-colors hover:border-primary/50"
-                            >
-                              <div className="flex items-start justify-between gap-2">
-                                <span className="font-num text-xs font-semibold text-foreground">
-                                  {i.no}
-                                </span>
-                                <div className="flex flex-wrap items-center justify-end gap-1">
+                          {colRows.map(({ i, v, c }) => {
+                            const overdueDetail =
+                              isInvoice(i) &&
+                              v.status === "Overdue" &&
+                              (v.paidPct > 0 ||
+                                v.paymentStatusLabel === "Pay Upon Completion")
+                                ? v.paymentStatusLabel
+                                : null;
+                            return (
+                              <Link
+                                key={i.id}
+                                to="/invoices/$id"
+                                params={{ id: i.id }}
+                                className="block rounded-lg border border-border bg-card p-2.5 transition-colors hover:border-primary/50"
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <span className="font-num text-xs font-semibold text-foreground">
+                                    {i.no}
+                                  </span>
                                   <Pill
                                     s={
                                       isInvoice(i) &&
@@ -472,30 +497,24 @@ function Invoices() {
                                         : v.status
                                     }
                                   />
-                                  {isInvoice(i) &&
-                                    v.status === "Overdue" &&
-                                    (v.paidPct > 0 ||
-                                      v.paymentStatusLabel ===
-                                        "Pay Upon Completion") && (
-                                      <Pill s={v.paymentStatusLabel} />
-                                    )}
                                 </div>
-                              </div>
-                              <p className="mt-1 truncate text-xs text-muted-foreground">
-                                {documentKind(i)} · {c?.name ?? "No client"}
-                              </p>
-                              <div className="mt-2 flex items-center justify-between gap-2 border-t border-border/50 pt-1.5 text-xs">
-                                <span className="font-num text-[0.68rem] text-muted-foreground">
-                                  {shortDate(i.due)}
-                                </span>
-                                <span className="font-num font-semibold text-foreground">
-                                  {privacyHidden
-                                    ? "••••"
-                                    : money(v.total, i.currency)}
-                                </span>
-                              </div>
-                            </Link>
-                          ))}
+                                <p className="mt-1 truncate text-xs text-muted-foreground">
+                                  {documentKind(i)} · {c?.name ?? "No client"}
+                                  {overdueDetail ? ` · ${overdueDetail}` : ""}
+                                </p>
+                                <div className="mt-2 flex items-center justify-between gap-2 border-t border-border/50 pt-1.5 text-xs">
+                                  <span className="font-num text-[0.68rem] text-muted-foreground">
+                                    {shortDate(i.due)}
+                                  </span>
+                                  <span className="font-num font-semibold text-foreground">
+                                    {privacyHidden
+                                      ? "••••"
+                                      : money(v.total, i.currency)}
+                                  </span>
+                                </div>
+                              </Link>
+                            );
+                          })}
                         </div>
                       )}
                     </div>
@@ -567,6 +586,13 @@ function Invoices() {
                                   ? "valid until"
                                   : "due"}{" "}
                                 {shortDate(i.due)}
+                                {isInvoice(i) &&
+                                v.status === "Overdue" &&
+                                (v.paidPct > 0 ||
+                                  v.paymentStatusLabel ===
+                                    "Pay Upon Completion")
+                                  ? ` · ${v.paymentStatusLabel}`
+                                  : ""}
                               </p>
                               {needsFollowUp(i) && (
                                 <p className="text-xs text-primary">
@@ -602,13 +628,6 @@ function Invoices() {
                                     : v.status
                                 }
                               />
-                              {isInvoice(i) &&
-                                v.status === "Overdue" &&
-                                (v.paidPct > 0 ||
-                                  v.paymentStatusLabel ===
-                                    "Pay Upon Completion") && (
-                                  <Pill s={v.paymentStatusLabel} />
-                                )}
                               {canPayFull && (
                                 <button
                                   type="button"
@@ -741,7 +760,7 @@ function Invoices() {
           </div>
         }
       />
-      <div className="mb-4">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <SlidingTabs
           layoutGroup="invoices-kind-tabs"
           value={kind}
@@ -755,6 +774,9 @@ function Invoices() {
             label: k,
           }))}
         />
+        <span className="font-num text-xs text-muted-foreground">
+          {rows.length} {rows.length === 1 ? "document" : "documents"}
+        </span>
       </div>
 
       <EditableBentoGrid

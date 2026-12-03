@@ -6,12 +6,15 @@ import {
   CanvasAddLine,
   CanvasDate,
   CanvasDndProvider,
+  CanvasImages,
   CanvasItemRows,
   CanvasPaymentTermsEditor,
   CanvasRatesEditor,
   CanvasTermsEditor,
 } from "./InvoiceCanvasEditor";
 import { splitDeposit } from "@/lib/money";
+import { knockoutEdgeBackground } from "@/lib/image-bg";
+import { documentImageSchema } from "@/lib/schemas";
 import {
   docTexts,
   getDB,
@@ -261,5 +264,234 @@ describe("per-document wording (bottom text)", () => {
       target: { value: "2027-01-15" },
     });
     expect(screen.getByTestId("due").textContent).toBe("2027-01-15");
+  });
+});
+
+describe("reference photos (CanvasImages + InvoiceDoc)", () => {
+  const sampleImages = [
+    {
+      id: "img-1",
+      src: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+      caption: "Signage front view",
+    },
+    {
+      id: "img-2",
+      src: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+      caption: "Wayfinding detail",
+      size: "sm" as const,
+      ratio: "1:1" as const,
+      fit: "cover" as const,
+    },
+  ];
+
+  it("renders uncropped Auto ratio cleanly without grey frame and respects locked 1:1 square crops", () => {
+    const inv: Invoice = {
+      ...baseInvoice(),
+      images: sampleImages,
+    };
+    const { container } = render(<InvoiceDoc inv={inv} db={getDB()} />);
+    const firstImg = screen.getByAltText("Signage front view");
+    const secondImg = screen.getByAltText("Wayfinding detail");
+    expect(firstImg.className).toContain("object-contain");
+    expect(firstImg.className).toContain("max-h-[42mm]");
+    expect(firstImg.closest("figure")?.className).toContain("col-span-6");
+    expect(firstImg.closest("div")?.className).toContain("bg-transparent");
+    expect(firstImg.closest("div")?.className).not.toContain("bg-[#f7f7f5]");
+    expect(secondImg.className).toContain("object-cover");
+    expect(secondImg.closest("div")?.className).toContain("aspect-square");
+    expect(secondImg.closest("figure")?.className).toContain("col-span-4");
+    expect(container.querySelectorAll("button")).toHaveLength(0);
+    expect(container.querySelectorAll("input")).toHaveLength(0);
+  });
+
+  it("places item-linked reference photos inside the item's row above the divider while leaving other items clean", () => {
+    const inv: Invoice = {
+      ...baseInvoice(),
+      items: [
+        {
+          id: "it-1",
+          description: "Directional Signage",
+          scope: "Pylon layout",
+          timeline: "3 Days",
+          qty: 1,
+          price: 120,
+        },
+        {
+          id: "it-2",
+          description: "Copywriting",
+          scope: "Headline text",
+          timeline: "1 Day",
+          qty: 1,
+          price: 40,
+        },
+      ],
+      images: [
+        {
+          id: "img-item-1",
+          src: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+          caption: "Sign mockup",
+          itemId: "it-1",
+        },
+      ],
+    };
+    render(<InvoiceDoc inv={inv} db={getDB()} />);
+    const photo = screen.getByAltText("Sign mockup");
+    const rows = screen.getAllByRole("row");
+    // Header row = 0, Item 1 row = 1, Item 2 row = 2
+    expect(rows[1]).toContainElement(photo);
+    expect(rows[2]).not.toContainElement(photo);
+  });
+
+  it("supports inline S/M/L/XL sizing, Auto/1:1/16:9 ratio, Fit/Fill toggling, reordering, caption editing, and removal", () => {
+    function PhotoHarness() {
+      const [inv, setInv] = useState<Invoice>({
+        ...baseInvoice(),
+        images: sampleImages,
+      });
+      return (
+        <InvoiceDoc
+          inv={inv}
+          db={getDB()}
+          slots={{
+            images: (
+              <CanvasImages
+                images={inv.images}
+                onUpdate={(id, patch) =>
+                  setInv((d) => ({
+                    ...d,
+                    images: d.images.map((x) =>
+                      x.id === id ? { ...x, ...patch } : x,
+                    ),
+                  }))
+                }
+                onMove={(index, delta) =>
+                  setInv((d) => {
+                    const next = [...d.images];
+                    const target = index + delta;
+                    if (!next[index] || !next[target]) return d;
+                    const tmp = next[index]!;
+                    next[index] = next[target]!;
+                    next[target] = tmp;
+                    return { ...d, images: next };
+                  })
+                }
+                onRemove={(id) =>
+                  setInv((d) => ({
+                    ...d,
+                    images: d.images.filter((x) => x.id !== id),
+                  }))
+                }
+                onAddFiles={() => {}}
+                onReplaceImage={() => {}}
+              />
+            ),
+          }}
+        />
+      );
+    }
+
+    render(<PhotoHarness />);
+
+    const img1 = screen.getByAltText("Signage front view");
+    expect(img1.className).toContain("object-contain");
+    fireEvent.click(screen.getByLabelText("Toggle photo 1 fit or fill"));
+    expect(screen.getByAltText("Signage front view").className).toContain(
+      "object-cover",
+    );
+    expect(
+      screen.getByAltText("Signage front view").closest("div")?.className,
+    ).toContain("aspect-square");
+
+    fireEvent.click(screen.getByLabelText("Set photo 1 ratio Auto"));
+    expect(screen.getByAltText("Signage front view").className).toContain(
+      "object-contain",
+    );
+
+    fireEvent.click(screen.getByLabelText("Set photo 1 size XL"));
+    expect(
+      screen.getByAltText("Signage front view").closest("figure")?.className,
+    ).toContain("col-span-12");
+    expect(screen.getByAltText("Signage front view").className).toContain(
+      "max-h-[96mm]",
+    );
+
+    fireEvent.change(screen.getByLabelText("Photo 1 caption"), {
+      target: { value: "Entrance pylon v2" },
+    });
+    expect(screen.getByAltText("Entrance pylon v2")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText("Move photo 1 right"));
+    expect(screen.getByLabelText("Photo 2 caption")).toHaveValue(
+      "Entrance pylon v2",
+    );
+
+    fireEvent.click(screen.getByLabelText("Remove photo 1"));
+    expect(screen.queryByAltText("Wayfinding detail")).toBeNull();
+    expect(screen.getByAltText("Entrance pylon v2")).toBeInTheDocument();
+  });
+
+  it("removes uniform grey perimeter background while preserving enclosed interior logo pixels", () => {
+    // 5x5 RGBA image: grey (#e5e5e5) outer background, black border ring at x/y in [1..3],
+    // and light-grey interior pixel at center (2,2) enclosed inside the ring.
+    const w = 5;
+    const h = 5;
+    const pixels = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const off = (y * w + x) * 4;
+        const isRing =
+          x >= 1 && x <= 3 && y >= 1 && y <= 3 && !(x === 2 && y === 2);
+        if (isRing) {
+          pixels[off] = 20;
+          pixels[off + 1] = 20;
+          pixels[off + 2] = 20;
+          pixels[off + 3] = 255;
+        } else {
+          // Matching light grey (#e5e5e5) outside AND enclosed at center (2,2)
+          pixels[off] = 229;
+          pixels[off + 1] = 229;
+          pixels[off + 2] = 229;
+          pixels[off + 3] = 255;
+        }
+      }
+    }
+
+    const changed = knockoutEdgeBackground(pixels, w, h, 28);
+    expect(changed).toBe(true);
+    // Corner pixel (0,0) knocked out cleanly
+    expect(pixels[3]).toBe(0);
+    // Dark ring pixel (1,1) intact
+    expect(pixels[(1 * w + 1) * 4 + 3]).toBe(255);
+    // Enclosed interior light pixel (2,2) preserved because it is isolated from edges
+    expect(pixels[(2 * w + 2) * 4 + 3]).toBe(255);
+  });
+
+  it("validates optional size, fit, ratio, itemId, and bgRemoved fields in documentImageSchema", () => {
+    const legacy = documentImageSchema.safeParse({
+      id: "i1",
+      src: "data:image/png;base64,abc",
+      caption: "",
+    });
+    expect(legacy.success).toBe(true);
+
+    const sized = documentImageSchema.safeParse({
+      id: "i2",
+      src: "data:image/png;base64,abc",
+      caption: "Mockup",
+      size: "full",
+      fit: "contain",
+      ratio: "1:1",
+      itemId: "it-1",
+      bgRemoved: true,
+    });
+    expect(sized.success).toBe(true);
+
+    const invalid = documentImageSchema.safeParse({
+      id: "i3",
+      src: "data:image/png;base64,abc",
+      caption: "",
+      size: "giant",
+    });
+    expect(invalid.success).toBe(false);
   });
 });

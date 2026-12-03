@@ -234,7 +234,7 @@ export function BentoEditGrid({
           <button
             type="button"
             onClick={resetLayout}
-            className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-border px-3 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+            className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-border bg-card px-3.5 py-1 text-xs text-muted-foreground hover:bg-surface-2 hover:text-foreground"
           >
             <RotateCcw className="h-3 w-3" />
             Reset
@@ -242,7 +242,7 @@ export function BentoEditGrid({
           <button
             type="button"
             onClick={doneEdit}
-            className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground"
+            className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-primary px-4 py-1 text-xs font-medium text-primary-foreground hover:bg-[var(--primary-hover,var(--primary))]"
           >
             <Check className="h-3 w-3" />
             Done

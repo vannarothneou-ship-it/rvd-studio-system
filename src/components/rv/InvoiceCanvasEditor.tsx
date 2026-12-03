@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   DndContext,
   KeyboardSensor,
@@ -12,13 +12,32 @@ import {
   type Modifier,
 } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
-import { GripVertical, Plus, Trash2, Wand2 } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Eraser,
+  GripVertical,
+  ImagePlus,
+  Maximize2,
+  Plus,
+  RefreshCw,
+  Trash2,
+  Wand2,
+} from "lucide-react";
+import {
+  DOC_IMAGE_MAX_HEIGHT_CLASS,
+  DOC_IMAGE_RATIO_CLASS,
+  DOC_IMAGE_SIZE_CLASS,
+} from "@/components/rv/InvoiceDoc";
 import { ServicePicker } from "@/components/rv/ServicePicker";
 import {
   lineTotal,
   longDate,
   money,
   type Currency,
+  type DocumentImageRatio,
+  type DocumentImageSize,
+  type Img,
   type Item,
   type Service,
 } from "@/lib/store";
@@ -87,6 +106,9 @@ function ItemRow({
   delivery,
   onChange,
   onRemove,
+  itemImagesNode,
+  onAddPhotoForItem,
+  canAddPhoto,
 }: {
   item: Item;
   index: number;
@@ -94,6 +116,9 @@ function ItemRow({
   delivery: boolean;
   onChange: (patch: Partial<Item>) => void;
   onRemove: () => void;
+  itemImagesNode?: ReactNode;
+  onAddPhotoForItem?: ((itemId: string) => void) | undefined;
+  canAddPhoto?: boolean;
 }) {
   const {
     attributes,
@@ -167,6 +192,20 @@ function ItemRow({
             className={cn(ghost, "max-w-[40mm]")}
           />
         </div>
+        {itemImagesNode}
+        {onAddPhotoForItem && canAddPhoto && (
+          <div className="no-print mt-1.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+            <button
+              type="button"
+              onClick={() => onAddPhotoForItem(item.id)}
+              aria-label={`Add reference photo to item ${index + 1}`}
+              className="inline-flex items-center gap-1 rounded border border-dashed border-[#c99a2e]/70 px-2 py-0.5 text-[7.5pt] font-medium text-[#8a6a1c] hover:bg-[#fffbee]"
+            >
+              <ImagePlus className="h-3 w-3" />
+              Add ref photo
+            </button>
+          </div>
+        )}
       </td>
       <td className="py-2.5 text-center">
         <NumField
@@ -245,12 +284,18 @@ export function CanvasItemRows({
   delivery,
   onChange,
   onRemove,
+  renderItemImages,
+  onAddPhotoForItem,
+  photoCount = 0,
 }: {
   items: Item[];
   currency: Currency;
   delivery: boolean;
   onChange: (id: string, patch: Partial<Item>) => void;
   onRemove: (id: string) => void;
+  renderItemImages?: ((itemId: string) => ReactNode) | undefined;
+  onAddPhotoForItem?: ((itemId: string) => void) | undefined;
+  photoCount?: number;
 }) {
   return (
     <>
@@ -263,6 +308,9 @@ export function CanvasItemRows({
           delivery={delivery}
           onChange={(patch) => onChange(it.id, patch)}
           onRemove={() => onRemove(it.id)}
+          itemImagesNode={renderItemImages?.(it.id)}
+          onAddPhotoForItem={onAddPhotoForItem}
+          canAddPhoto={photoCount < 6}
         />
       ))}
     </>
@@ -621,5 +669,298 @@ export function CanvasClientSelect({
         </option>
       ))}
     </select>
+  );
+}
+
+const IMAGE_SIZE_OPTIONS: readonly { id: DocumentImageSize; label: string }[] =
+  [
+    { id: "sm", label: "S" },
+    { id: "md", label: "M" },
+    { id: "lg", label: "L" },
+    { id: "full", label: "XL" },
+  ];
+
+const IMAGE_RATIO_OPTIONS: readonly {
+  id: DocumentImageRatio;
+  label: string;
+}[] = [
+  { id: "auto", label: "Auto" },
+  { id: "1:1", label: "1:1" },
+  { id: "4:3", label: "4:3" },
+  { id: "16:9", label: "16:9" },
+  { id: "3:4", label: "3:4" },
+];
+
+/**
+ * Editable reference photos directly on the A4 canvas. Supports transparent/clean
+ * backgrounds (zero grey frame), natural & locked aspect ratios (Auto, 1:1, 4:3,
+ * 16:9, 3:4), resizing (S / M / L / XL), Fit vs Fill, edge background knockout,
+ * reordering, replacing, lightbox preview & captions.
+ */
+export function CanvasImages({
+  images,
+  totalPhotoCount,
+  hideAddButton,
+  onUpdate,
+  onMove,
+  onRemove,
+  onAddFiles,
+  onReplaceImage,
+  onPreview,
+  onToggleBgRemove,
+}: {
+  images: Img[];
+  totalPhotoCount?: number;
+  hideAddButton?: boolean;
+  onUpdate: (id: string, patch: Partial<Img>) => void;
+  onMove: (index: number, delta: -1 | 1) => void;
+  onRemove: (id: string) => void;
+  onAddFiles: (files: FileList | null) => void;
+  onReplaceImage: (id: string, file: File) => void;
+  onPreview?: (img: Img) => void;
+  onToggleBgRemove?: (img: Img) => void;
+}) {
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const addInputRef = useRef<HTMLInputElement>(null);
+  const replaceInputRef = useRef<HTMLInputElement>(null);
+  const replaceTargetRef = useRef<string | null>(null);
+  const totalCount = totalPhotoCount ?? images.length;
+
+  if (images.length === 0) return null;
+
+  return (
+    <div className="mt-2.5">
+      <input
+        ref={addInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        hidden
+        onChange={(e) => {
+          onAddFiles(e.target.files);
+          e.target.value = "";
+        }}
+      />
+      <input
+        ref={replaceInputRef}
+        type="file"
+        accept="image/*"
+        hidden
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          const targetId = replaceTargetRef.current;
+          if (f && targetId) onReplaceImage(targetId, f);
+          e.target.value = "";
+        }}
+      />
+      <div className="grid grid-cols-12 gap-2">
+        {images.map((im, idx) => {
+          const size: DocumentImageSize = im.size ?? "md";
+          const fit = im.fit ?? "contain";
+          const ratio: DocumentImageRatio = im.ratio ?? "auto";
+          const selected = selectedId === im.id;
+          return (
+            <figure
+              key={im.id}
+              onClick={() =>
+                setSelectedId((prev) => (prev === im.id ? null : im.id))
+              }
+              className={cn(
+                DOC_IMAGE_SIZE_CLASS[size],
+                "group relative min-w-0 cursor-pointer rounded-sm transition-shadow",
+                selected && "ring-2 ring-[#c99a2e] ring-offset-2",
+              )}
+            >
+              <div
+                className={cn(
+                  "relative overflow-hidden rounded-sm bg-transparent",
+                  ratio !== "auto" && `w-full ${DOC_IMAGE_RATIO_CLASS[ratio]}`,
+                )}
+              >
+                <img
+                  src={im.src}
+                  alt={im.caption || `Reference photo ${idx + 1}`}
+                  referrerPolicy="no-referrer"
+                  className={cn(
+                    ratio === "auto"
+                      ? `block h-auto w-auto max-w-full rounded-sm object-contain ${DOC_IMAGE_MAX_HEIGHT_CLASS[size]}`
+                      : `h-full w-full rounded-sm ${
+                          fit === "cover" ? "object-cover" : "object-contain"
+                        }`,
+                  )}
+                />
+
+                {/* Floating canvas controls bar (hidden on print) */}
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className={cn(
+                    "no-print absolute left-0 top-1 z-30 flex min-w-[230px] max-w-[300px] flex-col gap-1 rounded-md bg-[#1f2023]/94 px-1.5 py-1 text-[7.5pt] text-white shadow-lg transition-opacity",
+                    selected
+                      ? "opacity-100"
+                      : "pointer-events-none opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100",
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <div className="flex items-center gap-0.5">
+                      {IMAGE_SIZE_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          aria-label={`Set photo ${idx + 1} size ${opt.label}`}
+                          onClick={() => onUpdate(im.id, { size: opt.id })}
+                          className={cn(
+                            "rounded px-1.5 py-0.5 font-semibold leading-none transition-colors",
+                            size === opt.id
+                              ? "bg-[#c99a2e] text-white"
+                              : "text-white/75 hover:bg-white/15 hover:text-white",
+                          )}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        aria-label={`Toggle photo ${idx + 1} fit or fill`}
+                        onClick={() =>
+                          onUpdate(im.id, {
+                            ...(ratio === "auto" && fit === "contain"
+                              ? { ratio: "1:1", fit: "cover" }
+                              : {
+                                  fit: fit === "contain" ? "cover" : "contain",
+                                }),
+                          })
+                        }
+                        className="ml-0.5 rounded border border-white/20 px-1.5 py-0.5 font-medium leading-none text-white hover:bg-white/15"
+                      >
+                        {fit === "contain" ? "Fit" : "Fill"}
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-0.5">
+                      {onToggleBgRemove && (
+                        <button
+                          type="button"
+                          title={
+                            im.bgRemoved
+                              ? "Restore original background"
+                              : "Remove grey/solid background"
+                          }
+                          aria-label={
+                            im.bgRemoved
+                              ? `Restore photo ${idx + 1} background`
+                              : `Remove photo ${idx + 1} background`
+                          }
+                          onClick={() => onToggleBgRemove(im)}
+                          className={cn(
+                            "rounded p-0.5 transition-colors",
+                            im.bgRemoved
+                              ? "bg-[#c99a2e] text-white"
+                              : "text-white/80 hover:bg-white/15 hover:text-white",
+                          )}
+                        >
+                          <Eraser className="h-3 w-3" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        aria-label={`Move photo ${idx + 1} left`}
+                        disabled={idx === 0}
+                        onClick={() => onMove(idx, -1)}
+                        className="rounded p-0.5 text-white/80 hover:bg-white/15 hover:text-white disabled:opacity-30"
+                      >
+                        <ArrowLeft className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Move photo ${idx + 1} right`}
+                        disabled={idx === images.length - 1}
+                        onClick={() => onMove(idx, 1)}
+                        className="rounded p-0.5 text-white/80 hover:bg-white/15 hover:text-white disabled:opacity-30"
+                      >
+                        <ArrowRight className="h-3 w-3" />
+                      </button>
+                      {onPreview && (
+                        <button
+                          type="button"
+                          aria-label={`Preview photo ${idx + 1}`}
+                          onClick={() => onPreview(im)}
+                          className="rounded p-0.5 text-white/80 hover:bg-white/15 hover:text-white"
+                        >
+                          <Maximize2 className="h-3 w-3" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        aria-label={`Replace photo ${idx + 1}`}
+                        onClick={() => {
+                          replaceTargetRef.current = im.id;
+                          replaceInputRef.current?.click();
+                        }}
+                        className="rounded p-0.5 text-white/80 hover:bg-white/15 hover:text-white"
+                      >
+                        <RefreshCw className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Remove photo ${idx + 1}`}
+                        onClick={() => onRemove(im.id)}
+                        className="rounded p-0.5 text-red-300 hover:bg-red-500/25 hover:text-red-200"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-0.5 border-t border-white/15 pt-1">
+                    {IMAGE_RATIO_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        aria-label={`Set photo ${idx + 1} ratio ${opt.label}`}
+                        onClick={() =>
+                          onUpdate(im.id, {
+                            ratio: opt.id,
+                            ...(opt.id === "auto" ? { fit: "contain" } : {}),
+                          })
+                        }
+                        className={cn(
+                          "rounded px-1.5 py-0.5 font-medium leading-none transition-colors",
+                          ratio === opt.id
+                            ? "bg-white/25 text-white"
+                            : "text-white/70 hover:bg-white/15 hover:text-white",
+                        )}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+              <input
+                aria-label={`Photo ${idx + 1} caption`}
+                value={im.caption}
+                placeholder="Add caption…"
+                onClick={(e) => e.stopPropagation()}
+                onChange={(e) => onUpdate(im.id, { caption: e.target.value })}
+                className={cn(
+                  ghost,
+                  "mt-1 text-center text-[7.5pt] text-[#666]",
+                )}
+              />
+            </figure>
+          );
+        })}
+      </div>
+      {!hideAddButton && totalCount < 6 && (
+        <div className="no-print mt-2 flex justify-end">
+          <button
+            type="button"
+            onClick={() => addInputRef.current?.click()}
+            className={plainBtn}
+          >
+            <ImagePlus className="h-3 w-3" />
+            Add photo ({totalCount}/6)
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
