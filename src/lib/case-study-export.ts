@@ -744,11 +744,15 @@ export async function downloadCaseStudy(
       bytes: dataUrlToUint8Array(master.toDataURL(mime, 0.92)),
     }));
     if (files.length === 1) {
-      const href = URL.createObjectURL(new Blob([files[0]!.bytes], { type: mime }));
+      const safeBytes = new Uint8Array(files[0]!.bytes.byteLength);
+      safeBytes.set(files[0]!.bytes);
+      const href = URL.createObjectURL(new Blob([safeBytes.buffer], { type: mime }));
       triggerHref(href, files[0]!.name, true);
     } else {
       const archive = zipStoredFiles(files);
-      const href = URL.createObjectURL(new Blob([archive], { type: "application/zip" }));
+      const safeArchive = new Uint8Array(archive.byteLength);
+      safeArchive.set(archive);
+      const href = URL.createObjectURL(new Blob([safeArchive.buffer], { type: "application/zip" }));
       triggerHref(href, `${slug}-portfolio-pages.zip`, true);
     }
     return;
