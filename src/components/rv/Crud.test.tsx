@@ -16,7 +16,10 @@ const fields: Field<ClientDraft>[] = [
   { k: "name", label: "Business name", required: true, wide: true },
 ];
 
-function renderEditor(\n  onSave: (value: ClientDraft) => void | Promise<void> = vi.fn(),\n  onClose: () => void = vi.fn(),\n) {
+function renderEditor(
+  onSave: (value: ClientDraft) => void | Promise<void> = vi.fn(),
+  onClose: () => void = vi.fn(),
+) {
   render(
     <EditModal
       item={{ id: "client-1", name: "Acme" }}
