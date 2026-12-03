@@ -204,7 +204,7 @@ export function WorkTasksCalendar({
           backgroundColor: accent.calBg,
           borderColor: accent.calBorder,
           textColor: accent.calText,
-          classNames: done ? ["opacity-75"] : [],
+          classNames: ["fc-event-work"],
         };
       });
 
@@ -439,12 +439,7 @@ export function WorkTasksCalendar({
               type="button"
               onClick={() => toggleHolidayKind("khHolidays")}
               aria-pressed={holidayToggles.khHolidays}
-              className={cn(
-                "inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[0.7rem] font-semibold transition-all active:scale-95",
-                holidayToggles.khHolidays
-                  ? "border-rose-500/50 bg-rose-500/20 text-rose-200 light:text-rose-800"
-                  : "border-border bg-secondary text-muted-foreground hover:text-foreground",
-              )}
+              className="calendar-filter-pill calendar-filter-pill--kh"
             >
               <Flag className="h-3 w-3 shrink-0" />
               <span>KH Holidays</span>
@@ -453,12 +448,7 @@ export function WorkTasksCalendar({
               type="button"
               onClick={() => toggleHolidayKind("thngaiSel")}
               aria-pressed={holidayToggles.thngaiSel}
-              className={cn(
-                "inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[0.7rem] font-semibold transition-all active:scale-95",
-                holidayToggles.thngaiSel
-                  ? "border-primary/50 bg-primary/20 text-primary"
-                  : "border-border bg-secondary text-muted-foreground hover:text-foreground",
-              )}
+              className="calendar-filter-pill calendar-filter-pill--sel"
             >
               <Moon className="h-3 w-3 shrink-0" />
               <span>ថ្ងៃសីល</span>
@@ -467,12 +457,7 @@ export function WorkTasksCalendar({
               type="button"
               onClick={() => toggleHolidayKind("popular")}
               aria-pressed={holidayToggles.popular}
-              className={cn(
-                "inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[0.7rem] font-semibold transition-all active:scale-95",
-                holidayToggles.popular
-                  ? "border-sky-500/50 bg-sky-500/20 text-sky-200 light:text-sky-800"
-                  : "border-border bg-secondary text-muted-foreground hover:text-foreground",
-              )}
+              className="calendar-filter-pill calendar-filter-pill--popular"
             >
               <Star className="h-3 w-3 shrink-0" />
               <span>Popular</span>
@@ -544,8 +529,7 @@ export function WorkTasksCalendar({
                       type="button"
                       onClick={() => setSelectedMobileDate(cellDate)}
                       className={cn(
-                        "flex min-h-[46px] flex-col items-center justify-between border-b border-r border-border/45 px-1 py-1.5 transition-colors",
-                        !inMonth && "opacity-40",
+                        "calendar-grid-cell flex min-h-[46px] flex-col items-center justify-between border-b border-r px-1 py-1.5 transition-colors",
                         isSelected
                           ? "bg-primary/20 ring-1 ring-inset ring-primary"
                           : isToday
@@ -556,7 +540,11 @@ export function WorkTasksCalendar({
                       <span
                         className={cn(
                           "font-num text-xs font-semibold leading-none",
-                          isToday ? "text-primary" : "text-foreground",
+                          isToday
+                            ? "text-primary"
+                            : !inMonth
+                              ? "calendar-offmonth-day"
+                              : "text-foreground",
                         )}
                       >
                         {Number(cellDate.slice(8, 10))}
@@ -610,12 +598,12 @@ export function WorkTasksCalendar({
                     <div
                       key={sp.id}
                       className={cn(
-                        "rounded-xl border px-2.5 py-2 text-xs font-semibold",
+                        "calendar-event-pill w-full justify-start text-left",
                         sp.kind === "kh-public"
-                          ? "border-rose-500/45 bg-rose-500/15 text-rose-100 light:text-rose-900"
+                          ? "calendar-event-pill--kh"
                           : sp.kind === "sel"
-                            ? "border-primary/45 bg-primary/15 text-amber-100 light:text-amber-900"
-                            : "border-sky-500/45 bg-sky-500/15 text-sky-100 light:text-sky-900",
+                            ? "calendar-event-pill--sel"
+                            : "calendar-event-pill--popular",
                       )}
                     >
                       {sp.khTitle ? `${sp.khTitle} · ${sp.title}` : sp.title}

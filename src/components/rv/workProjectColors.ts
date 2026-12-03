@@ -20,66 +20,39 @@ export interface WorkProjectMeta {
   accent: WorkProjectAccent;
 }
 
+/** Mix each project hue with theme surfaces so event chips adapt to light/dark mode. */
+function createAccent(
+  dot: string,
+  hue: string,
+  backgroundMix = 24,
+): WorkProjectAccent {
+  return {
+    dot,
+    calBg: `color-mix(in oklch, ${hue} ${backgroundMix}%, var(--calendar-work-surface))`,
+    calBorder: `color-mix(in oklch, ${hue} 62%, var(--calendar-grid-border))`,
+    calText: "var(--calendar-work-text)",
+  };
+}
+
 const PRESET_ACCENTS: Record<string, WorkProjectAccent> = {
-  dbg: {
-    dot: "oklch(0.65 0.16 268)",
-    calBg: "oklch(0.57 0.17 268 / 28%)",
-    calBorder: "oklch(0.66 0.16 268 / 72%)",
-    calText: "var(--foreground)",
-  },
-  connexion: {
-    dot: "oklch(0.7 0.14 230)",
-    calBg: "oklch(0.68 0.14 230 / 28%)",
-    calBorder: "oklch(0.7 0.14 230 / 72%)",
-    calText: "var(--foreground)",
-  },
-  ocic: {
-    dot: "oklch(0.68 0.16 146)",
-    calBg: "oklch(0.65 0.16 146 / 28%)",
-    calBorder: "oklch(0.68 0.16 146 / 72%)",
-    calText: "var(--foreground)",
-  },
-  sdbpp: {
-    dot: "oklch(0.75 0.16 62)",
-    calBg: "oklch(0.75 0.16 62 / 26%)",
-    calBorder: "oklch(0.75 0.16 62 / 72%)",
-    calText: "var(--foreground)",
-  },
+  dbg: createAccent("oklch(0.65 0.16 268)", "oklch(0.57 0.17 268)"),
+  connexion: createAccent("oklch(0.7 0.14 230)", "oklch(0.68 0.14 230)"),
+  ocic: createAccent("oklch(0.68 0.16 146)", "oklch(0.65 0.16 146)"),
+  sdbpp: createAccent("oklch(0.75 0.16 62)", "oklch(0.75 0.16 62)"),
 };
 
 const PALETTE: WorkProjectAccent[] = [
-  {
-    dot: "oklch(0.7 0.14 295)",
-    calBg: "oklch(0.7 0.14 295 / 26%)",
-    calBorder: "oklch(0.7 0.14 295 / 68%)",
-    calText: "var(--foreground)",
-  },
-  {
-    dot: "oklch(0.75 0.16 62)",
-    calBg: "oklch(0.75 0.16 62 / 26%)",
-    calBorder: "oklch(0.75 0.16 62 / 68%)",
-    calText: "var(--foreground)",
-  },
-  {
-    dot: "oklch(0.7 0.12 195)",
-    calBg: "oklch(0.7 0.12 195 / 26%)",
-    calBorder: "oklch(0.7 0.12 195 / 68%)",
-    calText: "var(--foreground)",
-  },
-  {
-    dot: "oklch(0.68 0.17 22)",
-    calBg: "oklch(0.68 0.17 22 / 26%)",
-    calBorder: "oklch(0.68 0.17 22 / 68%)",
-    calText: "var(--foreground)",
-  },
+  createAccent("oklch(0.7 0.14 295)", "oklch(0.7 0.14 295)"),
+  createAccent("oklch(0.75 0.16 62)", "oklch(0.75 0.16 62)"),
+  createAccent("oklch(0.7 0.12 195)", "oklch(0.7 0.12 195)"),
+  createAccent("oklch(0.68 0.17 22)", "oklch(0.68 0.17 22)"),
 ];
 
-const FALLBACK_ACCENT: WorkProjectAccent = {
-  dot: "oklch(0.62 0.015 264)",
-  calBg: "oklch(0.62 0.015 264 / 20%)",
-  calBorder: "oklch(0.62 0.015 264 / 48%)",
-  calText: "var(--foreground)",
-};
+const FALLBACK_ACCENT = createAccent(
+  "oklch(0.62 0.015 264)",
+  "oklch(0.62 0.015 264)",
+  18,
+);
 
 export function workTaskProjectName(task: {
   projectName?: string | undefined;

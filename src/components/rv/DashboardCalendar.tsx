@@ -473,7 +473,7 @@ export function DashboardCalendarCard({
           backgroundColor: accent.calBg,
           borderColor: accent.calBorder,
           textColor: accent.calText,
-          classNames: done ? ["opacity-75"] : [],
+          classNames: ["fc-event-work"],
         });
       }
     }
@@ -571,7 +571,14 @@ export function DashboardCalendarCard({
             ? "oklch(0.68 0.14 290 / 75%)"
             : "color-mix(in oklch, var(--primary) 72%, transparent)",
         textColor: "var(--foreground)",
-        classNames: ["fc-event-studio"],
+        classNames: [
+          ev.scope === "Studio"
+            ? "fc-event-studio"
+            : ev.scope === "Personal"
+              ? "fc-event-reminder"
+              : "fc-event-work",
+          ...(ev.kind === "milestone" ? ["fc-event-milestone"] : []),
+        ],
       });
     }
 
@@ -595,7 +602,7 @@ export function DashboardCalendarCard({
             ? "oklch(0.62 0.19 24 / 75%)"
             : "oklch(0.74 0.14 82 / 70%)",
           textColor: "var(--foreground)",
-          classNames: ["fc-event-studio"],
+          classNames: ["fc-event-invoice"],
         });
       }
     }
@@ -1634,12 +1641,7 @@ export function DashboardCalendarCard({
               onClick={() => toggleHolidayKind("khHolidays")}
               aria-pressed={holidayToggles.khHolidays}
               title="Cambodia Public Holidays"
-              className={cn(
-                "inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[0.7rem] font-semibold transition-all active:scale-95",
-                holidayToggles.khHolidays
-                  ? "border-rose-500/50 bg-rose-500/20 text-rose-200 light:text-rose-800"
-                  : "border-border bg-secondary text-muted-foreground hover:text-foreground",
-              )}
+              className="calendar-filter-pill calendar-filter-pill--kh"
             >
               <Flag className="h-3 w-3 shrink-0" />
               <span>KH Holidays</span>
@@ -1650,12 +1652,7 @@ export function DashboardCalendarCard({
               onClick={() => toggleHolidayKind("thngaiSel")}
               aria-pressed={holidayToggles.thngaiSel}
               title="Khmer Buddhist Offering Days (ថ្ងៃសីល)"
-              className={cn(
-                "inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[0.7rem] font-semibold transition-all active:scale-95",
-                holidayToggles.thngaiSel
-                  ? "border-primary/50 bg-primary/20 text-primary"
-                  : "border-border bg-secondary text-muted-foreground hover:text-foreground",
-              )}
+              className="calendar-filter-pill calendar-filter-pill--sel"
             >
               <Moon className="h-3 w-3 shrink-0" />
               <span>ថ្ងៃសីល</span>
@@ -1666,12 +1663,7 @@ export function DashboardCalendarCard({
               onClick={() => toggleHolidayKind("popular")}
               aria-pressed={holidayToggles.popular}
               title="International & Seasonal Popular Days"
-              className={cn(
-                "inline-flex min-h-[36px] items-center gap-1 rounded-md border px-2.5 py-1 text-[0.7rem] font-semibold transition-all active:scale-95 md:min-h-[30px]",
-                holidayToggles.popular
-                  ? "border-sky-500/50 bg-sky-500/20 text-sky-200 light:text-sky-800"
-                  : "border-border bg-secondary text-muted-foreground hover:text-foreground",
-              )}
+              className="calendar-filter-pill calendar-filter-pill--popular"
             >
               <Star className="h-3 w-3 shrink-0" />
               <span>Popular</span>
@@ -1682,12 +1674,7 @@ export function DashboardCalendarCard({
               onClick={() => toggleHolidayKind("reminders")}
               aria-pressed={holidayToggles.reminders}
               title="Car ODO, Birthday & Special Day Reminders"
-              className={cn(
-                "inline-flex min-h-[36px] items-center gap-1 rounded-md border px-2.5 py-1 text-[0.7rem] font-semibold transition-all active:scale-95 md:min-h-[30px]",
-                holidayToggles.reminders
-                  ? "border-positive/50 bg-positive/20 text-positive"
-                  : "border-border bg-secondary text-muted-foreground hover:text-foreground",
-              )}
+              className="calendar-filter-pill calendar-filter-pill--reminder"
             >
               <Bell className="h-3 w-3 shrink-0" />
               <span>Reminders</span>
@@ -1698,12 +1685,7 @@ export function DashboardCalendarCard({
               onClick={() => toggleHolidayKind("financeDue")}
               aria-pressed={holidayToggles.financeDue}
               title="Invoice Due Dates & Quotation Follow-ups"
-              className={cn(
-                "inline-flex min-h-[36px] items-center gap-1 rounded-md border px-2.5 py-1 text-[0.7rem] font-semibold transition-all active:scale-95 md:min-h-[30px]",
-                holidayToggles.financeDue
-                  ? "border-amber-500/50 bg-amber-500/20 text-amber-300 light:text-amber-900"
-                  : "border-border bg-secondary text-muted-foreground hover:text-foreground",
-              )}
+              className="calendar-filter-pill calendar-filter-pill--invoice"
             >
               <Receipt className="h-3 w-3 shrink-0" />
               <span>Invoices</span>
@@ -1713,7 +1695,7 @@ export function DashboardCalendarCard({
               type="button"
               onClick={() => setHolidayModalOpen(true)}
               title="Edit bundled Cambodia Holidays JSON or add custom dates"
-              className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-border bg-secondary px-2.5 py-1 text-[0.7rem] font-semibold text-foreground transition-colors hover:border-primary/45 md:min-h-[30px]"
+              className="calendar-filter-pill calendar-filter-pill--utility"
             >
               <Pencil className="h-3 w-3 shrink-0 text-primary" />
               <span>Holidays JSON</span>
@@ -1727,11 +1709,18 @@ export function DashboardCalendarCard({
                   key={sp.id}
                   type="button"
                   onClick={() => setSelectedSpecial(sp)}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-border bg-secondary px-2.5 py-1 text-[0.68rem] text-muted-foreground transition-colors hover:border-primary/45 hover:text-foreground"
+                  className={cn(
+                    "calendar-event-pill",
+                    sp.kind === "kh-public"
+                      ? "calendar-event-pill--kh"
+                      : sp.kind === "sel"
+                        ? "calendar-event-pill--sel"
+                        : "calendar-event-pill--popular",
+                  )}
                 >
                   <span
                     className={cn(
-                      "h-1.5 w-1.5 rounded-full",
+                      "calendar-event-dot",
                       sp.kind === "kh-public"
                         ? "bg-rose-400"
                         : sp.kind === "sel"
@@ -2651,8 +2640,7 @@ export function DashboardCalendarCard({
                     type="button"
                     onClick={() => setSelectedMobileDate(cellDate)}
                     className={cn(
-                      "relative flex min-h-[46px] flex-col items-center justify-between border-b border-r border-border/45 px-1 py-1.5 transition-colors",
-                      !inMonth && "opacity-40",
+                      "calendar-grid-cell relative flex min-h-[46px] flex-col items-center justify-between border-b border-r px-1 py-1.5 transition-colors",
                       isSelected
                         ? "bg-primary/20 ring-1 ring-inset ring-primary"
                         : isToday
@@ -2663,7 +2651,11 @@ export function DashboardCalendarCard({
                     <span
                       className={cn(
                         "font-num text-xs font-semibold leading-none",
-                        isToday ? "text-primary" : "text-foreground",
+                        isToday
+                          ? "text-primary"
+                          : !inMonth
+                            ? "calendar-offmonth-day"
+                            : "text-foreground",
                       )}
                     >
                       {Number(cellDate.slice(8, 10))}
@@ -2828,12 +2820,12 @@ export function DashboardCalendarCard({
                   <div
                     key={sp.id}
                     className={cn(
-                      "flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-xs",
+                      "calendar-event-pill w-full justify-between text-left",
                       sp.kind === "kh-public"
-                        ? "border-rose-500/45 bg-rose-500/15 text-rose-100 light:text-rose-900"
+                        ? "calendar-event-pill--kh"
                         : sp.kind === "sel"
-                          ? "border-primary/45 bg-primary/15 text-foreground"
-                          : "border-sky-500/45 bg-sky-500/15 text-sky-100 light:text-sky-900",
+                          ? "calendar-event-pill--sel"
+                          : "calendar-event-pill--popular",
                     )}
                   >
                     <div className="min-w-0">
