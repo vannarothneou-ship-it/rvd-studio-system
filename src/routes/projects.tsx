@@ -1,5 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
+  Suspense,
+  lazy,
   useCallback,
   useMemo,
   useRef,
@@ -84,10 +86,17 @@ import {
   MediaLightboxViewer,
 } from "@/components/rv/DesignMediaTools";
 import { ProjectWorkflowPipeline } from "@/components/rv/ProjectWorkflowPipeline";
+
+const LazyCaseStudyBuilder = lazy(() =>
+  import("@/components/rv/CaseStudyBuilder").then((m) => ({
+    default: m.CaseStudyBuilder,
+  })),
+);
 import { resolveProjectWorkflow } from "@/lib/project-workflow";
 import {
   DOCUMENT_TYPES,
   PROJECT_STATUSES,
+  caseStudyKey,
   addDays,
   compactMoney,
   documentKind,
@@ -100,6 +109,7 @@ import {
   parseTimelineDays,
   recordToUSD,
   safeKhrRate,
+  saveCaseStudy,
   setDB,
   shortDate,
   today,
@@ -376,6 +386,8 @@ function Page() {
     item: ShowcaseWorkItem;
     mediaId?: string;
   } | null>(null);
+  const [caseStudyItem, setCaseStudyItem] =
+    useState<ShowcaseWorkItem | null>(null);
   const [activeDragId, setActiveDragId] = useState<string | null>(null);
   const [inlineEditId, setInlineEditId] = useState<string | null>(null);
 
@@ -669,31 +681,44 @@ function Page() {
     [t],
   );
 
-  const openProjectLightbox = useCallback(
-    (proj: Project, mediaId?: string) => {
+  const projectShowcaseItem = useCallback(
+    (proj: Project): ShowcaseWorkItem => {
       const svc = db.services.find((s) => s.id === proj.serviceId);
       const client = db.clients.find((c) => c.id === proj.clientId);
-      setPreviewLightbox({
-        ...(mediaId ? { mediaId } : {}),
-        item: {
-          id: proj.id,
-          source: "studio",
-          code: proj.code,
-          title: proj.name || proj.code || "Project",
-          subtitle: client?.name || "Freelance Studio",
-          projectGroup: client?.name || "Freelance Studio",
-          designType: inferStudioDesignType(proj, svc),
-          status: proj.status,
-          completed: proj.status === "Delivered" || proj.status === "Closed",
-          date: proj.delivered || proj.due || proj.start || "",
-          artworkCount: Math.max(1, Number(proj.artworkCount) || 1),
-          media: proj.media ?? [],
-          notes: proj.notes ?? "",
-          featured: Boolean(proj.featured),
-        },
-      });
+      const clientLabel = client?.name || "Freelance Studio";
+      return {
+        id: proj.id,
+        source: "studio",
+        code: proj.code,
+        title: proj.name || proj.code || "Project",
+        subtitle: clientLabel,
+        projectGroup: clientLabel,
+        designType: inferStudioDesignType(proj, svc),
+        status: proj.status,
+        completed: proj.status === "Delivered" || proj.status === "Closed",
+        date: proj.delivered || proj.due || proj.start || "",
+        artworkCount: Math.max(1, Number(proj.artworkCount) || 1),
+        media: proj.media ?? [],
+        notes: proj.notes ?? "",
+        featured: Boolean(proj.featured),
+      };
     },
     [db.services, db.clients],
+  );
+
+  const openProjectCaseStudy = useCallback(
+    (proj: Project) => setCaseStudyItem(projectShowcaseItem(proj)),
+    [projectShowcaseItem],
+  );
+
+  const openProjectLightbox = useCallback(
+    (proj: Project, mediaId?: string) => {
+      setPreviewLightbox({
+        ...(mediaId ? { mediaId } : {}),
+        item: projectShowcaseItem(proj),
+      });
+    },
+    [projectShowcaseItem],
   );
 
   const save = (v: Project) => {
@@ -2033,6 +2058,27 @@ function Page() {
                 />
               </div>
 
+              <div className="rounded-2xl border border-border bg-muted/40 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <span className="label-mono block">Portfolio case study</span>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Build an editorial case study from this project and its media
+                    </p>
+                  </div>
+                  <Btn
+                    type="button"
+                    className="text-xs"
+                    onClick={() => openProjectCaseStudy(proj)}
+                  >
+                    <FileText className="h-3.5 w-3.5" />
+                    {db.caseStudies?.[caseStudyKey("studio", proj.id)]
+                      ? "Edit case study"
+                      : "Create case study"}
+                  </Btn>
+                </div>
+              </div>
+
               <div className="rounded-2xl border border-border bg-muted/60 p-3 text-xs">
                 <div className="mb-2 flex items-center justify-between">
                   <span className="label-mono">Connected documents</span>
@@ -2125,6 +2171,35 @@ function Page() {
         initialMediaId={previewLightbox?.mediaId}
         onClose={() => setPreviewLightbox(null)}
       />
+
+      {caseStudyItem && (
+        <Suspense fallback={null}>
+          <LazyCaseStudyBuilder
+            item={caseStudyItem}
+            existingDoc={
+              db.caseStudies?.[caseStudyKey("studio", caseStudyItem.id)]
+            }
+            ownerName={db.settings.ownerName}
+            onClose={() => setCaseStudyItem(null)}
+            onSave={(doc, updatedMedia) => {
+              setDB((d) => {
+                const next = saveCaseStudy(d, doc);
+                return {
+                  ...next,
+                  projects: next.projects.map((project) =>
+                    project.id === caseStudyItem.id
+                      ? { ...project, media: updatedMedia }
+                      : project,
+                  ),
+                };
+              });
+              setCaseStudyItem((prev) =>
+                prev ? { ...prev, media: updatedMedia } : prev,
+              );
+            }}
+          />
+        </Suspense>
+      )}
     </>
   );
 }
