@@ -199,7 +199,7 @@ function CanvasSortableBlock({ block, index, selected, children, onSelect, onDup
   return <div ref={setRefs} onClick={onSelect} style={{ transform: transform ? CSS.Translate.toString(transform) : undefined }}
     className={cn("group/canvas-block relative rounded-xl border border-transparent transition-colors hover:border-current/20", selected && "border-primary/45 ring-1 ring-primary/20", isOver && "border-primary/70 bg-primary/5", isDragging && "z-20 opacity-35")}>
     <div data-export-ignore className="absolute -left-3 top-2 z-20 flex -translate-x-full items-center gap-1 rounded-lg border border-border bg-card/95 p-1 opacity-0 shadow-lg transition-opacity group-hover/canvas-block:opacity-100 group-focus-within/canvas-block:opacity-100">
-      <button ref={setDragRef} type="button" {...listeners} {...attributes} aria-label={`Drag block ${index + 1}`} className="grid h-7 w-7 cursor-grab touch-none place-items-center rounded-md text-muted-foreground hover:bg-accent"><GripVertical className="h-3.5 w-3.5" /></button>
+      <button type="button" {...listeners} {...attributes} aria-label={`Drag block ${index + 1}`} className="grid h-7 w-7 cursor-grab touch-none place-items-center rounded-md text-muted-foreground hover:bg-accent"><GripVertical className="h-3.5 w-3.5" /></button>
       <button type="button" onClick={(e) => { e.stopPropagation(); onDuplicate(); }} aria-label="Duplicate block" className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-accent"><Copy className="h-3.5 w-3.5" /></button>
       {(block.type === "image" || block.type === "gallery") && <>
         <button type="button" onClick={(e) => { e.stopPropagation(); onToggleCaption(); }} aria-label="Toggle caption" className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-accent"><Type className="h-3.5 w-3.5" /></button>
@@ -253,6 +253,10 @@ export function CaseStudyBuilder({
     const baseMedia = [...item.media];
     setMedia(baseMedia);
     const nextDoc = existingDoc ? { ...existingDoc } : autoBuildCaseStudy(item);
+    const imageCount = baseMedia.filter((m) => m.kind === "image").length;
+    nextDoc.blocks = nextDoc.blocks.map((block) => block.type === "metrics"
+      ? { ...block, stats: (block.stats ?? []).map((stat) => stat.label.toLowerCase() === "assets" ? { ...stat, value: `${imageCount} pcs` } : stat) }
+      : block);
     setDoc(nextDoc);
     setSelectedBlockId(nextDoc.blocks[0]?.id ?? null);
   }, [item, existingDoc]);
@@ -331,7 +335,7 @@ export function CaseStudyBuilder({
         stats: [
           { label: "Client", value: doc.projectGroup || "RothVan" },
           { label: "Discipline", value: doc.designType },
-          { label: "Assets", value: `${item.artworkCount} pcs` },
+          { label: "Assets", value: `${imageFiles.length} pcs` },
         ],
       };
     }
@@ -425,6 +429,10 @@ export function CaseStudyBuilder({
     const prevIds = new Set(media.map((m) => m.id));
     const newlyAdded = nextMedia.filter((m) => !prevIds.has(m.id));
     setMedia(nextMedia);
+    const imageCount = nextMedia.filter((m) => m.kind === "image").length;
+    setDoc((prev) => prev ? { ...prev, blocks: prev.blocks.map((block) => block.type === "metrics"
+      ? { ...block, stats: (block.stats ?? []).map((stat) => stat.label.toLowerCase() === "assets" ? { ...stat, value: `${imageCount} pcs` } : stat) }
+      : block) } : prev);
 
     if (newlyAdded.length > 0) {
       const addedImgs = newlyAdded.filter((m) => m.kind === "image");
@@ -474,6 +482,10 @@ export function CaseStudyBuilder({
 
   const handleAutoArrange = () => {
     const rebuilt = autoBuildCaseStudy({ ...item, media }, doc);
+    const imageCount = media.filter((m) => m.kind === "image").length;
+    rebuilt.blocks = rebuilt.blocks.map((block) => block.type === "metrics"
+      ? { ...block, stats: (block.stats ?? []).map((stat) => stat.label.toLowerCase() === "assets" ? { ...stat, value: `${imageCount} pcs` } : stat) }
+      : block);
     setDoc(rebuilt);
     setSelectedBlockId(rebuilt.blocks[0]?.id ?? null);
     toast.success("Re-generated Case Study template from uploaded files");
@@ -530,6 +542,13 @@ export function CaseStudyBuilder({
           : doc.blocks.length;
       addBlock(payload.blockType, insertIdx);
       toast.success(`Inserted ${payload.label} block`);
+      return;
+    }
+
+    if (payload.kind === "asset" && overData.kind === "tail") {
+      const fresh: CaseStudyBlock = { id: uid(), type: "image", mediaIds: [payload.mediaId], caption: payload.name.replace(/\.[^.]+$/, "") };
+      setDoc((prev) => prev ? { ...prev, blocks: [...prev.blocks, fresh] } : prev);
+      setSelectedBlockId(fresh.id);
       return;
     }
 
@@ -1098,6 +1117,7 @@ export function CaseStudyBuilder({
                     }
                     return null;
                   })}
+                  <CanvasTailDropzone active={activeDrag !== null} />
                 </div>
 
                 <div
