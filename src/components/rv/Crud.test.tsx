@@ -141,7 +141,8 @@ describe("EditModal interaction feedback", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() =>
-      expect(screen.getByRole("dialog", { name: "Client" })).toBeInTheDocument(),\n    );
+      expect(screen.getByRole("dialog", { name: "Client" })).toBeInTheDocument(),
+    );
     expect(onClose).not.toHaveBeenCalled();
   });
 
