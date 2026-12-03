@@ -11,7 +11,13 @@ export function useDialogFocus(
   useEffect(() => {
     if (!open) return;
     let cleanup: (() => void) | undefined;
-    const frame = window.requestAnimationFrame(() => {
+    const schedule = window.requestAnimationFrame
+      ? window.requestAnimationFrame.bind(window)
+      : (callback: FrameRequestCallback) => window.setTimeout(() => callback(0), 0);
+    const cancel = window.cancelAnimationFrame
+      ? window.cancelAnimationFrame.bind(window)
+      : window.clearTimeout.bind(window);
+    const frame = schedule(() => {
       const panel = ref.current;
       if (!panel) return;
 
@@ -59,7 +65,7 @@ export function useDialogFocus(
       };
     });
     return () => {
-      window.cancelAnimationFrame(frame);
+      cancel(frame);
       cleanup?.();
     };
   }, [open, ref]);
