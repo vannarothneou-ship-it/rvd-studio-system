@@ -1048,7 +1048,7 @@ export function CaseStudyBuilder({
             </Btn>
             <Btn
               type="button"
-              onClick={() => void handleCopyCaption()
+              onClick={() => void handleCopyCaption()}
               className="hidden min-h-[34px] px-3 py-1 text-xs sm:inline-flex"
             >
               <Copy className="h-3.5 w-3.5" />
