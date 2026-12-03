@@ -232,6 +232,7 @@ export function CaseStudyBuilder({
   const [mobilePane, setMobilePane] = useState<"edit" | "preview">("edit");
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null);
   const [activeDrag, setActiveDrag] = useState<DragPayload | null>(null);
+  const [insertAtIndex, setInsertAtIndex] = useState<number | null>(null);
   const [exporting, setExporting] = useState<"png" | "jpeg" | "pdf" | null>(
     null,
   );
@@ -400,8 +401,6 @@ export function CaseStudyBuilder({
   });
   const toggleBlockCaption = (blockId: string) => setDoc((prev) => prev ? { ...prev, blocks: prev.blocks.map((block) => block.id === blockId ? { ...block, showCaption: block.showCaption === false } : block) } : prev);
   const switchImageLayout = (blockId: string) => setDoc((prev) => prev ? { ...prev, blocks: prev.blocks.map((block) => block.id !== blockId ? block : block.type === "image" ? { ...block, type: "gallery", mediaIds: (block.mediaIds ?? []).slice(0, 2) } : block.type === "gallery" ? { ...block, type: "image", mediaIds: (block.mediaIds ?? []).slice(0, 1) } : block) } : prev);
-  const [insertAtIndex, setInsertAtIndex] = useState<number | null>(null);
-
   const addBlock = (type: CaseStudyBlockType, atIndex?: number) => {
     const fresh = buildNewBlock(type);
     setDoc((prev) =>
