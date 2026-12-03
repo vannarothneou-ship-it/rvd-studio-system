@@ -36,8 +36,8 @@ function isPortfolioView(value: unknown): value is PortfolioView {
 }
 
 export const Route = createFileRoute("/portfolio")({
-  validateSearch: (search: Record<string, unknown>) => ({
-    view: isPortfolioView(search["view"]) ? search["view"] : undefined,
+  validateSearch: (search: Record<string, unknown>): { view?: PortfolioView } => ({
+    ...(isPortfolioView(search["view"]) ? { view: search["view"] } : {}),
   }),
   head: () => ({
     meta: [
