@@ -371,7 +371,8 @@ function CanvasSortableBlock({
       className={cn(
         "group/canvas-block relative rounded-xl border border-transparent transition-colors hover:border-current/20",
         selected && "border-primary/45 ring-1 ring-primary/20",
-        isOver && "border-primary/70 bg-primary/5",
+        isOver &&
+          "border-primary/70 border-dashed bg-primary/5 before:absolute before:inset-x-3 before:top-1/2 before:border-t before:border-dashed before:border-primary/60 after:absolute after:inset-y-3 after:left-1/2 after:border-l after:border-dashed after:border-primary/40",
         isDragging && "z-20 opacity-35",
       )}
     >
@@ -1279,11 +1280,14 @@ export function CaseStudyBuilder({
           prev
             ? {
                 ...prev,
-                blocks: reorderCaseStudyBlocks(
-                  prev.blocks,
-                  payload.index,
-                  targetIdx,
-                ),
+                blocks: (() => {
+                  const nextBlocks = [...prev.blocks];
+                  [nextBlocks[payload.index], nextBlocks[targetIdx]] = [
+                    nextBlocks[targetIdx]!,
+                    nextBlocks[payload.index]!,
+                  ];
+                  return nextBlocks;
+                })(),
               }
             : prev,
         );
@@ -2970,6 +2974,16 @@ export function CaseStudyBuilder({
                               height: `${block.imageHeight ?? 320}px`,
                               marginInline: "auto",
                               borderRadius: `${block.imageRadius ?? doc.cornerRadius ?? 16}px`,
+                              resize: "both",
+                              overflow: "auto",
+                            }}
+                            onPointerUp={(event) => {
+                              const rect = event.currentTarget.getBoundingClientRect();
+                              const parentWidth = event.currentTarget.parentElement?.clientWidth ?? rect.width;
+                              updateBlock(block.id, {
+                                imageWidth: Math.max(50, Math.min(100, Math.round((rect.width / parentWidth) * 100))),
+                                imageHeight: Math.max(180, Math.min(640, Math.round(rect.height))),
+                              });
                             }}
                           >
                             {url ? (
