@@ -75,7 +75,7 @@ function PortfolioPage() {
 
   const changeView = (next: PortfolioView) => {
     setView(next);
-    void navigate({ search: (prev) => ({ ...prev, view: next }) });
+    void navigate({ to: "/portfolio", search: { view: next } });
   };
 
   const openSource = (item: ShowcaseWorkItem) => {
