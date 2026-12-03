@@ -33,9 +33,15 @@ export function useDialogFocus(
         "[tabindex]:not([tabindex='-1'])",
       ].join(",");
       const focusables = () =>
-        Array.from(panel.querySelectorAll<HTMLElement>(selector)).filter(
-          (el) => !el.hasAttribute("hidden") && el.getAttribute("aria-hidden") !== "true",
-        );
+        Array.from(panel.querySelectorAll<HTMLElement>(selector)).filter((el) => {
+          const style = window.getComputedStyle(el);
+          return (
+            !el.hasAttribute("hidden") &&
+            el.getAttribute("aria-hidden") !== "true" &&
+            style.display !== "none" &&
+            style.visibility !== "hidden"
+          );
+        });
 
       (focusables()[0] ?? panel).focus();
 
