@@ -388,6 +388,9 @@ export function BottomSheet({
   children: ReactNode;
 }) {
   const reduced = useReducedMotion();
+  const panelRef = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  useDialogFocus(panelRef, open);
 
   useEffect(() => {
     if (!open) return;
@@ -402,12 +405,7 @@ export function BottomSheet({
     <Portal>
       <AnimatePresence>
         {open && (
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={title}
-            className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4"
-          >
+          <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4">
             <m.button
               type="button"
               aria-label={`Close ${title}`}
@@ -419,6 +417,11 @@ export function BottomSheet({
               className="fixed inset-0 bg-black/65 backdrop-blur-xs"
             />
             <m.div
+              ref={panelRef}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby={titleId}
+              tabIndex={-1}
               onClick={(e) => e.stopPropagation()}
               initial={reduced ? false : { opacity: 0, y: 36 }}
               animate={{ opacity: 1, y: 0 }}
@@ -442,7 +445,10 @@ export function BottomSheet({
                       {subtitle}
                     </span>
                   ) : null}
-                  <h2 className="truncate font-display text-lg font-bold tracking-tight text-foreground">
+                  <h2
+                    id={titleId}
+                    className="truncate font-display text-lg font-bold tracking-tight text-foreground"
+                  >
                     {title}
                   </h2>
                 </div>
