@@ -120,7 +120,7 @@ describe("EditModal interaction feedback", () => {
 
     finish?.();
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-    expect(toast.success).toHaveBeenCalledWith("Saved");
+    expect(toast.success).toHaveBeenCalledWith("Client saved.");
   });
 
   it("keeps the editor open and reports a save failure", () => {
