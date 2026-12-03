@@ -1012,7 +1012,7 @@ function CommandDashboard() {
                 {globalScope !== "Personal" && (
                 <>
                 {/* Studio Card */}
-                <Glass className="flex flex-col justify-between gap-4 border border-white/10 lg:col-span-7">
+                <Glass className={`flex flex-col justify-between gap-4 border border-white/10 ${globalScope === "Studio" ? "lg:col-span-12" : "lg:col-span-7"}`}>
                   <div className="flex flex-col gap-3.5">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-2.5">
@@ -1104,7 +1104,7 @@ function CommandDashboard() {
                 {globalScope !== "Studio" && (
                 <>
                 {/* Personal Money Card */}
-                <Glass className="flex flex-col justify-between gap-4 border border-white/10 lg:col-span-5">
+                <Glass className={`flex flex-col justify-between gap-4 border border-white/10 ${globalScope === "Personal" ? "lg:col-span-12" : "lg:col-span-5"}`}>
                   <div className="flex flex-col gap-3.5">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-2.5">
@@ -1206,7 +1206,7 @@ function CommandDashboard() {
 
                 {/* Work & Portfolio Card */}
                 <Glass
-                  className="flex flex-col justify-between gap-4 md:col-span-2 lg:col-span-12"
+                  className="flex flex-col justify-between gap-4 border border-white/10 md:col-span-2 lg:col-span-12"
                   delay={60}
                 >
                   <div className="flex flex-col gap-3.5 lg:flex-row lg:items-center lg:gap-8">
