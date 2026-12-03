@@ -37,13 +37,13 @@ export function useDialogFocus(
       const focusables = () =>
         Array.from(panel.querySelectorAll<HTMLElement>(selector)).filter(
           (el) => {
-          const style = window.getComputedStyle(el);
-          return (
-            !el.hasAttribute("hidden") &&
-            el.getAttribute("aria-hidden") !== "true" &&
-            style.display !== "none" &&
-            style.visibility !== "hidden"
-          );
+            const style = window.getComputedStyle(el);
+            return (
+              !el.hasAttribute("hidden") &&
+              el.getAttribute("aria-hidden") !== "true" &&
+              style.display !== "none" &&
+              style.visibility !== "hidden"
+            );
           },
         );
 
