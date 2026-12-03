@@ -554,33 +554,62 @@ export class RothVanRepository {
       throw new Error("Invalid attachment data");
     }
 
-    const { payload: migratedPayload } = runVersionedSchemaMigrations(p);
-    const validated = migrateAndValidateDB(migratedPayload);
-    const backupMediaCount = isObject(p["mediaBlobs"])
-      ? Object.keys(p["mediaBlobs"]).length
-      : 0;
-    const restoredMedia = isObject(p["mediaBlobs"])
-      ? await restoreMediaBlobs(p["mediaBlobs"])
-      : 0;
-
-    if (isObject(p["uiPrefs"]) && typeof localStorage !== "undefined") {
-      for (const [k, val] of Object.entries(p["uiPrefs"])) {
-        if (typeof val === "string") {
-          try {
-            localStorage.setItem(k, val);
-          } catch {
-            /* ignore UI pref storage errors */
-          }
+    // Validate every attachment before writing to either IndexedDB database.
+    // Silently dropping malformed blobs would leave restored records pointing at
+    // attachments that were present in the backup but could not be recovered.
+    const mediaBlobs: Record<string, string> = {};
+    if (isObject(p["mediaBlobs"])) {
+      for (const [id, value] of Object.entries(p["mediaBlobs"])) {
+        if (
+          !id.trim() ||
+          typeof value !== "string" ||
+          !/^data:[^,\s]+,.+$/s.test(value)
+        ) {
+          throw new Error("Invalid attachment data");
         }
+        mediaBlobs[id] = value;
       }
-      await this.dexieDb.meta.put({ key: "uiPrefs", value: p["uiPrefs"] });
     }
 
+    const { payload: migratedPayload } = runVersionedSchemaMigrations(p);
+    const validated = migrateAndValidateDB(migratedPayload);
+    const backupMediaCount = Object.keys(mediaBlobs).length;
+
+    // Restore blobs first. If browser storage is unavailable or the media
+    // transaction fails, do not replace the current ledger snapshot.
+    const restoredMedia =
+      backupMediaCount > 0 ? await restoreMediaBlobs(mediaBlobs) : 0;
+    if (restoredMedia !== backupMediaCount) {
+      throw new Error("Could not restore all backup attachments");
+    }
+
+    // Commit the validated ledger before applying optional UI preferences.
+    // A failed ledger save must never leave the app's preferences half-restored.
     const saved = await this.saveSnapshot(validated, {
       action: "import",
       entity: "database",
       summary: `Restored backup v${validated.schemaVersion ?? SCHEMA_VERSION} (${restoredMedia} attachments)`,
     });
+
+    if (isObject(p["uiPrefs"])) {
+      if (typeof localStorage !== "undefined") {
+        for (const [k, val] of Object.entries(p["uiPrefs"])) {
+          if (typeof val === "string") {
+            try {
+              localStorage.setItem(k, val);
+            } catch {
+              /* ignore UI preference quota errors */
+            }
+          }
+        }
+      }
+      try {
+        await this.dexieDb.meta.put({ key: "uiPrefs", value: p["uiPrefs"] });
+      } catch {
+        /* UI preferences are optional; the restored ledger is already committed. */
+      }
+    }
+
     return { db: saved, restoredMedia, backupMediaCount };
   }
 

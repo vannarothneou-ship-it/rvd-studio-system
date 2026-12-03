@@ -225,6 +225,24 @@ describe("RothVanRepository over Dexie", () => {
     expect(savedTitles.has(second.title)).toBe(true);
   });
 
+  it("rejects malformed backup attachments before changing ledger data or UI preferences", async () => {
+    await repo.initialize();
+    const exported = await repo.exportBackupPayload();
+    const before = await repo.getSnapshot();
+    localStorage.setItem("rv-theme", "dark");
+
+    await expect(
+      repo.importBackupPayload({
+        ...exported.payload,
+        mediaBlobs: { "broken-attachment": "not-a-data-url" },
+        uiPrefs: { "rv-theme": "light" },
+      }),
+    ).rejects.toThrow("Invalid attachment data");
+
+    expect(localStorage.getItem("rv-theme")).toBe("dark");
+    expect(await repo.getSnapshot()).toEqual(before);
+  });
+
   it("blocks cloud restore when local changes are waiting to sync", async () => {
     await repo.initialize();
     repo.setSyncQueueActive(true);

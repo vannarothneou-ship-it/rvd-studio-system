@@ -129,6 +129,46 @@ describe("relationship-safe deletion", () => {
       expenses: [{ ...db.expenses[0]!, projectId }],
     };
     expect(projectDeleteBlocker(withExpense, projectId)).toContain("expenses");
+
+    const existingIncome = db.studioIncome?.[0];
+    if (existingIncome) {
+      expect(
+        projectDeleteBlocker({
+          ...db,
+          studioIncome: [{ ...existingIncome, projectId }],
+        }, projectId),
+      ).toContain("Studio Income");
+    }
+    expect(
+      projectDeleteBlocker({
+        ...db,
+        events: [{
+          id: "event-project",
+          title: "Client review",
+          date: "2026-12-03",
+          allDay: true,
+          scope: "Studio",
+          kind: "event",
+          projectId,
+          notes: "",
+        }],
+      }, projectId),
+    ).toContain("calendar events");
+    expect(
+      projectDeleteBlocker({
+        ...db,
+        notes: [{
+          id: "note-project",
+          title: "Project notes",
+          body: "Keep this context",
+          scope: "Studio",
+          pinned: false,
+          linkedProjectId: projectId,
+          createdAt: "2026-12-03T00:00:00.000Z",
+          updatedAt: "2026-12-03T00:00:00.000Z",
+        }],
+      }, projectId),
+    ).toContain("linked notes");
     expect(projectDeleteBlocker(db, "unlinked-project")).toBeNull();
   });
 
@@ -186,8 +226,34 @@ describe("relationship-safe deletion", () => {
     const noPaysDb = {
       ...db,
       payments: db.payments.filter((p) => p.invoiceId !== targetInv.id),
+      studioIncome: [
+        ...(db.studioIncome ?? []).filter(
+          (income) => income.invoiceId !== targetInv.id,
+        ),
+        {
+          id: "manual-income-invoice-delete",
+          invoiceId: targetInv.id,
+          date: "2026-12-03",
+          source: "Client Payment",
+          accountMethod: "Bank transfer",
+          description: "Manual invoice-linked income",
+          amount: 1,
+          currency: "USD" as const,
+          exchangeRate: 4100,
+          usdAmount: 1,
+        },
+      ],
     };
-    expect(invoiceDeleteBlocker(noPaysDb, targetInv.id)).toBeNull();
+    expect(invoiceDeleteBlocker(noPaysDb, targetInv.id)).toContain(
+      "linked Studio Income",
+    );
+    const noPaymentOrIncomeDb = {
+      ...noPaysDb,
+      studioIncome: (noPaysDb.studioIncome ?? []).filter(
+        (income) => income.invoiceId !== targetInv.id,
+      ),
+    };
+    expect(invoiceDeleteBlocker(noPaymentOrIncomeDb, targetInv.id)).toBeNull();
   });
 });
 

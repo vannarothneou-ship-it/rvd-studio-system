@@ -24,6 +24,15 @@ export function projectDeleteBlocker(db: DB, projectId: string): string | null {
   if (db.expenses.some((expense) => expense.projectId === projectId)) {
     return "This project has linked expenses. Keep it to preserve financial history.";
   }
+  if (db.studioIncome?.some((income) => income.projectId === projectId)) {
+    return "This project has linked Studio Income. Keep it to preserve financial history.";
+  }
+  if (db.events?.some((event) => event.projectId === projectId)) {
+    return "This project has linked calendar events. Reassign or remove them before deleting the project.";
+  }
+  if (db.notes?.some((note) => note.linkedProjectId === projectId)) {
+    return "This project has linked notes. Reassign or remove them before deleting the project.";
+  }
   return null;
 }
 
@@ -45,10 +54,16 @@ export function invoiceDeleteBlocker(db: DB, invoiceId: string): string | null {
   const count = db.payments.filter(
     (payment) => payment.invoiceId === invoiceId,
   ).length;
-  if (count === 0) return null;
+  const hasLinkedIncome = db.studioIncome?.some(
+    (income) => income.invoiceId === invoiceId,
+  ) ?? false;
+  if (count === 0 && !hasLinkedIncome) return null;
 
   const document = db.invoices.find((item) => item.id === invoiceId);
   const kind = (document?.kind ?? "Invoice").toLowerCase();
+  if (count === 0) {
+    return `This ${kind} has linked Studio Income. Reassign or remove the income record before deleting the document.`;
+  }
   const plural = count === 1 ? "" : "s";
   return `This ${kind} has ${count} recorded payment${plural}. Remove the payment${plural} first before deleting it.`;
 }
