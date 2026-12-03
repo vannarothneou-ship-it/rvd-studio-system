@@ -622,6 +622,7 @@ export function Sel({
   id,
   ariaLabel,
   ariaInvalid,
+  ariaDescribedBy,
   required,
 }: {
   value: string;
@@ -633,6 +634,7 @@ export function Sel({
   id?: string;
   ariaLabel?: string;
   ariaInvalid?: boolean;
+  ariaDescribedBy?: string;
   required?: boolean;
 }) {
   const normalized = useMemo(
@@ -724,6 +726,7 @@ export function Sel({
         role="combobox"
         aria-label={ariaLabel}
         aria-invalid={ariaInvalid || undefined}
+        aria-describedby={ariaDescribedBy}
         aria-required={required || undefined}
         aria-haspopup="listbox"
         aria-expanded={open}
