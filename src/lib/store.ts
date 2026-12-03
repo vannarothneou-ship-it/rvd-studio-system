@@ -3815,9 +3815,9 @@ export function postRecurringEntry(
       rate,
       true,
     );
+    const withExpense = saveExpense(db, exp);
     return {
-      ...db,
-      expenses: [exp, ...db.expenses],
+      ...withExpense,
       recurringEntries: nextEntries,
     };
   }
