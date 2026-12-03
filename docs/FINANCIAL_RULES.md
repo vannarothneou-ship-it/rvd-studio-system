@@ -70,3 +70,19 @@ This document records the calculation and integrity rules enforced by the financ
 - Preserve historical FX on unchanged expense edits and prevent duplicate IDs on update.
 - Exact minor-unit Partial/Paid boundary.
 - Reject acceptance/decline on unsent quotations, reverse terminal quotation responses, sent-to-draft rollback, and in-place document-kind changes.
+
+
+## Phase 3 — Read-only reconciliation
+
+- `reconcileFinancialLedger(db)` audits the canonical ledger snapshot and returns structured issues, severity counts, and record totals. It is read-only: it never edits, deletes, or silently repairs historical records.
+- The audit checks duplicate IDs within each record type, duplicate commercial document numbers, missing client/project/invoice references, payments attached to non-invoice documents, invalid payment/income/expense dates or money snapshots, and invoice overpayments.
+- Every invoice payment must have exactly one linked Studio Income mirror. The audit detects missing, duplicate, orphaned, and mismatched mirrors using the explicit `linkedPaymentId` field or the legacy `sinc-pay-<paymentId>` ID convention.
+- Project links on documents, Studio Income, and Studio expenses are checked against the current project collection. Personal expenses cannot be attributed to Studio projects.
+- Receivables are reported in integer USD minor units and derived from sent invoices only; quotations and unsent invoices are excluded.
+- Warnings (such as a historical missing client or reused document number) are distinguished from integrity errors. The report does not assume that every legacy warning can safely be repaired automatically.
+
+### Supabase persistence boundary
+
+- The app's current cloud-sync write path persists the canonical `rv_ledger_snapshots.snapshot` JSON document. The relational `rv_documents`, `rv_payments`, and `rv_transactions` tables in the initial migration are not the write boundary used by this snapshot adapter.
+- Therefore this phase does not add foreign keys or triggers to those shadow/relational tables: doing so would not protect the actual snapshot write path and could create a false sense of database enforcement.
+- Database-level financial constraints require a deliberate migration from snapshot persistence to normalized transactional writes (or a validated RPC that atomically validates and stores the full snapshot). No live Supabase data is modified by this audit.
