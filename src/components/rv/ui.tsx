@@ -351,7 +351,10 @@ export function Modal({
         )}
       >
         <div className="mb-4 flex items-center justify-between gap-2 border-b border-border pb-3">
-          <h2 id={titleId} className="font-display text-lg font-semibold tracking-[-0.03em] sm:text-xl">
+          <h2
+            id={titleId}
+            className="font-display text-lg font-semibold tracking-[-0.03em] sm:text-xl"
+          >
             {title}
           </h2>
           <button
@@ -557,7 +560,10 @@ export function SlideDrawer({
                         {subtitle}
                       </span>
                     ) : null}
-                    <h2 id={titleId} className="truncate font-display text-lg font-bold tracking-tight sm:text-xl">
+                    <h2
+                      id={titleId}
+                      className="truncate font-display text-lg font-bold tracking-tight sm:text-xl"
+                    >
                       {title}
                     </h2>
                   </div>
