@@ -64,7 +64,7 @@ describe("financial ledger reconciliation", () => {
       ...db.payments,
       { ...db.payments[0]!, id: "payment-orphan", invoiceId: "missing-invoice" },
     ];
-    db.studioIncome = db.studioIncome?.map((income) => ({
+    db.studioIncome = (db.studioIncome ?? []).map((income) => ({
       ...income, amount: 30,
     }));
     db.expenses = [{
