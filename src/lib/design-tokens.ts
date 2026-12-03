@@ -1,9 +1,8 @@
 /**
  * Centralized Design & Motion Tokens for RothVan Studio Ledger.
- * Adapted from Framer-design-analysis (design.md):
- * Near-pure black artboard (#090909), stepped charcoal surfaces (#141414 / #1c1c1c),
- * crisp white pill CTAs, single accent blue (#0099ff) for links/focus/selection,
- * and vibrant gradient spotlight cards used sparingly as showcase anchors.
+ * Editorial Studio OS tokens: neutral charcoal workspace, restrained blue interaction accent,
+ * crisp monochrome primary actions, semantic status colors, and solid balance surfaces.
+ * Shape and spacing use a compact 4px base with an 8px section rhythm.
  * Motion rule: animate `transform` and `opacity` only (150–260ms), respecting reduced motion.
  */
 
@@ -32,13 +31,13 @@ export const DESIGN_TOKENS = {
     spotlightCoral: "#ff5577",
   },
   radii: {
-    xs: "0.25rem", // 4px
-    sm: "0.375rem", // 6px
-    md: "0.625rem", // 10px
-    lg: "0.9375rem", // 15px
-    xl: "1.25rem", // 20px
-    xxl: "1.875rem", // 30px
-    pill: "100px",
+    xs: "0.25rem", // 4px — small indicators
+    sm: "0.375rem", // 6px — compact controls
+    md: "0.5rem", // 8px — fields and nested controls
+    lg: "0.75rem", // 12px — standard panels
+    xl: "1rem", // 16px — focused overlays
+    xxl: "1.25rem", // 20px — large sheets only
+    pill: "100px", // segmented controls and compact status
     full: "9999px",
   },
   blur: {
@@ -47,7 +46,7 @@ export const DESIGN_TOKENS = {
     strong: "24px",
   },
   spacing: {
-    baseUnitPx: 5,
+    baseUnitPx: 4, // 4px base; use 8px as the default section rhythm
     touchTargetMinPx: 44,
     mobileInputMinFontPx: 16,
     headerDesktopHeightPx: 56,
