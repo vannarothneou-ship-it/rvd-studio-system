@@ -656,7 +656,11 @@ export type CaseStudyBlockType =
   | "image"
   | "gallery"
   | "metrics"
-  | "quote";
+  | "quote"
+  | "eyebrow"
+  | "list"
+  | "tag"
+  | "stat";
 
 export interface CaseStudyBlock {
   id: string;
@@ -667,6 +671,7 @@ export interface CaseStudyBlock {
   showCaption?: boolean;
   mediaIds?: string[];
   stats?: { label: string; value: string }[];
+  listStyle?: "circle" | "outline" | "plain";
   align?: "left" | "center";
 }
 
