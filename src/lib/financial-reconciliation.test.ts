@@ -58,6 +58,31 @@ describe("financial ledger reconciliation", () => {
     });
   });
 
+  it("reports orphaned project clients but permits intentionally unassigned projects and documents", () => {
+    const db = fixture();
+    db.projects = [
+      ...db.projects,
+      { ...db.projects[0]!, id: "project-orphan", clientId: "missing-client" },
+      { ...db.projects[0]!, id: "project-unassigned", clientId: "" },
+    ];
+    db.invoices = [
+      ...db.invoices,
+      { ...db.invoices[0]!, id: "document-unassigned", no: "QT-002", clientId: "", projectId: "" },
+    ];
+
+    const result = reconcileFinancialLedger(db);
+    const orphanClientIssues = result.issues.filter(
+      (issue) => issue.code === "missing-client",
+    );
+
+    expect(orphanClientIssues).toHaveLength(1);
+    expect(orphanClientIssues[0]).toMatchObject({
+      severity: "warning",
+      entityType: "project",
+      entityId: "project-orphan",
+    });
+  });
+
   it("reports broken references, missing mirrors, and invalid expense records without mutating data", () => {
     const db = fixture();
     db.payments = [
