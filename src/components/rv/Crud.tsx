@@ -143,7 +143,7 @@ export function EditModal<T extends { id: string }>({
                 </h3>
               ) : null}
               <F
-                  label={f.required ? `${f.label} *` : f.label}
+                label={f.required ? `${f.label} *` : f.label}
                 className={
                   f.wide || f.type === "textarea" || f.type === "chips"
                     ? "col-span-2"
@@ -315,7 +315,7 @@ export function EditModal<T extends { id: string }>({
                     {f.hint}
                   </span>
                 ) : null}
-                </F>
+              </F>
             </div>
           );
         })}
