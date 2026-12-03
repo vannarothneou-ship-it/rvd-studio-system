@@ -701,6 +701,64 @@ export function CaseStudyBuilder({
     };
   };
 
+  const applyLayoutTemplate = (types: CaseStudyBlockType[]) => {
+    const nextBlocks = types.map((type) => buildNewBlock(type));
+    setDoc({ ...doc, blocks: nextBlocks });
+    setSelectedBlockId(nextBlocks[0]?.id ?? null);
+    toast.success("Layout applied to current page");
+  };
+
+  const cloneTemplateBlocks = (blocks: CaseStudyBlock[]) =>
+    blocks.map((block) => ({
+      ...block,
+      id: uid(),
+      ...(block.mediaIds ? { mediaIds: [...block.mediaIds] } : {}),
+      ...(block.stats ? { stats: block.stats.map((stat) => ({ ...stat })) } : {}),
+    }));
+
+  const saveCurrentTemplate = () => {
+    const name = window.prompt("Name this layout template")?.trim();
+    if (!name) return;
+    const nextTemplates = [
+      ...savedTemplates,
+      { id: uid(), name, blocks: cloneTemplateBlocks(doc.blocks) },
+    ];
+    setSavedTemplates(nextTemplates);
+    window.localStorage.setItem("rvd-case-study-templates", JSON.stringify(nextTemplates));
+    toast.success("Layout template saved");
+  };
+
+  const applySavedTemplate = (template: SavedCaseStudyTemplate) => {
+    const nextBlocks = cloneTemplateBlocks(template.blocks);
+    setDoc({ ...doc, blocks: nextBlocks });
+    setSelectedBlockId(nextBlocks[0]?.id ?? null);
+    toast.success("Saved layout applied");
+  };
+
+  const removeSavedTemplate = (templateId: string) => {
+    const nextTemplates = savedTemplates.filter((template) => template.id !== templateId);
+    setSavedTemplates(nextTemplates);
+    window.localStorage.setItem("rvd-case-study-templates", JSON.stringify(nextTemplates));
+  };
+
+  const buildPortfolioKit = () => {
+    const kit = [
+      { title: "Overview", types: ["header", "eyebrow", "paragraph", "image", "tag"] },
+      { title: "Visual System", types: ["header", "subheader", "list", "gallery", "stat"] },
+      { title: "Deliverables", types: ["header", "metrics", "paragraph", "list"] },
+    ] as { title: string; types: CaseStudyBlockType[] }[];
+    const currentPages = pages.map((page, index) =>
+      index === activePageIndex ? { ...page, blocks: doc.blocks } : page,
+    );
+    const kitPages = kit.map((page) => ({
+      id: uid(),
+      title: page.title,
+      blocks: page.types.map((type) => buildNewBlock(type)),
+    }));
+    setDoc({ ...doc, pages: [...currentPages, ...kitPages], blocks: doc.blocks });
+    toast.success("Three-page portfolio kit added");
+  };
+
   const updateBlock = (blockId: string, patch: Partial<CaseStudyBlock>) => {
     setDoc((prev) => {
       if (!prev) return prev;
