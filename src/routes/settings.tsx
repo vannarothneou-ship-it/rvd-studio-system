@@ -21,6 +21,7 @@ import {
   Upload,
 } from "lucide-react";
 import { Btn, F, Glass, PageHeader, Stat } from "@/components/rv/ui";
+import { ConfirmDialog } from "@/components/rv/ConfirmDialog";
 import { EditModal, nextCode, upsert, type Field } from "@/components/rv/Crud";
 import { KHQRCard } from "@/components/rv/KHQRCard";
 import {
@@ -135,6 +136,7 @@ function Page() {
     hasPreRestoreSnapshot(),
   );
   const [confirmReset, setConfirmReset] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const [rateDraft, setRateDraft] = useState(() => String(s.khrRate));
   const { isIOS, isInstalled } = usePWAInstall();
   const [webNotifSupport, setWebNotifSupport] = useState(() =>
@@ -545,29 +547,37 @@ function Page() {
   };
 
   const handleResetSampleData = async () => {
-    const snapshotSaved = savePreRestoreSnapshot();
-    const canUndo = snapshotSaved || hasPreRestoreSnapshot();
-    setCanUndoRestore(canUndo);
-    await resetDBAsync();
-    setConfirmReset(false);
-    void refreshHealth();
-    toast.message("Sample data restored.", {
-      ...(canUndo
-        ? {
-            action: {
-              label: "Undo",
-              onClick: () => {
-                if (restorePreRestoreSnapshot()) {
-                  void refreshHealth();
-                  toast.success("Restored previous database.");
-                } else {
-                  toast.error("Could not recover pre-reset snapshot.");
-                }
+    if (resetting) return;
+    setResetting(true);
+    try {
+      const snapshotSaved = savePreRestoreSnapshot();
+      const canUndo = snapshotSaved || hasPreRestoreSnapshot();
+      setCanUndoRestore(canUndo);
+      await resetDBAsync();
+      setConfirmReset(false);
+      void refreshHealth();
+      toast.message("Sample data restored.", {
+        ...(canUndo
+          ? {
+              action: {
+                label: "Undo",
+                onClick: () => {
+                  if (restorePreRestoreSnapshot()) {
+                    void refreshHealth();
+                    toast.success("Restored previous database.");
+                  } else {
+                    toast.error("Could not recover pre-reset snapshot.");
+                  }
+                },
               },
-            },
-          }
-        : {}),
-    });
+            }
+          : {}),
+      });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to reset sample data");
+    } finally {
+      setResetting(false);
+    }
   };
 
   const totalRecords =
@@ -756,36 +766,28 @@ function Page() {
               }}
             />
           </label>
-          {confirmReset ? (
-            <div className="flex w-full items-center gap-2">
-              <Btn
-                type="button"
-                variant="danger"
-                onClick={handleResetSampleData}
-                className="flex-1 justify-center"
-              >
-                <AlertTriangle className="h-4 w-4 shrink-0" />
-                <span>Confirm Reset</span>
-              </Btn>
-              <Btn
-                type="button"
-                onClick={() => setConfirmReset(false)}
-                className="justify-center px-3"
-              >
-                Cancel
-              </Btn>
-            </div>
-          ) : (
-            <Btn
-              type="button"
-              variant="danger"
-              onClick={() => setConfirmReset(true)}
-              className="w-full justify-center"
-            >
-              <RotateCcw className="h-4 w-4 shrink-0" />
-              <span>Reset Sample Data</span>
-            </Btn>
-          )}
+          <Btn
+            type="button"
+            variant="danger"
+            onClick={() => setConfirmReset(true)}
+            className="w-full justify-center"
+          >
+            <RotateCcw className="h-4 w-4 shrink-0" />
+            <span>Reset Sample Data</span>
+          </Btn>
+          <ConfirmDialog
+            open={confirmReset}
+            title="Reset sample data?"
+            description="This replaces the current sample workspace with the starter dataset. A pre-reset snapshot is saved when possible so you can undo the reset."
+            confirmLabel={resetting ? "Resetting…" : "Reset sample data"}
+            confirmDisabled={resetting}
+            cancelLabel="Keep current data"
+            destructive
+            onCancel={() => {
+              if (!resetting) setConfirmReset(false);
+            }}
+            onConfirm={() => void handleResetSampleData()}
+          />
         </div>
       </Glass>
 
