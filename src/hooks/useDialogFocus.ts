@@ -3,6 +3,9 @@ import { useEffect } from "react";
 /**
  * Give a portalled dialog initial focus, trap keyboard focus inside it, and
  * return focus to the element that opened it when the dialog closes.
+ *
+ * Portal content mounts after the first effect pass (to remain SSR-safe), so
+ * wait briefly for the panel ref instead of silently skipping focus setup.
  */
 export function useDialogFocus(
   ref: { readonly current: HTMLElement | null },
@@ -10,17 +13,25 @@ export function useDialogFocus(
 ) {
   useEffect(() => {
     if (!open) return;
+
     let cleanup: (() => void) | undefined;
-    const schedule = window.requestAnimationFrame
-      ? window.requestAnimationFrame.bind(window)
-      : (callback: FrameRequestCallback) =>
-          window.setTimeout(() => callback(0), 0);
-    const cancel = window.cancelAnimationFrame
-      ? window.cancelAnimationFrame.bind(window)
-      : window.clearTimeout.bind(window);
-    const frame = schedule(() => {
+    let attempts = 0;
+    let frame = 0;
+    const schedule = (callback: FrameRequestCallback) =>
+      window.requestAnimationFrame
+        ? window.requestAnimationFrame(callback)
+        : window.setTimeout(() => callback(0), 0);
+    const cancel = (handle: number) => {
+      if (window.cancelAnimationFrame) window.cancelAnimationFrame(handle);
+      else window.clearTimeout(handle);
+    };
+
+    const attach = () => {
       const panel = ref.current;
-      if (!panel) return;
+      if (!panel) {
+        if (attempts++ < 12) frame = schedule(attach);
+        return;
+      }
 
       const previous =
         document.activeElement instanceof HTMLElement
@@ -36,13 +47,13 @@ export function useDialogFocus(
       ].join(",");
       const focusables = () =>
         Array.from(panel.querySelectorAll<HTMLElement>(selector)).filter(
-          (el) => {
-            const style = window.getComputedStyle(el);
+          (element) => {
+            const style = window.getComputedStyle(element);
             return (
-              !el.hasAttribute("hidden") &&
-              el.getAttribute("aria-hidden") !== "true" &&
+              !element.closest("[hidden], [inert], [aria-hidden='true']") &&
               style.display !== "none" &&
-              style.visibility !== "hidden"
+              style.visibility !== "hidden" &&
+              !element.matches(":disabled")
             );
           },
         );
@@ -57,6 +68,7 @@ export function useDialogFocus(
           panel.focus();
           return;
         }
+
         const first = items[0];
         const last = items[items.length - 1];
         if (
@@ -81,7 +93,9 @@ export function useDialogFocus(
         panel.removeEventListener("keydown", onKeyDown);
         if (previous?.isConnected) previous.focus();
       };
-    });
+    };
+
+    frame = schedule(attach);
     return () => {
       cancel(frame);
       cleanup?.();
