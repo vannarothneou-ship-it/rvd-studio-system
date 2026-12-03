@@ -117,7 +117,6 @@ import {
   saveExpense,
   setDB,
   shortDate,
-  stampFxSnapshot,
   studioFinancialSummary,
   subCategoriesFor,
   today,
