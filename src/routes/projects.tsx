@@ -1956,7 +1956,6 @@ function Page() {
         }
       />
 
-
       <ProjectsWorkspaceNav active="client-projects" />
 
       <EditableBentoGrid
