@@ -21,9 +21,10 @@ export function useDialogFocus(
       const panel = ref.current;
       if (!panel) return;
 
-      const previous = document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
+      const previous =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
       const selector = [
         "button:not([disabled])",
         "a[href]",
@@ -55,10 +56,18 @@ export function useDialogFocus(
         }
         const first = items[0];
         const last = items[items.length - 1];
-        if (event.shiftKey && (document.activeElement === first || !panel.contains(document.activeElement))) {
+        if (
+          event.shiftKey &&
+          (document.activeElement === first ||
+            !panel.contains(document.activeElement))
+        ) {
           event.preventDefault();
           last.focus();
-        } else if (!event.shiftKey && (document.activeElement === last || !panel.contains(document.activeElement))) {
+        } else if (
+          !event.shiftKey &&
+          (document.activeElement === last ||
+            !panel.contains(document.activeElement))
+        ) {
           event.preventDefault();
           first.focus();
         }
