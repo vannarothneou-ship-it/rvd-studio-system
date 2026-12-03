@@ -109,9 +109,21 @@ export function reconcileFinancialLedger(
   const mirrorsByPayment = new Map<string, NonNullable<DB["studioIncome"]>>();
   const studioIncome = db.studioIncome ?? [];
 
+  for (const project of db.projects) {
+    if (project.clientId && !clientIds.has(project.clientId)) {
+      add(
+        "missing-client",
+        "warning",
+        "project",
+        project.id,
+        "Project references a client that no longer exists.",
+      );
+    }
+  }
+
   const documentNumbers = new Set<string>();
   for (const invoice of db.invoices) {
-    if (!clientIds.has(invoice.clientId)) {
+    if (invoice.clientId && !clientIds.has(invoice.clientId)) {
       add("missing-client", "warning", "document", invoice.id, "Document references a client that no longer exists.");
     }
     if (invoice.projectId && !projectIds.has(invoice.projectId)) {
