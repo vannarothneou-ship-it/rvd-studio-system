@@ -80,6 +80,8 @@ This document records the calculation and integrity rules enforced by the financ
 - Project links on documents, Studio Income, and Studio expenses are checked against the current project collection. Personal expenses cannot be attributed to Studio projects.
 - Receivables are reported in integer USD minor units and derived from sent invoices only; quotations and unsent invoices are excluded.
 - Warnings (such as a historical missing client or reused document number) are distinguished from integrity errors. The report does not assume that every legacy warning can safely be repaired automatically.
+- Payment-to-income mirror comparison also verifies the project attribution and historical exchange-rate snapshot, in addition to invoice, date, currency, and amount. A mismatch is reported for manual review; the audit never rewrites either record.
+- The Supabase push proxy rejects a snapshot whose embedded `schemaVersion` conflicts with the sync envelope version before making an upstream database request. Legacy callers that omit the embedded version remain compatible; the canonical repository snapshot continues to be versioned by the existing migration/adapter contract.
 
 ### Supabase persistence boundary
 
