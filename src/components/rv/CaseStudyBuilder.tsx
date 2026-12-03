@@ -1031,10 +1031,11 @@ export function CaseStudyBuilder({
                       <div className="flex flex-wrap gap-1.5">
                         {(
                           [
-                            ["sheet", "A4 Sheet"],
-                            ["social-4x5", "Social 4:5"],
-                            ["square-1x1", "1:1"],
-                            ["slide-16x9", "16:9"],
+                            ["sheet", "Vertical"],
+                            ["social-4x5", "Portrait 4:5"],
+                            ["square-1x1", "Square"],
+                            ["slide-16x9", "Horizontal"],
+                            ["story-9x16", "Story 9:16"],
                           ] as [CaseStudyAspect, string][]
                         ).map(([id, lbl]) => (
                           <button
@@ -1202,11 +1203,13 @@ export function CaseStudyBuilder({
               <div
                 className={cn(
                   "mx-auto overflow-hidden rounded-2xl border p-6 shadow-xl transition-colors sm:p-10",
-                  doc.aspect === "square-1x1"
-                    ? "max-w-xl"
-                    : doc.aspect === "social-4x5"
-                      ? "max-w-lg"
-                      : "max-w-3xl",
+                  doc.aspect === "story-9x16"
+                    ? "max-w-xs"
+                    : doc.aspect === "square-1x1"
+                      ? "max-w-xl"
+                      : doc.aspect === "social-4x5" || doc.aspect === "sheet"
+                        ? "max-w-lg"
+                        : "max-w-3xl",
                   themeClass,
                 )}
               >
