@@ -188,6 +188,14 @@ export const Route = createFileRoute("/")({
         content:
           "Today's studio focus, unified calendar, cash flow, AI receipt scanner, and design work.",
       },
+      {
+        property: "og:image",
+        content: "https://rvd-studio-system.vercel.app/og-image.png",
+      },
+      {
+        name: "twitter:image",
+        content: "https://rvd-studio-system.vercel.app/og-image.png",
+      },
     ],
   }),
   component: CommandDashboard,
@@ -1027,20 +1035,18 @@ function CommandDashboard() {
             title: "Workspaces · Studio, Money & Work",
             defaultSpan: 12,
             render: () => (
-              <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-3">
+              <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-12">
                 {/* 1. Studio Card */}
-                <Glass className="flex flex-col justify-between gap-4">
+                <Glass className="flex flex-col justify-between gap-4 lg:col-span-7">
                   <div className="flex flex-col gap-3.5">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-2.5">
-                        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-accent-blue/30 bg-accent-blue/12 text-accent-blue">
-                          <Briefcase className="h-4 w-4" />
-                        </span>
+                        <Briefcase className="h-4 w-4 shrink-0 text-muted-foreground" />
                         <div className="min-w-0">
                           <h2 className="truncate font-display text-lg font-semibold leading-tight tracking-[-0.025em]">
                             Studio
                           </h2>
-                          <p className="hidden text-[0.7rem] text-muted-foreground sm:block">
+                          <p className="text-xs text-muted-foreground">
                             Clients, invoices &amp; projects
                           </p>
                         </div>
@@ -1120,18 +1126,16 @@ function CommandDashboard() {
                 </Glass>
 
                 {/* 2. Personal Money Card */}
-                <Glass className="flex flex-col justify-between gap-4">
+                <Glass className="flex flex-col justify-between gap-4 lg:col-span-5">
                   <div className="flex flex-col gap-3.5">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-2.5">
-                        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-positive/35 bg-positive/15 text-positive">
-                          <Wallet className="h-4 w-4" />
-                        </span>
+                        <Wallet className="h-4 w-4 shrink-0 text-muted-foreground" />
                         <div className="min-w-0">
                           <h2 className="truncate font-display text-lg font-semibold leading-tight tracking-[-0.025em]">
                             Personal Money
                           </h2>
-                          <p className="hidden text-[0.7rem] text-muted-foreground sm:block">
+                          <p className="text-xs text-muted-foreground">
                             Debit, Credit &amp; daily spending
                           </p>
                         </div>
@@ -1222,20 +1226,18 @@ function CommandDashboard() {
 
                 {/* 3. Work & Portfolio Card */}
                 <Glass
-                  className="flex flex-col justify-between gap-4"
+                  className="flex flex-col justify-between gap-4 lg:col-span-12"
                   delay={60}
                 >
-                  <div className="flex flex-col gap-3.5">
-                    <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-col gap-3.5 lg:flex-row lg:items-center lg:gap-8">
+                    <div className="flex items-center justify-between gap-2 lg:min-w-[220px]">
                       <div className="flex min-w-0 items-center gap-2.5">
-                        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-accent-blue/30 bg-accent-blue/12 text-accent-blue">
-                          <Layers3 className="h-4 w-4" />
-                        </span>
+                        <Layers3 className="h-4 w-4 shrink-0 text-muted-foreground" />
                         <div className="min-w-0">
                           <h2 className="truncate font-display text-lg font-semibold leading-tight tracking-[-0.025em]">
                             Work &amp; Portfolio
                           </h2>
-                          <p className="hidden text-[0.7rem] text-muted-foreground sm:block">
+                          <p className="text-xs text-muted-foreground">
                             Tasks, calendar &amp; artwork archive
                           </p>
                         </div>
@@ -1248,7 +1250,7 @@ function CommandDashboard() {
                       </Link>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-3 border-t border-border/70 pt-3.5">
+                    <div className="grid grid-cols-2 gap-3 border-t border-border/70 pt-3.5 sm:grid-cols-4 lg:flex-1 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
                       <Stat
                         icon={CheckCircle2}
                         label="Done"
@@ -1273,7 +1275,7 @@ function CommandDashboard() {
                     </div>
                   </div>
 
-                  <div className="mt-auto flex flex-col gap-3">
+                  <div className="mt-auto flex flex-col gap-3 lg:w-[280px]">
                     <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
