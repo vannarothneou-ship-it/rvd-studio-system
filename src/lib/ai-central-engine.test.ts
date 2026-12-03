@@ -279,7 +279,9 @@ describe("ai-central-engine", () => {
     });
 
     const queue = getTodayActionQueue(db, "2026-11-19");
-    const quote = queue.find((item) => item.kind === "quote" && item.invoiceId === "quote-1");
+    const quote = queue.find(
+      (item) => item.kind === "quote" && item.invoiceId === "quote-1",
+    );
 
     expect(quote).toBeDefined();
     if (quote?.kind !== "quote") return;
