@@ -970,9 +970,7 @@ function CommandDashboard() {
 
             <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
               <div className="min-w-0 border-l-2 border-accent-blue pl-3">
-                <p className="text-xs text-muted-foreground">
-                  Active projects
-                </p>
+                <p className="text-xs text-muted-foreground">Active projects</p>
                 <p className="font-num mt-1 text-2xl font-semibold tracking-tight text-foreground">
                   {studioActiveProjects}
                 </p>
@@ -992,9 +990,7 @@ function CommandDashboard() {
                 </p>
               </div>
               <div className="min-w-0 border-l-2 border-border pl-3">
-                <p className="text-xs text-muted-foreground">
-                  Work completed
-                </p>
+                <p className="text-xs text-muted-foreground">Work completed</p>
                 <p className="font-num mt-1 text-2xl font-semibold tracking-tight text-foreground">
                   {output.workCompleted}
                 </p>
@@ -1015,7 +1011,6 @@ function CommandDashboard() {
               </div>
             </div>
           </div>
-
         </div>
       </section>
 
