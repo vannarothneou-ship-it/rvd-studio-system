@@ -746,7 +746,9 @@ export function CaseStudyBuilder({
               )}
             >
               <div className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/70 bg-muted/35 p-3">
+                <div className="space-y-2">
+                  <p className="label-mono">Page Setup</p>
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/70 bg-muted/35 p-3">
                   <div className="space-y-1.5">
                     <span className="label-mono block">Theme</span>
                     <div className="flex flex-wrap gap-1.5">
@@ -801,6 +803,7 @@ export function CaseStudyBuilder({
                       ))}
                     </div>
                   </div>
+                  </div>
                 </div>
 
                 {/* Dropzone / Auto Template Builder */}
@@ -825,7 +828,7 @@ export function CaseStudyBuilder({
                   />
                 </div>
 
-                {/* Draggable Block Palette */}
+                {/* Quick Block Palette */}
                 <div>
                   <p className="label-mono mb-2">
                     Drag onto canvas or click to add block
