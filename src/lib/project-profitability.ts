@@ -63,6 +63,7 @@ export function calculateProjectProfitability(
     acceptedQuotes.set(doc.projectId, (acceptedQuotes.get(doc.projectId) ?? 0) + usdMinor);
   }
 
+  const countedPaymentIds = new Set<string>();
   const rows = db.projects.map((project): ProjectProfitabilityRow => {
     const projectInvoices = db.invoices.filter(
       (doc) => isInvoice(doc) && doc.projectId === project.id && doc.sent,
@@ -78,7 +79,11 @@ export function calculateProjectProfitability(
         toUSD(total, invoice.currency, invoice.exchangeRate ?? rate),
         "USD",
       );
-      const payments = db.payments.filter((payment) => payment.invoiceId === invoice.id);
+      const payments = db.payments.filter((payment) => {
+        if (payment.invoiceId !== invoice.id || countedPaymentIds.has(payment.id)) return false;
+        countedPaymentIds.add(payment.id);
+        return true;
+      });
       const paid = payments.reduce(
         (sum, payment) => sum + toMinorUnits(recordToUSD(payment, invoice.exchangeRate ?? rate), "USD"),
         0,
