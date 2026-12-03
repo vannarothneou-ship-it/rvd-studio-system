@@ -663,6 +663,7 @@ export interface CaseStudyBlock {
   title?: string;
   text?: string;
   caption?: string;
+  showCaption?: boolean;
   mediaIds?: string[];
   stats?: { label: string; value: string }[];
   align?: "left" | "center";
@@ -676,6 +677,7 @@ export interface CaseStudyDoc {
   subtitle: string;
   projectGroup: string;
   designType: string;
+  preparedBy?: string;
   theme: CaseStudyTheme;
   aspect: CaseStudyAspect;
   blocks: CaseStudyBlock[];

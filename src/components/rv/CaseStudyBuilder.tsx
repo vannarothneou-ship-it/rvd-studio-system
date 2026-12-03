@@ -9,17 +9,12 @@ import {
   useSensor,
   useSensors,
   type DragEndEvent,
-  type DragOverEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
 import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
-  AlignCenter,
-  AlignLeft,
-  ArrowDown,
-  ArrowUp,
   Copy,
   Download,
   FileText,
@@ -29,16 +24,17 @@ import {
   Image as ImageIcon,
   LayoutGrid,
   Minus,
+  Plus,
   Quote,
   Sparkles,
   Trash2,
   Type,
   X,
 } from "lucide-react";
-import { Btn, F, SlidingTabs, Portal } from "@/components/rv/ui";
+import { Btn, SlidingTabs, Portal } from "@/components/rv/ui";
 import { DesignMediaUploader } from "@/components/rv/DesignMediaTools";
 import { downloadCaseStudy } from "@/lib/case-study-export";
-import { loadMediaBlob } from "@/lib/media-store";
+import { deleteMediaBlob, loadMediaBlob } from "@/lib/media-store";
 import {
   autoBuildCaseStudy,
   uid,
@@ -189,167 +185,32 @@ function DraggableAssetChip({
   );
 }
 
-function SortableBlockCard({
-  block,
-  index,
-  selected,
-  isOverTarget,
-  isAssetDrag,
-  children,
-  onSelect,
-  onMoveUp,
-  onMoveDown,
-  onRemove,
-  canMoveUp,
-  canMoveDown,
-}: {
-  block: CaseStudyBlock;
-  index: number;
-  selected: boolean;
-  isOverTarget: boolean;
-  isAssetDrag: boolean;
-  children: ReactNode;
-  onSelect: () => void;
-  onMoveUp: () => void;
-  onMoveDown: () => void;
-  onRemove: () => void;
-  canMoveUp: boolean;
-  canMoveDown: boolean;
+function CanvasSortableBlock({ block, index, selected, children, onSelect, onDuplicate, onRemove, onToggleCaption, onSwitchLayout }: {
+  block: CaseStudyBlock; index: number; selected: boolean; children: ReactNode;
+  onSelect: () => void; onDuplicate: () => void; onRemove: () => void; onToggleCaption: () => void; onSwitchLayout: () => void;
 }) {
-  const {
-    attributes,
-    listeners,
-    setNodeRef: setDragRef,
-    transform,
-    isDragging,
-  } = useDraggable({
-    id: `block-${block.id}`,
-    data: {
-      kind: "block",
-      blockId: block.id,
-      index,
-      type: block.type,
-    } satisfies DragPayload,
+  const { attributes, listeners, setNodeRef: setDragRef, transform, isDragging } = useDraggable({
+    id: `block-${block.id}`, data: { kind: "block", blockId: block.id, index, type: block.type } satisfies DragPayload,
   });
-
   const { setNodeRef: setDropRef, isOver } = useDroppable({
-    id: `slot-${block.id}`,
-    data: {
-      kind: "block-slot",
-      blockId: block.id,
-      blockType: block.type,
-      index,
-    },
+    id: `slot-${block.id}`, data: { kind: "block-slot", blockId: block.id, index, blockType: block.type },
   });
-
-  const acceptsAsset = block.type === "image" || block.type === "gallery";
-  const showLine = (isOver || isOverTarget) && !(isAssetDrag && acceptsAsset);
-  const showAssetRing = isAssetDrag && (isOver || isOverTarget) && acceptsAsset;
-
-  return (
-    <div
-      ref={setDropRef}
-      id={`cs-editor-block-${block.id}`}
-      onClick={onSelect}
-      style={{
-        transform: transform ? CSS.Translate.toString(transform) : undefined,
-      }}
-      className={cn(
-        "relative rounded-2xl border bg-card/70 p-3 transition-all",
-        selected
-          ? "border-primary/70 ring-1 ring-primary/30"
-          : "border-border/80",
-        isDragging && "z-10 opacity-40 shadow-lg",
-        showAssetRing && "border-primary bg-primary/10 ring-2 ring-primary/45",
-      )}
-    >
-      {showLine && (
-        <div className="pointer-events-none absolute -top-1.5 inset-x-3 h-1 rounded-full bg-primary shadow-[0_0_10px_var(--primary)]" />
-      )}
-
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
-          <button
-            ref={setDragRef}
-            type="button"
-            {...listeners}
-            {...attributes}
-            aria-label={`Drag to reorder block ${index + 1}`}
-            title="Drag to reorder"
-            className="grid h-7 w-7 cursor-grab touch-none place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground active:cursor-grabbing"
-          >
-            <GripVertical className="h-3.5 w-3.5" />
-          </button>
-          <span className="font-num text-[0.68rem] font-semibold uppercase tracking-wider text-primary">
-            {index + 1}. {block.type}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onMoveUp();
-            }}
-            disabled={!canMoveUp}
-            aria-label="Move block up"
-            className="grid h-7 w-7 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-30"
-          >
-            <ArrowUp className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onMoveDown();
-            }}
-            disabled={!canMoveDown}
-            aria-label="Move block down"
-            className="grid h-7 w-7 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-30"
-          >
-            <ArrowDown className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onRemove();
-            }}
-            aria-label="Delete block"
-            className="grid h-7 w-7 place-items-center rounded-lg text-muted-foreground hover:bg-destructive/15 hover:text-destructive"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      </div>
-
-      {children}
-    </div>
-  );
+  const setRefs = (node: HTMLDivElement | null) => { setDragRef(node); setDropRef(node); };
+  return <div ref={setRefs} onClick={onSelect} style={{ transform: transform ? CSS.Translate.toString(transform) : undefined }}
+    className={cn("group/canvas-block relative rounded-xl border border-transparent transition-colors hover:border-current/20", selected && "border-primary/45 ring-1 ring-primary/20", isOver && "border-primary/70 bg-primary/5", isDragging && "z-20 opacity-35")}>
+    <div data-export-ignore className="absolute right-2 top-2 z-20 flex items-center gap-1 rounded-lg border border-border bg-card/95 p-1 opacity-0 shadow-lg transition-opacity group-hover/canvas-block:opacity-100 group-focus-within/canvas-block:opacity-100">
+      <button type="button" {...listeners} {...attributes} aria-label={`Drag block ${index + 1}`} className="grid h-7 w-7 cursor-grab touch-none place-items-center rounded-md text-muted-foreground hover:bg-accent"><GripVertical className="h-3.5 w-3.5" /></button>
+      <button type="button" onClick={(e) => { e.stopPropagation(); onDuplicate(); }} aria-label="Duplicate block" className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-accent"><Copy className="h-3.5 w-3.5" /></button>
+      {(block.type === "image" || block.type === "gallery") && <>
+        <button type="button" onClick={(e) => { e.stopPropagation(); onToggleCaption(); }} aria-label="Toggle caption" className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-accent"><Type className="h-3.5 w-3.5" /></button>
+        <button type="button" onClick={(e) => { e.stopPropagation(); onSwitchLayout(); }} aria-label="Switch image layout" title={block.type === "image" ? "Switch to 2-Up Grid" : "Switch to Full Width"} className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-accent">{block.type === "image" ? <LayoutGrid className="h-3.5 w-3.5" /> : <ImageIcon className="h-3.5 w-3.5" />}</button>
+      </>}
+      <button type="button" onClick={(e) => { e.stopPropagation(); onRemove(); }} aria-label="Delete block" className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-destructive/15 hover:text-destructive"><Trash2 className="h-3.5 w-3.5" /></button>
+    </div>{children}</div>;
 }
-
 function CanvasTailDropzone({ active }: { active: boolean }) {
-  const { setNodeRef, isOver } = useDroppable({
-    id: "slot-tail",
-    data: { kind: "tail" },
-  });
-
-  return (
-    <div
-      ref={setNodeRef}
-      className={cn(
-        "flex items-center justify-center rounded-2xl border border-dashed py-3 text-xs transition-colors",
-        isOver
-          ? "border-primary bg-primary/15 text-primary"
-          : active
-            ? "border-primary/45 bg-muted/35 text-muted-foreground"
-            : "border-border/60 bg-muted/20 text-muted-foreground/75",
-      )}
-    >
-      Drop a block here to append at end
-    </div>
-  );
+  const { setNodeRef, isOver } = useDroppable({ id: "slot-tail", data: { kind: "tail" } });
+  return <div ref={setNodeRef} className={cn("flex min-h-10 items-center justify-center rounded-lg border border-dashed text-xs", isOver ? "border-primary bg-primary/10 text-primary" : active ? "border-primary/45 text-muted-foreground" : "border-current/15 text-muted-foreground/70")}>Drop to append</div>;
 }
 
 export function CaseStudyBuilder({
@@ -371,7 +232,7 @@ export function CaseStudyBuilder({
   const [mobilePane, setMobilePane] = useState<"edit" | "preview">("edit");
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null);
   const [activeDrag, setActiveDrag] = useState<DragPayload | null>(null);
-  const [overSlotId, setOverSlotId] = useState<string | null>(null);
+  const [insertAtIndex, setInsertAtIndex] = useState<number | null>(null);
   const [exporting, setExporting] = useState<"png" | "jpeg" | "pdf" | null>(
     null,
   );
@@ -393,6 +254,10 @@ export function CaseStudyBuilder({
     const baseMedia = [...item.media];
     setMedia(baseMedia);
     const nextDoc = existingDoc ? { ...existingDoc } : autoBuildCaseStudy(item);
+    const assetCount = baseMedia.length;
+    nextDoc.blocks = nextDoc.blocks.map((block) => block.type === "metrics"
+      ? { ...block, stats: (block.stats ?? []).map((stat) => stat.label.toLowerCase() === "assets" ? { ...stat, value: `${assetCount} pcs` } : stat) }
+      : block);
     setDoc(nextDoc);
     setSelectedBlockId(nextDoc.blocks[0]?.id ?? null);
   }, [item, existingDoc]);
@@ -471,7 +336,7 @@ export function CaseStudyBuilder({
         stats: [
           { label: "Client", value: doc.projectGroup || "RothVan" },
           { label: "Discipline", value: doc.designType },
-          { label: "Assets", value: `${item.artworkCount} pcs` },
+          { label: "Assets", value: `${media.length} pcs` },
         ],
       };
     }
@@ -500,16 +365,16 @@ export function CaseStudyBuilder({
   };
 
   const updateBlock = (blockId: string, patch: Partial<CaseStudyBlock>) => {
-    setDoc((prev) =>
-      prev
-        ? {
-            ...prev,
-            blocks: prev.blocks.map((b) =>
-              b.id === blockId ? { ...b, ...patch } : b,
-            ),
-          }
-        : prev,
-    );
+    setDoc((prev) => {
+      if (!prev) return prev;
+      const target = prev.blocks.find((block) => block.id === blockId);
+      return {
+        ...prev,
+        ...(target?.type === "header" && patch.title !== undefined ? { title: patch.title } : {}),
+        ...(target?.type === "header" && patch.text !== undefined ? { subtitle: patch.text } : {}),
+        blocks: prev.blocks.map((block) => block.id === blockId ? { ...block, ...patch } : block),
+      };
+    });
   };
 
   const moveBlock = (idx: number, dir: -1 | 1) => {
@@ -524,13 +389,18 @@ export function CaseStudyBuilder({
   };
 
   const removeBlock = (blockId: string) => {
-    setDoc((prev) =>
-      prev
-        ? { ...prev, blocks: prev.blocks.filter((b) => b.id !== blockId) }
-        : prev,
-    );
+    setDoc((prev) => prev ? { ...prev, blocks: prev.blocks.filter((b) => b.id !== blockId) } : prev);
   };
-
+  const duplicateBlock = (blockId: string) => setDoc((prev) => {
+    if (!prev) return prev;
+    const index = prev.blocks.findIndex((block) => block.id === blockId);
+    if (index < 0) return prev;
+    const source = prev.blocks[index]!;
+    const copy: CaseStudyBlock = { ...source, id: uid(), ...(source.mediaIds ? { mediaIds: [...source.mediaIds] } : {}), ...(source.stats ? { stats: source.stats.map((stat) => ({ ...stat })) } : {}) };
+    return { ...prev, blocks: insertCaseStudyBlockAt(prev.blocks, copy, index + 1) };
+  });
+  const toggleBlockCaption = (blockId: string) => setDoc((prev) => prev ? { ...prev, blocks: prev.blocks.map((block) => block.id === blockId ? { ...block, showCaption: block.showCaption === false } : block) } : prev);
+  const switchImageLayout = (blockId: string) => setDoc((prev) => prev ? { ...prev, blocks: prev.blocks.map((block) => block.id !== blockId ? block : block.type === "image" ? { ...block, type: "gallery", mediaIds: (block.mediaIds ?? []).slice(0, 2) } : block.type === "gallery" ? { ...block, type: "image", mediaIds: (block.mediaIds ?? []).slice(0, 1) } : block) } : prev);
   const addBlock = (type: CaseStudyBlockType, atIndex?: number) => {
     const fresh = buildNewBlock(type);
     setDoc((prev) =>
@@ -545,12 +415,23 @@ export function CaseStudyBuilder({
         : prev,
     );
     setSelectedBlockId(fresh.id);
+    setInsertAtIndex(null);
+  };
+
+  const addAssetBlock = (asset: DesignMedia) => {
+    const fresh: CaseStudyBlock = { id: uid(), type: "image", mediaIds: [asset.id], caption: asset.name.replace(/\\.[^.]+$/, "") };
+    setDoc((prev) => prev ? { ...prev, blocks: [...prev.blocks, fresh] } : prev);
+    setSelectedBlockId(fresh.id);
   };
 
   const handleMediaChange = (nextMedia: DesignMedia[]) => {
     const prevIds = new Set(media.map((m) => m.id));
     const newlyAdded = nextMedia.filter((m) => !prevIds.has(m.id));
     setMedia(nextMedia);
+    const assetCount = nextMedia.length;
+    setDoc((prev) => prev ? { ...prev, blocks: prev.blocks.map((block) => block.type === "metrics"
+      ? { ...block, stats: (block.stats ?? []).map((stat) => stat.label.toLowerCase() === "assets" ? { ...stat, value: `${assetCount} pcs` } : stat) }
+      : block) } : prev);
 
     if (newlyAdded.length > 0) {
       const addedImgs = newlyAdded.filter((m) => m.kind === "image");
@@ -598,8 +479,18 @@ export function CaseStudyBuilder({
     }
   };
 
+  const removeAsset = (assetId: string) => {
+    const nextMedia = media.filter((asset) => asset.id !== assetId);
+    handleMediaChange(nextMedia);
+    void deleteMediaBlob(assetId);
+  };
+
   const handleAutoArrange = () => {
     const rebuilt = autoBuildCaseStudy({ ...item, media }, doc);
+    const assetCount = media.length;
+    rebuilt.blocks = rebuilt.blocks.map((block) => block.type === "metrics"
+      ? { ...block, stats: (block.stats ?? []).map((stat) => stat.label.toLowerCase() === "assets" ? { ...stat, value: `${assetCount} pcs` } : stat) }
+      : block);
     setDoc(rebuilt);
     setSelectedBlockId(rebuilt.blocks[0]?.id ?? null);
     toast.success("Re-generated Case Study template from uploaded files");
@@ -608,10 +499,6 @@ export function CaseStudyBuilder({
   const handleDragStart = (event: DragStartEvent) => {
     const payload = event.active.data.current as DragPayload | undefined;
     if (payload) setActiveDrag(payload);
-  };
-
-  const handleDragOver = (event: DragOverEvent) => {
-    setOverSlotId(event.over ? String(event.over.id) : null);
   };
 
   const handleDragEnd = (event: DragEndEvent) => {
@@ -626,8 +513,6 @@ export function CaseStudyBuilder({
       | undefined;
 
     setActiveDrag(null);
-    setOverSlotId(null);
-
     if (!payload || !overData) return;
 
     if (payload.kind === "block") {
@@ -662,6 +547,13 @@ export function CaseStudyBuilder({
           : doc.blocks.length;
       addBlock(payload.blockType, insertIdx);
       toast.success(`Inserted ${payload.label} block`);
+      return;
+    }
+
+    if (payload.kind === "asset" && overData.kind === "tail") {
+      const fresh: CaseStudyBlock = { id: uid(), type: "image", mediaIds: [payload.mediaId], caption: payload.name.replace(/\.[^.]+$/, "") };
+      setDoc((prev) => prev ? { ...prev, blocks: [...prev.blocks, fresh] } : prev);
+      setSelectedBlockId(fresh.id);
       return;
     }
 
@@ -715,16 +607,6 @@ export function CaseStudyBuilder({
     } catch {
       toast.error("Clipboard unavailable");
     }
-  };
-
-  const focusBlockInEditor = (blockId: string) => {
-    setSelectedBlockId(blockId);
-    setMobilePane("edit");
-    setTimeout(() => {
-      document
-        .getElementById(`cs-editor-block-${blockId}`)
-        ?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    }, 30);
   };
 
   const imageFiles = media.filter((m) => m.kind === "image");
@@ -857,44 +739,22 @@ export function CaseStudyBuilder({
           sensors={sensors}
           collisionDetection={closestCenter}
           onDragStart={handleDragStart}
-          onDragOver={handleDragOver}
           onDragEnd={handleDragEnd}
-          onDragCancel={() => {
-            setActiveDrag(null);
-            setOverSlotId(null);
-          }}
+          onDragCancel={() => setActiveDrag(null)}
         >
           <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-12">
-            {/* Left Pane: Settings + File Dropzone + Drag Palette + Sortable Stack */}
+            {/* Left Dock: Page Setup, Asset Tray and Block Palette */}
             <div
+              data-export-ignore
               className={cn(
-                "min-h-0 overflow-y-auto border-border/80 p-4 lg:col-span-5 lg:border-r",
+                "min-h-0 overflow-y-auto border-border/80 p-3 lg:col-span-4 lg:border-r",
                 mobilePane === "preview" ? "hidden lg:block" : "block",
               )}
             >
               <div className="space-y-4">
-                <div className="grid grid-cols-2 gap-2.5">
-                  <F label="Case Study Title" className="col-span-2">
-                    <input
-                      className="field text-base font-semibold sm:text-xs"
-                      value={doc.title}
-                      onChange={(e) =>
-                        setDoc({ ...doc, title: e.target.value })
-                      }
-                    />
-                  </F>
-                  <F label="Subtitle / Client & Scope" className="col-span-2">
-                    <input
-                      className="field text-base sm:text-xs"
-                      value={doc.subtitle}
-                      onChange={(e) =>
-                        setDoc({ ...doc, subtitle: e.target.value })
-                      }
-                    />
-                  </F>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/70 bg-muted/35 p-3">
+                <div className="space-y-2">
+                  <p className="label-mono">Page Setup</p>
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/70 bg-muted/35 p-3">
                   <div className="space-y-1.5">
                     <span className="label-mono block">Theme</span>
                     <div className="flex flex-wrap gap-1.5">
@@ -949,6 +809,7 @@ export function CaseStudyBuilder({
                       ))}
                     </div>
                   </div>
+                  </div>
                 </div>
 
                 {/* Dropzone / Auto Template Builder */}
@@ -970,10 +831,11 @@ export function CaseStudyBuilder({
                     compact
                     media={media}
                     onChange={handleMediaChange}
+                    hideMediaList
                   />
                 </div>
 
-                {/* Draggable Block Palette */}
+                {/* Quick Block Palette */}
                 <div>
                   <p className="label-mono mb-2">
                     Drag onto canvas or click to add block
@@ -991,209 +853,16 @@ export function CaseStudyBuilder({
                   </div>
                 </div>
 
-                {/* Sortable / Editable Block Stack */}
-                <div className="space-y-2.5">
-                  {doc.blocks.map((block, idx) => (
-                    <SortableBlockCard
-                      key={block.id}
-                      block={block}
-                      index={idx}
-                      selected={selectedBlockId === block.id}
-                      isOverTarget={overSlotId === `slot-${block.id}`}
-                      isAssetDrag={activeDrag?.kind === "asset"}
-                      onSelect={() => setSelectedBlockId(block.id)}
-                      onMoveUp={() => moveBlock(idx, -1)}
-                      onMoveDown={() => moveBlock(idx, 1)}
-                      onRemove={() => removeBlock(block.id)}
-                      canMoveUp={idx > 0}
-                      canMoveDown={idx < doc.blocks.length - 1}
-                    >
-                      {(block.type === "header" ||
-                        block.type === "subheader") && (
-                        <div className="space-y-2">
-                          <div className="flex items-center gap-1.5">
-                            <input
-                              className="field flex-1 text-base font-semibold sm:text-xs"
-                              placeholder={
-                                block.type === "header"
-                                  ? "Header title"
-                                  : "Subheader"
-                              }
-                              value={block.title ?? ""}
-                              onChange={(e) =>
-                                updateBlock(block.id, { title: e.target.value })
-                              }
-                            />
-                            {block.type === "header" && (
-                              <div className="flex shrink-0 items-center rounded-xl border border-border bg-muted/40 p-0.5">
-                                <button
-                                  type="button"
-                                  aria-label="Align header left"
-                                  onClick={() =>
-                                    updateBlock(block.id, { align: "left" })
-                                  }
-                                  className={cn(
-                                    "grid h-7 w-7 place-items-center rounded-lg",
-                                    (block.align ?? "left") === "left"
-                                      ? "bg-primary text-primary-foreground"
-                                      : "text-muted-foreground hover:text-foreground",
-                                  )}
-                                >
-                                  <AlignLeft className="h-3.5 w-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  aria-label="Align header center"
-                                  onClick={() =>
-                                    updateBlock(block.id, { align: "center" })
-                                  }
-                                  className={cn(
-                                    "grid h-7 w-7 place-items-center rounded-lg",
-                                    block.align === "center"
-                                      ? "bg-primary text-primary-foreground"
-                                      : "text-muted-foreground hover:text-foreground",
-                                  )}
-                                >
-                                  <AlignCenter className="h-3.5 w-3.5" />
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                          <input
-                            className="field text-base sm:text-xs"
-                            placeholder={
-                              block.type === "header"
-                                ? "Subheadline / scope"
-                                : "Eyebrow label (optional)"
-                            }
-                            value={block.text ?? ""}
-                            onChange={(e) =>
-                              updateBlock(block.id, { text: e.target.value })
-                            }
-                          />
-                        </div>
-                      )}
-
-                      {block.type === "paragraph" && (
-                        <textarea
-                          className="field min-h-20 text-base sm:text-xs"
-                          value={block.text ?? ""}
-                          onChange={(e) =>
-                            updateBlock(block.id, { text: e.target.value })
-                          }
-                        />
-                      )}
-
-                      {block.type === "quote" && (
-                        <div className="space-y-2">
-                          <input
-                            className="field text-base font-semibold sm:text-xs"
-                            placeholder="Callout label"
-                            value={block.title ?? ""}
-                            onChange={(e) =>
-                              updateBlock(block.id, { title: e.target.value })
-                            }
-                          />
-                          <textarea
-                            className="field min-h-16 text-base sm:text-xs"
-                            value={block.text ?? ""}
-                            onChange={(e) =>
-                              updateBlock(block.id, { text: e.target.value })
-                            }
-                          />
-                        </div>
-                      )}
-
-                      {block.type === "metrics" && (
-                        <div className="grid grid-cols-2 gap-2">
-                          {(block.stats ?? []).map((st, sIdx) => (
-                            <div key={sIdx} className="space-y-1">
-                              <input
-                                className="field h-9 text-base uppercase text-muted-foreground sm:h-7 sm:text-[0.68rem]"
-                                value={st.label}
-                                onChange={(e) => {
-                                  const next = [...(block.stats ?? [])];
-                                  next[sIdx] = { ...st, label: e.target.value };
-                                  updateBlock(block.id, { stats: next });
-                                }}
-                              />
-                              <input
-                                className="field h-9 text-base font-semibold sm:h-8 sm:text-xs"
-                                value={st.value}
-                                onChange={(e) => {
-                                  const next = [...(block.stats ?? [])];
-                                  next[sIdx] = { ...st, value: e.target.value };
-                                  updateBlock(block.id, { stats: next });
-                                }}
-                              />
-                            </div>
-                          ))}
-                        </div>
-                      )}
-
-                      {(block.type === "image" || block.type === "gallery") && (
-                        <div className="space-y-2">
-                          {imageFiles.length === 0 ? (
-                            <p className="text-[0.72rem] text-muted-foreground">
-                              Drop PNG or JPEG images above to assign mockups.
-                            </p>
-                          ) : (
-                            <div className="flex flex-wrap gap-1.5">
-                              {imageFiles.map((img) => (
-                                <DraggableAssetChip
-                                  key={`${block.id}-${img.id}`}
-                                  blockId={block.id}
-                                  media={img}
-                                  resolvedUrl={resolvedUrls[img.id]}
-                                  selected={(block.mediaIds ?? []).includes(
-                                    img.id,
-                                  )}
-                                  onClick={() => {
-                                    if (block.type === "image") {
-                                      updateBlock(block.id, {
-                                        mediaIds: [img.id],
-                                      });
-                                    } else {
-                                      const cur = block.mediaIds ?? [];
-                                      const next = cur.includes(img.id)
-                                        ? cur.filter((x) => x !== img.id)
-                                        : [...cur, img.id].slice(-2);
-                                      updateBlock(block.id, { mediaIds: next });
-                                    }
-                                  }}
-                                />
-                              ))}
-                            </div>
-                          )}
-                          <input
-                            className="field text-base sm:text-xs"
-                            placeholder="Image caption"
-                            value={block.caption ?? ""}
-                            onChange={(e) =>
-                              updateBlock(block.id, { caption: e.target.value })
-                            }
-                          />
-                        </div>
-                      )}
-
-                      {block.type === "divider" && (
-                        <div className="flex items-center gap-2 py-1">
-                          <div className="h-px flex-1 bg-border" />
-                          <span className="font-num text-[0.62rem] uppercase tracking-widest text-muted-foreground">
-                            Section Break
-                          </span>
-                          <div className="h-px flex-1 bg-border" />
-                        </div>
-                      )}
-                    </SortableBlockCard>
-                  ))}
-
-                  <CanvasTailDropzone
-                    active={
-                      activeDrag?.kind === "palette" ||
-                      activeDrag?.kind === "block"
-                    }
-                  />
+                <div className="space-y-2">
+                  <p className="label-mono">Asset Tray · {imageFiles.length} images / {media.filter((m) => m.kind === "pdf").length} PDFs</p>
+                  {imageFiles.length === 0 && media.filter((m) => m.kind !== "image").length === 0 ? <p className="rounded-lg border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">Uploaded images appear here. Drag onto the canvas or click to append.</p> : <div className="grid grid-cols-2 gap-2">{imageFiles.map((asset) => <div key={asset.id} className="flex min-w-0 items-center gap-1"><div className="min-w-0 flex-1"><DraggableAssetChip blockId="asset-tray" media={asset} resolvedUrl={resolvedUrls[asset.id]} selected={false} onClick={() => addAssetBlock(asset)} /></div><button type="button" data-export-ignore onClick={() => removeAsset(asset.id)} aria-label={`Remove ${asset.name}`} className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive"><Trash2 className="h-3 w-3" /></button></div>)}</div>}
+                  {media.filter((m) => m.kind !== "image").map((asset) => <div key={asset.id} className="flex items-center gap-2 rounded-md border border-border px-2 py-1.5 text-xs text-muted-foreground"><span className="min-w-0 flex-1 truncate">{asset.name}</span><button type="button" data-export-ignore onClick={() => removeAsset(asset.id)} aria-label={`Remove ${asset.name}`} className="grid h-6 w-6 shrink-0 place-items-center rounded-md hover:bg-destructive/10 hover:text-destructive"><Trash2 className="h-3 w-3" /></button></div>)}
+                </div>
+                <div className="space-y-2">
+                  <p className="label-mono">Quick Block Palette</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {BLOCK_ADDS.map((b) => <DraggablePaletteChip key={b.type} type={b.type} label={b.type === "header" ? "H1" : b.type === "subheader" ? "H2" : b.type === "paragraph" ? "Text" : b.type === "metrics" ? "Metrics" : b.type === "image" ? "Image" : b.type === "gallery" ? "2-Up" : b.type === "quote" ? "Note" : "Divider"} icon={b.icon} onClick={() => addBlock(b.type)} />)}
+                  </div>
                 </div>
               </div>
             </div>
@@ -1201,13 +870,13 @@ export function CaseStudyBuilder({
             {/* Right Pane: Interactive Live Sheet Presentation Preview */}
             <div
               className={cn(
-                "min-h-0 overflow-y-auto bg-background/60 p-4 sm:p-6 lg:col-span-7",
+                "min-h-0 overflow-y-auto bg-background/60 p-4 sm:p-6 lg:col-span-8",
                 mobilePane === "edit" ? "hidden lg:block" : "block",
               )}
             >
               <div
                 className={cn(
-                  "mx-auto overflow-hidden rounded-3xl border p-6 shadow-2xl transition-colors sm:p-10",
+                  "mx-auto overflow-hidden rounded-2xl border p-6 shadow-xl transition-colors sm:p-10",
                   doc.aspect === "square-1x1"
                     ? "max-w-xl"
                     : doc.aspect === "social-4x5"
@@ -1222,36 +891,27 @@ export function CaseStudyBuilder({
                     mutedText,
                   )}
                 >
-                  <span className={accentText}>
-                    {doc.projectGroup} · CASE STUDY
-                  </span>
-                  <span>{doc.designType}</span>
+                  <span className={accentText}><span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit project group" onInput={(e) => setDoc((prev) => prev ? { ...prev, projectGroup: e.currentTarget.textContent ?? "" } : prev)} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{doc.projectGroup}</span> · CASE STUDY</span>
+                  <span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit design type" onInput={(e) => setDoc((prev) => prev ? { ...prev, designType: e.currentTarget.textContent ?? "" } : prev)} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{doc.designType}</span>
                 </div>
 
                 <div className="space-y-5">
-                  {doc.blocks.map((block) => {
+                  {doc.blocks.map((block, index) => {
                     const isSelected = selectedBlockId === block.id;
                     const wrap = (content: ReactNode) => (
-                      <div
-                        key={block.id}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => focusBlockInEditor(block.id)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            focusBlockInEditor(block.id);
-                          }
-                        }}
-                        title="Click to edit this block"
-                        className={cn(
-                          "cursor-pointer rounded-2xl transition-all",
-                          isSelected
-                            ? "ring-2 ring-primary/55 ring-offset-4 ring-offset-transparent"
-                            : "hover:ring-1 hover:ring-current/25 hover:ring-offset-4 hover:ring-offset-transparent",
-                        )}
-                      >
-                        {content}
+                      <div key={block.id} className="group/insert relative">
+                        <CanvasSortableBlock block={block} index={index} selected={isSelected}
+                          onSelect={() => setSelectedBlockId(block.id)}
+                          onDuplicate={() => duplicateBlock(block.id)}
+                          onRemove={() => removeBlock(block.id)}
+                          onToggleCaption={() => toggleBlockCaption(block.id)}
+                          onSwitchLayout={() => switchImageLayout(block.id)}>
+                          {content}
+                        </CanvasSortableBlock>
+                        <div data-export-ignore className="flex justify-center py-1 opacity-0 transition-opacity group-hover/insert:opacity-100 group-focus-within/insert:opacity-100">
+                          <button type="button" onClick={() => setInsertAtIndex(insertAtIndex === index + 1 ? null : index + 1)} className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-2.5 py-1 text-[0.65rem] text-muted-foreground hover:border-primary/50"><Plus className="h-3 w-3" /> Insert Block</button>
+                        </div>
+                        {insertAtIndex === index + 1 && <div data-export-ignore className="flex flex-wrap justify-center gap-1.5 py-2">{BLOCK_ADDS.map((entry) => <button key={entry.type} type="button" onClick={() => addBlock(entry.type, index + 1)} className="rounded-md border border-border bg-card px-2 py-1 text-[0.65rem] text-muted-foreground">{entry.type === "header" ? "H1" : entry.type === "subheader" ? "H2" : entry.type === "paragraph" ? "Text" : entry.type === "metrics" ? "Metrics" : entry.type === "image" ? "Image" : entry.type === "gallery" ? "2-Up" : entry.type === "quote" ? "Note" : "Divider"}</button>)}</div>}
                       </div>
                     );
 
@@ -1263,11 +923,11 @@ export function CaseStudyBuilder({
                           }
                         >
                           <h3 className="font-display text-2xl font-bold tracking-tight sm:text-3xl">
-                            {block.title || doc.title}
+                            <span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit case study headline" onInput={(e) => { const value = e.currentTarget.textContent ?? ""; updateBlock(block.id, { title: value }); setDoc((prev) => prev ? { ...prev, title: value } : prev); }} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{block.title || doc.title}</span>
                           </h3>
                           {block.text && (
                             <p className={cn("mt-1.5 text-sm", mutedText)}>
-                              {block.text}
+                              <span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit header subtitle" onInput={(e) => updateBlock(block.id, { text: e.currentTarget.textContent ?? "" })} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{block.text}</span>
                             </p>
                           )}
                         </div>,
@@ -1283,11 +943,11 @@ export function CaseStudyBuilder({
                                 accentText,
                               )}
                             >
-                              {block.text}
+                              <span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit section eyebrow" onInput={(e) => updateBlock(block.id, { text: e.currentTarget.textContent ?? "" })} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{block.text}</span>
                             </p>
                           )}
                           <h4 className="mt-0.5 font-display text-xl font-bold">
-                            {block.title}
+                            <span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit section heading" onInput={(e) => updateBlock(block.id, { title: e.currentTarget.textContent ?? "" })} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{block.title}</span>
                           </h4>
                         </div>,
                       );
@@ -1295,7 +955,7 @@ export function CaseStudyBuilder({
                     if (block.type === "paragraph") {
                       return wrap(
                         <p className="whitespace-pre-line text-sm leading-relaxed opacity-90">
-                          {block.text}
+                          <span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit paragraph" onInput={(e) => updateBlock(block.id, { text: e.currentTarget.innerText ?? "" })} className="block whitespace-pre-wrap outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{block.text}</span>
                         </p>,
                       );
                     }
@@ -1323,7 +983,7 @@ export function CaseStudyBuilder({
                                   mutedText,
                                 )}
                               >
-                                {st.label}
+                                <span contentEditable suppressContentEditableWarning role="textbox" aria-label={`Edit metric label ${sIdx + 1}`} onInput={(e) => { const next = [...(block.stats ?? [])]; next[sIdx] = { ...st, label: e.currentTarget.textContent ?? "" }; updateBlock(block.id, { stats: next }); }} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{st.label}</span>
                               </p>
                               <p
                                 className={cn(
@@ -1331,7 +991,7 @@ export function CaseStudyBuilder({
                                   sIdx === 0 && accentText,
                                 )}
                               >
-                                {st.value}
+                                <span contentEditable suppressContentEditableWarning role="textbox" aria-label={`Edit metric value ${sIdx + 1}`} onInput={(e) => { const next = [...(block.stats ?? [])]; next[sIdx] = { ...st, value: e.currentTarget.textContent ?? "" }; updateBlock(block.id, { stats: next }); }} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{st.value}</span>
                               </p>
                             </div>
                           ))}
@@ -1353,7 +1013,7 @@ export function CaseStudyBuilder({
                                 accentText,
                               )}
                             >
-                              {block.title}
+                              <span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit note label" onInput={(e) => updateBlock(block.id, { title: e.currentTarget.textContent ?? "" })} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{block.title}</span>
                             </p>
                           )}
                           <p className="font-display text-sm italic leading-relaxed opacity-90">
@@ -1366,7 +1026,7 @@ export function CaseStudyBuilder({
                             >
                               “
                             </span>
-                            {block.text}
+                            <span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit note text" onInput={(e) => updateBlock(block.id, { text: e.currentTarget.innerText ?? "" })} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{block.text}</span>
                           </p>
                         </div>,
                       );
@@ -1394,9 +1054,9 @@ export function CaseStudyBuilder({
                               </span>
                             )}
                           </div>
-                          {block.caption && (
+                          {block.caption && block.showCaption !== false && (
                             <figcaption className={cn("text-xs", mutedText)}>
-                              {block.caption}
+                              <span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit caption" onInput={(e) => updateBlock(block.id, { caption: e.currentTarget.textContent ?? "" })} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{block.caption}</span>
                             </figcaption>
                           )}
                         </figure>,
@@ -1435,9 +1095,9 @@ export function CaseStudyBuilder({
                               );
                             })}
                           </div>
-                          {block.caption && (
+                          {block.caption && block.showCaption !== false && (
                             <figcaption className={cn("text-xs", mutedText)}>
-                              {block.caption}
+                              <span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit caption" onInput={(e) => updateBlock(block.id, { caption: e.currentTarget.textContent ?? "" })} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{block.caption}</span>
                             </figcaption>
                           )}
                         </figure>,
@@ -1445,6 +1105,7 @@ export function CaseStudyBuilder({
                     }
                     return null;
                   })}
+                  <CanvasTailDropzone active={activeDrag !== null} />
                 </div>
 
                 <div
@@ -1453,8 +1114,8 @@ export function CaseStudyBuilder({
                     mutedText,
                   )}
                 >
-                  <span>Prepared by {ownerName}</span>
-                  <span className={cn("font-semibold", accentText)}>
+                  <span>Prepared by <span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit byline" onInput={(e) => setDoc((prev) => prev ? { ...prev, preparedBy: e.currentTarget.textContent ?? "" } : prev)} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{doc.preparedBy || ownerName}</span></span>
+                  <span className={cn("font-semibold", accentText)} contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit footer project group" onInput={(e) => setDoc((prev) => prev ? { ...prev, projectGroup: e.currentTarget.textContent ?? "" } : prev)}>
                     {doc.projectGroup}
                   </span>
                 </div>

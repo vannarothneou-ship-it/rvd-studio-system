@@ -536,7 +536,7 @@ export async function renderCaseStudyMasterCanvas(
         ctx.textAlign = "left";
       }
       cy += boxH + 14;
-      if (block.caption) {
+      if (block.caption && block.showCaption !== false) {
         ctx.font = "500 14px 'Plus Jakarta Sans', Inter, sans-serif";
         ctx.fillStyle = palette.muted;
         ctx.fillText(block.caption, padX, cy + 12);
@@ -593,7 +593,7 @@ export async function renderCaseStudyMasterCanvas(
         }
       }
       cy += maxImgH + 14;
-      if (block.caption) {
+      if (block.caption && block.showCaption !== false) {
         ctx.font = "500 14px 'Plus Jakarta Sans', Inter, sans-serif";
         ctx.fillStyle = palette.muted;
         ctx.fillText(block.caption, padX, cy + 12);
@@ -614,7 +614,7 @@ export async function renderCaseStudyMasterCanvas(
 
   ctx.font = "600 13px 'Plus Jakarta Sans', Inter, sans-serif";
   ctx.fillStyle = palette.muted;
-  ctx.fillText(`Prepared by ${ownerName || "RothVan Design"}`, padX, fy);
+  ctx.fillText(`Prepared by ${doc.preparedBy || ownerName || "RothVan Design"}`, padX, fy);
   ctx.textAlign = "right";
   ctx.fillStyle = palette.accent;
   ctx.fillText(doc.projectGroup || "RothVan Studio", W - padX, fy);
