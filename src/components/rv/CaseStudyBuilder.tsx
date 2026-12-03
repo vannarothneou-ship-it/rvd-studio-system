@@ -563,6 +563,7 @@ export function CaseStudyBuilder({
   const pages = doc.pages?.length
     ? doc.pages
     : [{ id: "page-1", title: "Page 1", blocks: doc.blocks }];
+  const selectedBlock = doc.blocks.find((block) => block.id === selectedBlockId) ?? null;
 
   const undo = () => {
     const previous = historyRef.current.pop();
@@ -1474,6 +1475,56 @@ export function CaseStudyBuilder({
                   </div>
                 </div>
 
+                {selectedBlock?.type === "image" && (
+                  <section className="space-y-3 rounded-2xl border border-border/70 bg-muted/25 p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="label-mono">Selected · Image</p>
+                      <button
+                        type="button"
+                        onClick={() => updateBlock(selectedBlock.id, { imageFlipX: !selectedBlock.imageFlipX })}
+                        className="rounded-lg border border-border px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground"
+                      >
+                        {selectedBlock.imageFlipX ? "Unflip" : "Flip"}
+                      </button>
+                    </div>
+                    <div className="flex gap-1.5">
+                      {(["contain", "cover"] as const).map((fit) => (
+                        <button
+                          key={fit}
+                          type="button"
+                          onClick={() => updateBlock(selectedBlock.id, { imageFit: fit })}
+                          aria-pressed={(selectedBlock.imageFit ?? "contain") === fit}
+                          className={cn("flex-1 rounded-lg border px-2 py-1.5 text-xs capitalize", (selectedBlock.imageFit ?? "contain") === fit ? "border-primary bg-primary/10 text-foreground" : "border-border text-muted-foreground")}
+                        >
+                          {fit}
+                        </button>
+                      ))}
+                    </div>
+                    {([
+                      ["Zoom", "imageZoom", selectedBlock.imageZoom ?? 1, 1, 2, 0.05],
+                      ["Pan X", "imageX", selectedBlock.imageX ?? 0, -50, 50, 1],
+                      ["Pan Y", "imageY", selectedBlock.imageY ?? 0, -50, 50, 1],
+                      ["Corner radius", "imageRadius", selectedBlock.imageRadius ?? 12, 0, 32, 1],
+                    ] as const).map(([label, key, value, min, max, step]) => (
+                      <label key={key} className="block space-y-1.5">
+                        <span className="flex items-center justify-between text-xs text-muted-foreground">
+                          {label}
+                          <span className="font-num tabular-nums">{key === "imageZoom" ? Math.round(value * 100) + "%" : value + (key === "imageRadius" ? " px" : "")}</span>
+                        </span>
+                        <input
+                          type="range"
+                          min={min}
+                          max={max}
+                          step={step}
+                          value={value}
+                          onChange={(event) => updateBlock(selectedBlock.id, { [key]: Number(event.target.value) })}
+                          className="w-full accent-primary"
+                        />
+                      </label>
+                    ))}
+                  </section>
+                )}
+
                 {/* Dropzone / Auto Template Builder */}
                 <div className="space-y-2 rounded-2xl border border-border/70 bg-muted/25 p-3">
                   <div className="flex items-center justify-between gap-2">
@@ -2163,7 +2214,15 @@ export function CaseStudyBuilder({
                               <img
                                 src={url}
                                 alt={block.caption || doc.title}
-                                className="max-h-full max-w-full rounded-xl object-contain"
+                                className={cn(
+                                  "h-full w-full",
+                                  block.imageFit === "cover" ? "object-cover" : "object-contain",
+                                )}
+                                style={{
+                                  objectPosition: `${50 + (block.imageX ?? 0)}% ${50 + (block.imageY ?? 0)}%`,
+                                  transform: `scale(${block.imageZoom ?? 1}) ${block.imageFlipX ? "scaleX(-1)" : ""}`,
+                                  borderRadius: `${block.imageRadius ?? 12}px`,
+                                }}
                               />
                             ) : (
                               <span className={cn("text-xs", mutedText)}>
