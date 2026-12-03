@@ -11,7 +11,7 @@ import {
   Info,
   Search,
   Send,
-  Sparkles,
+  BrainCircuit,
   Target,
   TrendingUp,
 } from "lucide-react";
@@ -44,8 +44,8 @@ import { cn } from "@/lib/utils";
 
 export type CentralAiTab = "brief" | "forecast" | "pace" | "ask";
 
-const AI_TABS: { id: CentralAiTab; label: string; icon: typeof Sparkles }[] = [
-  { id: "brief", label: "Brief", icon: Sparkles },
+const AI_TABS: { id: CentralAiTab; label: string; icon: typeof BrainCircuit }[] = [
+  { id: "brief", label: "Brief", icon: BrainCircuit },
   { id: "forecast", label: "Forecast", icon: TrendingUp },
   { id: "pace", label: "Pace", icon: Flame },
   { id: "ask", label: "Ask data", icon: Search },
@@ -270,7 +270,7 @@ export function CentralAiBrief({
               </span>
             </div>
             <p className="truncate text-xs text-muted-foreground">
-              A clear view across cash, invoices, work, goals &amp; reminders
+              Calculates cash runway, flags overdue invoices, tracks project health and answers questions from your ledger.
             </p>
           </div>
         </div>
@@ -382,7 +382,7 @@ export function CentralAiBrief({
                 onClick={() => void handleSummarizeBrief()}
                 className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-accent-blue/35 bg-accent-blue/12 px-3.5 text-xs font-semibold text-accent-blue hover:bg-accent-blue/20 disabled:opacity-50 sm:min-h-[36px]"
               >
-                <Sparkles className="h-3.5 w-3.5" />
+                <BrainCircuit className="h-3.5 w-3.5" />
                 <span>
                   {briefBusy ? "Writing summary…" : "Generate summary"}
                 </span>
@@ -890,7 +890,7 @@ export function CentralAiBrief({
               onClick={() => void handleAskGemini()}
               className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-full border border-accent-blue/35 bg-accent-blue/12 px-4 text-xs font-semibold text-accent-blue hover:bg-accent-blue/20 disabled:opacity-50 sm:min-h-[42px]"
             >
-              <Sparkles className="h-3.5 w-3.5" />
+              <BrainCircuit className="h-3.5 w-3.5" />
               <span>{askBusy ? "Asking…" : "Gemini"}</span>
             </button>
           </form>
