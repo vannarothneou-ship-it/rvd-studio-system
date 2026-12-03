@@ -1,4 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { WorkflowRouteError } from "@/components/rv/WorkflowErrorBoundary";
+import { WorkflowComponentBoundary } from "@/components/rv/WorkflowErrorBoundary";
 import { WorkWorkspace } from "@/routes/work";
 import { ProjectsWorkspaceNav } from "@/components/rv/ProjectsWorkspaceNav";
 import {
@@ -149,6 +151,7 @@ export const Route = createFileRoute("/projects")({
     ],
   }),
   component: Page,
+  errorComponent: WorkflowRouteError,
 });
 
 type ViewMode = "board" | "timeline" | "calendar" | "list";
@@ -2187,7 +2190,18 @@ function Page() {
       />
 
       {caseStudyItem && (
-        <Suspense fallback={null}>
+        <WorkflowComponentBoundary name="case-study-builder">
+          <Suspense
+            fallback={
+              <div
+                role="status"
+                aria-live="polite"
+                className="rounded-xl border border-border bg-muted/40 p-4 text-sm text-muted-foreground"
+              >
+                Loading case study editor…
+              </div>
+            }
+          >
           <LazyCaseStudyBuilder
             item={caseStudyItem}
             existingDoc={
@@ -2212,7 +2226,8 @@ function Page() {
               );
             }}
           />
-        </Suspense>
+          </Suspense>
+        </WorkflowComponentBoundary>
       )}
     </>
   );
