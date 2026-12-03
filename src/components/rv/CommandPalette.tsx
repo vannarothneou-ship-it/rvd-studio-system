@@ -371,7 +371,7 @@ export function CommandPalette({
       icon: Layers3,
       run: () => {
         onOpenChange(false);
-        navigate({ to: "/work" });
+        navigate({ to: "/work", search: { view: undefined } });
       },
     },
     {

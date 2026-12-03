@@ -106,7 +106,7 @@ function isWorkTab(value: unknown): value is WorkTab {
 
 export const Route = createFileRoute("/work")({
   validateSearch: (search: Record<string, unknown>) => ({
-    view: isWorkTab(search.view) ? search.view : undefined,
+    view: isWorkTab(search["view"]) ? search["view"] : undefined,
   }),
   head: () => ({
     meta: [
@@ -288,8 +288,8 @@ function WorkPage() {
   );
 
   useEffect(() => {
-    if (search.view && search.view !== tab) setTab(search.view);
-  }, [search.view, tab, setTab]);
+    if (search["view"] && search["view"] !== tab) setTab(search["view"]);
+  }, [search["view"], tab, setTab]);
 
   const selectTab = (next: WorkTab) => {
     setTab(next);
