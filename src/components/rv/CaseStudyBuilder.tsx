@@ -890,6 +890,56 @@ export function CaseStudyBuilder({
     );
   };
 
+  const getCurrentDesignSettings = (): DesignPresetSettings => {
+    const settings: DesignPresetSettings = {
+      theme: doc.theme,
+      backgroundMode: doc.backgroundMode ?? "solid",
+      headingFont: doc.headingFont ?? "serif",
+      bodyFont: doc.bodyFont ?? "sans",
+      pagePadding: doc.pagePadding ?? 6.8,
+      blockGap: doc.blockGap ?? 18,
+      cornerRadius: doc.cornerRadius ?? 16,
+      stroke: doc.stroke ?? true,
+      shadow: doc.shadow ?? true,
+      frostedGlass: doc.frostedGlass ?? false,
+    };
+    if (doc.backgroundColor) settings.backgroundColor = doc.backgroundColor;
+    if (doc.gradientStart) settings.gradientStart = doc.gradientStart;
+    if (doc.gradientEnd) settings.gradientEnd = doc.gradientEnd;
+    return settings;
+  };
+
+  const applyDesignPreset = (settings: DesignPresetSettings) => {
+    setDoc({ ...doc, ...settings });
+    toast.success("Design preset applied");
+  };
+
+  const saveDesignPreset = () => {
+    const name = window.prompt("Name this design preset")?.trim();
+    if (!name) return;
+    const nextPresets = [
+      ...savedDesignPresets,
+      { id: uid(), name, settings: getCurrentDesignSettings() },
+    ];
+    setSavedDesignPresets(nextPresets);
+    window.localStorage.setItem(
+      "rvd-case-study-design-presets",
+      JSON.stringify(nextPresets),
+    );
+    toast.success("Design preset saved");
+  };
+
+  const removeDesignPreset = (presetId: string) => {
+    const nextPresets = savedDesignPresets.filter((preset) => preset.id !== presetId);
+    setSavedDesignPresets(nextPresets);
+    window.localStorage.setItem(
+      "rvd-case-study-design-presets",
+      JSON.stringify(nextPresets),
+    );
+  };
+
+  const resetDesign = () => applyDesignPreset(DESIGN_PRESETS[0]!.settings);
+
   const buildPortfolioKit = () => {
     const kit = [
       {
