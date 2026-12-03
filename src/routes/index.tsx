@@ -1008,9 +1008,11 @@ function CommandDashboard() {
             title: "Workspaces · Studio, Money & Work",
             defaultSpan: 12,
             render: () => (
-              <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-12">
-                {/* 1. Studio Card */}
-                <Glass className="flex flex-col justify-between gap-4 lg:col-span-7">
+              <div className="grid grid-cols-1 items-stretch gap-4 md:grid-cols-2 lg:grid-cols-12">
+                {globalScope !== "Personal" && (
+                <>
+                {/* Studio Card */}
+                <Glass className="flex flex-col justify-between gap-4 border border-white/10 lg:col-span-7">
                   <div className="flex flex-col gap-3.5">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-2.5">
