@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { WorkflowComponentBoundary, WorkflowRouteError } from "@/components/rv/WorkflowErrorBoundary";
 import { Suspense, lazy, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { PageHeader, SlidingTabs } from "@/components/rv/ui";
@@ -57,6 +58,7 @@ export const Route = createFileRoute("/portfolio")({
     ],
   }),
   component: PortfolioPage,
+  errorComponent: WorkflowRouteError,
 });
 
 function PortfolioPage() {
@@ -167,7 +169,8 @@ function PortfolioPage() {
       />
 
       {view === "summary" ? (
-        <Suspense fallback={<SkeletonCard lines={5} className="h-[340px]" />}>
+        <WorkflowComponentBoundary name="portfolio_summary">
+          <Suspense fallback={<SkeletonCard lines={5} className="h-[340px]" />}>
           <LazyPortfolioSummaryView
             headline={
               db.settings.portfolioHeadline || "Visual & Brand Design Portfolio"
@@ -210,7 +213,8 @@ function PortfolioPage() {
             }}
             onOpenCaseStudy={setCaseStudyItem}
           />
-        </Suspense>
+          </Suspense>
+        </WorkflowComponentBoundary>
       ) : view === "gallery" ? (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-3 py-2.5">
@@ -231,6 +235,7 @@ function PortfolioPage() {
               ))}
             </select>
           </div>
+          <WorkflowComponentBoundary name="portfolio_gallery">
           <Suspense fallback={<SkeletonCard lines={5} className="h-[340px]" />}>
             <LazyPortfolioGallerySection
               items={items}
@@ -243,11 +248,14 @@ function PortfolioPage() {
               onOpenCaseStudy={setCaseStudyItem}
             />
           </Suspense>
+          </WorkflowComponentBoundary>
         </div>
       ) : (
-        <Suspense fallback={<SkeletonCard lines={6} className="h-[520px]" />}>
-          <LazyPortfolioStudio />
-        </Suspense>
+        <WorkflowComponentBoundary name="portfolio_deck_studio">
+          <Suspense fallback={<SkeletonCard lines={6} className="h-[520px]" />}>
+            <LazyPortfolioStudio />
+          </Suspense>
+        </WorkflowComponentBoundary>
       )}
 
       {caseStudyItem && (
