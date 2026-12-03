@@ -150,8 +150,6 @@ const LazyMoneyFlowSankeyCard = lazy(() =>
   })),
 );
 
-export const SplitErrorComponent = WorkflowRouteError;
-
 export const Route = createFileRoute("/finance")({
   validateSearch: (
     s: Record<string, unknown>,

@@ -45,8 +45,6 @@ import {
 } from "@/lib/store";
 import { useRememberedFilter, useUIStore } from "@/lib/ui-store";
 
-export const SplitErrorComponent = WorkflowRouteError;
-
 export const Route = createFileRoute("/clients")({
   head: () => ({
     meta: [

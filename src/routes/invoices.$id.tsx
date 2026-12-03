@@ -119,8 +119,6 @@ import {
 import { showUndoToast } from "@/lib/undo";
 import { cn } from "@/lib/utils";
 
-export const SplitErrorComponent = WorkflowRouteError;
-
 export const Route = createFileRoute("/invoices/$id")({
   validateSearch: (
     s: Record<string, unknown>,

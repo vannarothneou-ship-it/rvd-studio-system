@@ -26,7 +26,7 @@ export class WorkflowComponentBoundary extends Component<
 > {
   override state: WorkflowBoundaryState = { hasError: false };
 
-  static override getDerivedStateFromError(): WorkflowBoundaryState {
+  static getDerivedStateFromError(): WorkflowBoundaryState {
     return { hasError: true };
   }
 
