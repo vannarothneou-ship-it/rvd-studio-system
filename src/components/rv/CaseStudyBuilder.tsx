@@ -532,6 +532,7 @@ export function CaseStudyBuilder({
       if (e.key === "Escape") {
         if (previewMode) {
           setPreviewMode(false);
+          setMobilePane("edit");
           return;
         }
         onClose();
@@ -1149,6 +1150,7 @@ export function CaseStudyBuilder({
         aspect: (["sheet", "social-4x5", "square-1x1", "slide-16x9", "story-9x16"] as const).includes(parsed.aspect as CaseStudyAspect)
           ? (parsed.aspect as CaseStudyAspect)
           : doc.aspect,
+        showFooter: typeof parsed.showFooter === "boolean" ? parsed.showFooter : doc.showFooter,
         blocks: importedPages[0]!.blocks,
         pages: importedPages,
         id: doc.id,
