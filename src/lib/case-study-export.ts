@@ -309,8 +309,25 @@ export async function renderCaseStudyMasterCanvas(
   const palette = THEMES[doc.theme] ?? THEMES.obsidian;
   const dims = aspectWidthHeight(doc.aspect);
   const W = dims.width;
-  const padX = Math.round(W * 0.068);
+  const autoAdapt = doc.smartOptions?.autoAdaptLayout !== false;
+  const formatPadding = autoAdapt
+    ? doc.aspect === "slide-16x9"
+      ? 5.8
+      : doc.aspect === "story-9x16"
+        ? 7.2
+        : 6.8
+    : 6.8;
+  const paddingPercent = Math.max(4, Math.min(12, doc.pagePadding ?? formatPadding));
+  const padX = Math.round(W * (paddingPercent / 100));
   const innerW = W - padX * 2;
+  const blockGap = Math.max(0, Math.min(64, doc.blockGap ?? (autoAdapt ? 18 : 24)));
+  const cornerRadius = Math.max(0, Math.min(32, doc.cornerRadius ?? 16));
+  const headingFamily = doc.headingFont === "sans"
+    ? "'Plus Jakarta Sans', Inter, sans-serif"
+    : "Georgia, Merriweather, serif";
+  const bodyFamily = doc.bodyFont === "serif"
+    ? "Georgia, Merriweather, serif"
+    : "'Plus Jakarta Sans', Inter, sans-serif";
   const mediaMap = new Map(mediaList.map((m) => [m.id, m]));
 
   // Preload all needed images
@@ -409,9 +426,10 @@ export async function renderCaseStudyMasterCanvas(
       }
       y += maxImgH + (block.caption ? 34 : 16) + 20;
     }
+    y += blockGap;
   }
 
-  y += 88; // footer space
+  y += doc.showFooter === false ? 40 : 88; // footer space
   const totalH = Math.max(dims.minHeight, y);
 
   const canvas = document.createElement("canvas");
@@ -420,7 +438,14 @@ export async function renderCaseStudyMasterCanvas(
   const ctx = canvas.getContext("2d")!;
 
   // Background
-  ctx.fillStyle = palette.bg;
+  if (doc.backgroundMode === "gradient") {
+    const backgroundGradient = ctx.createLinearGradient(0, 0, W, totalH);
+    backgroundGradient.addColorStop(0, doc.gradientStart || palette.bg);
+    backgroundGradient.addColorStop(1, doc.gradientEnd || palette.bgSoft);
+    ctx.fillStyle = backgroundGradient;
+  } else {
+    ctx.fillStyle = doc.backgroundColor || palette.bg;
+  }
   ctx.fillRect(0, 0, W, totalH);
 
   // Subtle top glow bar
