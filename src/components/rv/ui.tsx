@@ -619,6 +619,11 @@ export function Sel({
   placeholder,
   className,
   searchable,
+  id,
+  ariaLabel,
+  ariaInvalid,
+  ariaDescribedBy,
+  required,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -626,6 +631,11 @@ export function Sel({
   placeholder?: string;
   className?: string;
   searchable?: boolean;
+  id?: string;
+  ariaLabel?: string;
+  ariaInvalid?: boolean;
+  ariaDescribedBy?: string;
+  required?: boolean;
 }) {
   const normalized = useMemo(
     () =>
@@ -711,8 +721,13 @@ export function Sel({
     <>
       <button
         ref={triggerRef}
+        id={id}
         type="button"
         role="combobox"
+        aria-label={ariaLabel}
+        aria-invalid={ariaInvalid || undefined}
+        aria-describedby={ariaDescribedBy}
+        aria-required={required || undefined}
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => {

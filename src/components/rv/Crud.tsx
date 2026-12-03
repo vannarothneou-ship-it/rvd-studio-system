@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type HTMLInputTypeAttribute,
+  type ReactNode,
+} from "react";
 import { Upload, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Btn, F, Modal, Sel, SlideDrawer } from "@/components/rv/ui";
@@ -19,6 +25,11 @@ export type Field<T> = {
   customPlaceholder?: string;
   wide?: boolean;
   required?: boolean;
+  section?: string;
+  hint?: string;
+  placeholder?: string;
+  inputType?: HTMLInputTypeAttribute;
+  autoComplete?: string;
 };
 
 export function EditModal<T extends { id: string }>({
@@ -115,147 +126,199 @@ export function EditModal<T extends { id: string }>({
       }}
     >
       <fieldset disabled={saving} className="contents">
-        {resolvedFields.map((f) => {
+        {resolvedFields.map((f, index) => {
           const val = (v as Record<string, unknown>)[f.k];
+          const fieldId = `edit-field-${f.k}`;
+          const invalid = invalidField === f.k;
+          const hintId = f.hint ? `${fieldId}-hint` : undefined;
           return (
-            <F
-              key={f.k}
-              label={f.required ? `${f.label} *` : f.label}
-              className={
-                f.wide || f.type === "textarea" || f.type === "chips"
-                  ? "col-span-2"
-                  : "col-span-2 sm:col-span-1"
-              }
-            >
-              {f.type === "image" ? (
-                <div className="flex flex-wrap items-center gap-3">
-                  {val ? (
-                    <img
-                      src={String(val)}
-                      alt={f.label}
-                      className="h-20 w-20 rounded-lg object-cover"
-                    />
-                  ) : null}
-                  <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-secondary px-3.5 py-2 text-xs font-medium text-foreground transition-colors hover:bg-accent active:scale-95">
-                    <Upload className="h-3.5 w-3.5 shrink-0 text-primary" />
-                    <span>{val ? "Replace image" : "Upload image"}</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="sr-only"
-                      onChange={async (e) => {
-                        const file = e.target.files?.[0];
-                        if (file) {
-                          try {
-                            set(f.k, await fileToDataUrl(file, 400));
-                          } catch {
-                            toast.error("Please choose a valid image.");
+            <div key={f.k} className="contents">
+              {f.section &&
+              (index === 0 ||
+                resolvedFields[index - 1]?.section !== f.section) ? (
+                <h3
+                  className="col-span-2 mt-2 border-b border-border/70 pb-1 text-[0.7rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground"
+                >
+                  {f.section}
+                </h3>
+              ) : null}
+              <F
+                label={f.required ? `${f.label} *` : f.label}
+                className={
+                  f.wide || f.type === "textarea" || f.type === "chips"
+                    ? "col-span-2"
+                    : "col-span-2 sm:col-span-1"
+                }
+              >
+                {f.type === "image" ? (
+                  <div className="flex flex-wrap items-center gap-3">
+                    {val ? (
+                      <img
+                        src={String(val)}
+                        alt={f.label}
+                        className="h-20 w-20 rounded-lg object-cover"
+                      />
+                    ) : null}
+                    <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-secondary px-3.5 py-2 text-xs font-medium text-foreground transition-colors hover:bg-accent active:scale-95">
+                      <Upload className="h-3.5 w-3.5 shrink-0 text-primary" />
+                      <span>{val ? "Replace image" : "Upload image"}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="sr-only"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          if (file) {
+                            try {
+                              set(f.k, await fileToDataUrl(file, 400));
+                            } catch {
+                              toast.error("Please choose a valid image.");
+                            }
                           }
-                        }
-                        e.target.value = "";
-                      }}
-                    />
-                  </label>
-                  {val ? (
-                    <Btn
-                      type="button"
-                      variant="danger"
-                      onClick={() => set(f.k, "")}
-                    >
-                      Remove image
-                    </Btn>
-                  ) : null}
-                </div>
-              ) : f.type === "chips" ? (
-                <div className="space-y-2">
-                  <div className="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap">
-                    {(f.options ?? []).map((opt) => {
-                      const o =
-                        typeof opt === "string"
-                          ? { value: opt, label: opt }
-                          : opt;
-                      const active = String(val ?? "") === o.value;
-                      const Icon = o.icon;
-                      return (
-                        <button
-                          key={o.value}
-                          type="button"
-                          onClick={() => set(f.k, o.value)}
-                          className={cn(
-                            "inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-left text-xs font-medium transition-all",
-                            active
-                              ? "border-primary bg-primary text-primary-foreground shadow-sm"
-                              : "border-border bg-muted/45 text-muted-foreground hover:border-primary/45 hover:text-foreground",
-                          )}
-                        >
-                          {o.dot && (
-                            <span
-                              className="h-2 w-2 shrink-0 rounded-full"
-                              style={{
-                                backgroundColor: active ? "currentColor" : o.dot,
-                              }}
-                            />
-                          )}
-                          {Icon && (
-                            <Icon
-                              className={cn(
-                                "h-3.5 w-3.5 shrink-0",
-                                active
-                                  ? "text-primary-foreground"
-                                  : "text-primary",
-                              )}
-                            />
-                          )}
-                          <span className="truncate">{o.label}</span>
-                        </button>
-                      );
-                    })}
+                          e.target.value = "";
+                        }}
+                      />
+                    </label>
+                    {val ? (
+                      <Btn
+                        type="button"
+                        variant="danger"
+                        onClick={() => set(f.k, "")}
+                      >
+                        Remove image
+                      </Btn>
+                    ) : null}
                   </div>
-                  {f.allowCustom && (
-                    <input
-                      className="field h-9 text-base sm:h-8 sm:text-xs"
-                      placeholder={f.customPlaceholder ?? "Or type custom…"}
-                      value={String(val ?? "")}
-                      onChange={(e) => set(f.k, e.target.value)}
-                    />
-                  )}
-                </div>
-              ) : f.type === "select" ? (
-                <Sel
-                  value={String(val ?? "")}
-                  onChange={(x) => set(f.k, x)}
-                  options={f.options ?? []}
-                  placeholder="—"
-                />
-              ) : f.type === "textarea" ? (
-                <textarea
-                  className="field min-h-24"
-                  value={String(val ?? "")}
-                  onChange={(e) => set(f.k, e.target.value)}
-                />
-              ) : (
-                <input
-                  id={`edit-field-${f.k}`}
-                  className={cn(
-                    "field",
-                    invalidField === f.k && "border-destructive ring-1 ring-destructive",
-                  )}
-                  type={f.type ?? "text"}
-                  step="any"
-                  required={f.required}
-                  aria-invalid={invalidField === f.k ? true : undefined}
-                  value={String(val ?? "")}
-                  onChange={(e) =>
-                    set(
-                      f.k,
-                      f.type === "number"
-                        ? Number(e.target.value)
-                        : e.target.value,
-                    )
-                  }
-                />
-              )}
-            </F>
+                ) : f.type === "chips" ? (
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap">
+                      {(f.options ?? []).map((opt, optionIndex) => {
+                        const o =
+                          typeof opt === "string"
+                            ? { value: opt, label: opt }
+                            : opt;
+                        const active = String(val ?? "") === o.value;
+                        const Icon = o.icon;
+                        return (
+                          <button
+                            key={o.value}
+                            id={optionIndex === 0 ? fieldId : undefined}
+                            type="button"
+                            aria-label={o.label}
+                            aria-pressed={active}
+                            aria-invalid={
+                              optionIndex === 0 && invalid ? true : undefined
+                            }
+                            aria-describedby={
+                            optionIndex === 0 ? hintId : undefined
+                          }
+                            onClick={() => set(f.k, o.value)}
+                            className={cn(
+                              "inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-left text-xs font-medium transition-all",
+                              active
+                                ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                                : "border-border bg-muted/45 text-muted-foreground hover:border-primary/45 hover:text-foreground",
+                            )}
+                          >
+                            {o.dot && (
+                              <span
+                                className="h-2 w-2 shrink-0 rounded-full"
+                                style={{
+                                  backgroundColor: active ? "currentColor" : o.dot,
+                                }}
+                              />
+                            )}
+                            {Icon && (
+                              <Icon
+                                className={cn(
+                                  "h-3.5 w-3.5 shrink-0",
+                                  active
+                                    ? "text-primary-foreground"
+                                    : "text-primary",
+                                )}
+                              />
+                            )}
+                            <span className="truncate">{o.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {f.allowCustom && (
+                      <input
+                        id={fieldId}
+                        aria-label={f.label}
+                        aria-describedby={hintId}
+                        className="field h-9 text-base sm:h-8 sm:text-xs"
+                        placeholder={f.customPlaceholder ?? "Or type custom…"}
+                        value={String(val ?? "")}
+                        onChange={(e) => set(f.k, e.target.value)}
+                      />
+                    )}
+                  </div>
+                ) : f.type === "select" ? (
+                  <Sel
+                    id={fieldId}
+                    ariaLabel={f.label}
+                    ariaInvalid={invalid}
+                    ariaDescribedBy={hintId}
+                    required={f.required}
+                    value={String(val ?? "")}
+                    onChange={(x) => set(f.k, x)}
+                    options={f.options ?? []}
+                    placeholder={f.placeholder ?? "—"}
+                  />
+                ) : f.type === "textarea" ? (
+                  <textarea
+                    id={fieldId}
+                    className={cn(
+                      "field min-h-24",
+                      invalid && "border-destructive ring-1 ring-destructive",
+                    )}
+                    placeholder={f.placeholder}
+                    aria-invalid={invalid || undefined}
+                    aria-describedby={hintId}
+                    aria-required={f.required || undefined}
+                    value={String(val ?? "")}
+                    onChange={(e) => set(f.k, e.target.value)}
+                  />
+                ) : (
+                  <input
+                    id={fieldId}
+                    className={cn(
+                      "field",
+                      invalid && "border-destructive ring-1 ring-destructive",
+                    )}
+                    type={f.inputType ?? f.type ?? "text"}
+                    step={f.type === "number" ? "any" : undefined}
+                    autoComplete={f.autoComplete}
+                    placeholder={f.placeholder}
+                    required={f.required}
+                    aria-required={f.required || undefined}
+                    aria-invalid={invalid || undefined}
+                    aria-describedby={hintId}
+                    value={String(val ?? "")}
+                    onChange={(e) =>
+                      set(
+                        f.k,
+                        f.type === "number"
+                          ? e.target.value === "" && f.required
+                            ? null
+                            : Number(e.target.value)
+                          : e.target.value,
+                      )
+                    }
+                  />
+                )}
+                {f.hint ? (
+                  <span
+                    id={hintId}
+                    className="block text-xs leading-relaxed text-muted-foreground"
+                  >
+                    {f.hint}
+                  </span>
+                ) : null}
+              </F>
+            </div>
           );
         })}
         {footerExtra ? (

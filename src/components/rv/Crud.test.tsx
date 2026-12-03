@@ -11,7 +11,7 @@ vi.mock("sonner", () => ({
   }),
 }));
 
-type ClientDraft = { id: string; name: string };
+type ClientDraft = { id: string; name: string | number | null };
 type SaveHandler = (
   value: ClientDraft,
 ) => void | boolean | Promise<void | boolean>;
@@ -22,11 +22,12 @@ const fields: Field<ClientDraft>[] = [
 function renderEditor(
   onSave: SaveHandler = vi.fn(),
   onClose: () => void = vi.fn(),
+  fieldsToRender: Field<ClientDraft>[] = fields,
 ) {
   render(
     <EditModal
       item={{ id: "client-1", name: "Acme" }}
-      fields={fields}
+      fields={fieldsToRender}
       title="Client"
       successMessage="Client saved."
       onSave={onSave}
@@ -45,6 +46,54 @@ describe("EditModal interaction feedback", () => {
       "aria-modal",
       "true",
     );
+  });
+
+  it("renders grouped form metadata and connects helper text", () => {
+    renderEditor(
+      vi.fn(),
+      vi.fn(),
+      [
+        {
+          k: "name",
+          label: "Business email",
+          section: "Contact details",
+          inputType: "email",
+          autoComplete: "email",
+          placeholder: "name@company.com",
+          hint: "Use the address for project correspondence.",
+        },
+      ],
+    );
+
+    const field = screen.getByRole("textbox", { name: /Business email/ });
+    expect(field).toHaveAttribute("type", "email");
+    expect(field).toHaveAttribute("autocomplete", "email");
+    expect(field).toHaveAttribute("placeholder", "name@company.com");
+    expect(field).toHaveAttribute("aria-describedby", "edit-field-name-hint");
+    expect(
+      screen.getByText("Use the address for project correspondence."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Contact details" }),
+    ).toBeInTheDocument();
+  });
+
+  it("does not treat an emptied required number as zero", () => {
+    const onSave = vi.fn();
+    renderEditor(onSave, vi.fn(), [
+      { k: "name", label: "Amount", type: "number", required: true },
+    ]);
+
+    fireEvent.change(screen.getByRole("spinbutton", { name: /Amount/ }), {
+      target: { value: "" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(onSave).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith("Amount is required");
+    expect(
+      screen.getByRole("spinbutton", { name: /Amount/ }),
+    ).toHaveAttribute("aria-invalid", "true");
   });
 
   it("requires a business name and focuses the invalid field", () => {

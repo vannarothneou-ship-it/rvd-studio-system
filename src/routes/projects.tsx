@@ -449,12 +449,20 @@ function Page() {
   );
 
   const fields: Field<Project>[] = [
-    { k: "name", label: "Project name", wide: true },
+    {
+      k: "name",
+      label: "Project name",
+      wide: true,
+      required: true,
+      section: "Project details",
+      placeholder: "e.g. Brand identity and launch campaign",
+    },
     {
       k: "clientId",
       label: "Client",
       type: "select",
       options: db.clients.map((c) => ({ value: c.id, label: c.name })),
+      hint: "Linking a client keeps documents and project history connected.",
     },
     {
       k: "serviceId",
@@ -464,6 +472,7 @@ function Page() {
         value: s.id,
         label: `${s.code} · ${s.name}`,
       })),
+      hint: "Selecting a service can suggest the project name, quote, and due date.",
     },
     {
       k: "status",
@@ -479,12 +488,24 @@ function Page() {
         };
       }),
     },
-    { k: "quote", label: "Quote (USD)", type: "number" },
+    {
+      k: "quote",
+      label: "Quote (USD)",
+      type: "number",
+      section: "Budget & schedule",
+      hint: "Use the agreed project quote; linked invoices remain the source of payment records.",
+    },
     { k: "artworkCount", label: "Artwork pieces (pcs)", type: "number" },
     { k: "start", label: "Start", type: "date" },
     { k: "due", label: "Due", type: "date" },
     { k: "delivered", label: "Delivered", type: "date" },
-    { k: "notes", label: "Project notes", type: "textarea" },
+    {
+      k: "notes",
+      label: "Project notes",
+      type: "textarea",
+      section: "Internal notes",
+      placeholder: "Scope, milestones, approvals, or delivery details…",
+    },
   ];
 
   const t = today();
