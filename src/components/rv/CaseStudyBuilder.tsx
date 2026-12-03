@@ -432,10 +432,6 @@ export function CaseStudyBuilder({
     setDoc((prev) => prev ? { ...prev, blocks: prev.blocks.map((block) => block.type === "metrics"
       ? { ...block, stats: (block.stats ?? []).map((stat) => stat.label.toLowerCase() === "assets" ? { ...stat, value: `${imageCount} pcs` } : stat) }
       : block) } : prev);
-    const imageCount = nextMedia.filter((m) => m.kind === "image").length;
-    setDoc((prev) => prev ? { ...prev, blocks: prev.blocks.map((block) => block.type === "metrics"
-      ? { ...block, stats: (block.stats ?? []).map((stat) => stat.label.toLowerCase() === "assets" ? { ...stat, value: `${imageCount} pcs` } : stat) }
-      : block) } : prev);
 
     if (newlyAdded.length > 0) {
       const addedImgs = newlyAdded.filter((m) => m.kind === "image");
@@ -875,7 +871,7 @@ export function CaseStudyBuilder({
                 </div>
 
                 <div className="space-y-2">
-                  <p className="label-mono">Asset Tray · ${imageFiles.length} images / ${media.filter((m) => m.kind === "pdf").length} PDFs</p>
+                  <p className="label-mono">Asset Tray · {imageFiles.length} images / {media.filter((m) => m.kind === "pdf").length} PDFs</p>
                   {imageFiles.length === 0 ? <p className="rounded-lg border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">Uploaded images appear here. Drag onto the canvas or click to append.</p> : <div className="grid grid-cols-2 gap-2">{imageFiles.map((asset) => <DraggableAssetChip key={asset.id} blockId="asset-tray" media={asset} resolvedUrl={resolvedUrls[asset.id]} selected={false} onClick={() => addAssetBlock(asset)} />)}</div>}
                   {media.filter((m) => m.kind !== "image").map((asset) => <div key={asset.id} className="truncate rounded-md border border-border px-2 py-1.5 text-xs text-muted-foreground">{asset.name}</div>)}
                 </div>
