@@ -1473,6 +1473,15 @@ export function CaseStudyBuilder({
                       </div>
                     </div>
                   </div>
+                  <label className="flex min-h-9 items-center justify-between gap-3 rounded-xl border border-border/70 bg-background px-3 text-xs">
+                    <span className="font-medium text-foreground">Page footer</span>
+                    <input
+                      type="checkbox"
+                      checked={doc.showFooter !== false}
+                      onChange={(event) => setDoc({ ...doc, showFooter: event.target.checked })}
+                      className="h-4 w-4 accent-primary"
+                    />
+                  </label>
                 </div>
 
                 {selectedBlock?.type === "image" && (
@@ -2310,6 +2319,7 @@ export function CaseStudyBuilder({
                   <CanvasTailDropzone active={activeDrag !== null} />
                 </div>
 
+                {doc.showFooter !== false && (
                 <div
                   className={cn(
                     "mt-8 flex items-center justify-between border-t border-current/15 pt-4 text-xs",
@@ -2357,6 +2367,7 @@ export function CaseStudyBuilder({
                   >
                     {doc.projectGroup}
                   </span>
+                )}
                 </div>
               </div>
             </div>
