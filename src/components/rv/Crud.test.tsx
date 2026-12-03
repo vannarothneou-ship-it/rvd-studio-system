@@ -12,10 +12,9 @@ vi.mock("sonner", () => ({
 }));
 
 type ClientDraft = { id: string; name: string };
-type SaveHandler = (value: ClientDraft) =>
-  | void
-  | boolean
-  | Promise<void | boolean>;
+type SaveHandler = (
+  value: ClientDraft,
+) => void | boolean | Promise<void | boolean>;
 const fields: Field<ClientDraft>[] = [
   { k: "name", label: "Business name", required: true, wide: true },
 ];
@@ -113,7 +112,9 @@ describe("EditModal interaction feedback", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("shows a pending state and blocks repeat submits while saving", async () => {
+  it(
+    "shows a pending state and blocks repeat submits while saving",
+    async () => {
     let finish: (() => void) | undefined;
     const onSave = vi.fn(
       () =>
@@ -134,10 +135,13 @@ describe("EditModal interaction feedback", () => {
 
     finish?.();
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-    expect(toast.success).toHaveBeenCalledWith("Client saved.");
-  });
+      expect(toast.success).toHaveBeenCalledWith("Client saved.");
+    },
+  );
 
-  it("keeps the editor open when the save handler rejects validation", async () => {
+  it(
+    "keeps the editor open when the save handler rejects validation",
+    async () => {
     const onSave = vi.fn(() => false);
     const { onClose } = renderEditor(onSave);
     fireEvent.change(screen.getByRole("textbox", { name: /Business name/ }), {
@@ -150,8 +154,9 @@ describe("EditModal interaction feedback", () => {
         screen.getByRole("dialog", { name: "Client" }),
       ).toBeInTheDocument(),
     );
-    expect(onClose).not.toHaveBeenCalled();
-  });
+      expect(onClose).not.toHaveBeenCalled();
+    },
+  );
 
   it("keeps the editor open and reports a save failure", () => {
     const { onClose } = renderEditor(() => {
