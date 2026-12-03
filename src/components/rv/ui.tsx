@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { MOTION_DURATIONS, MOTION_SPRINGS } from "@/lib/design-tokens";
 import { cn } from "@/lib/utils";
+import { useDialogFocus } from "@/hooks/useDialogFocus";
 
 export interface SlidingTabOption<T extends string> {
   id: T;
@@ -322,6 +323,9 @@ export function Modal({
   children: ReactNode;
   wide?: boolean;
 }) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  useDialogFocus(panelRef, open);
   useEffect(() => {
     if (!open) return;
     const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -335,6 +339,11 @@ export function Modal({
       onClick={onClose}
     >
       <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         className={cn(
           "max-h-[92dvh] w-full overflow-y-auto rounded-t-2xl border border-border bg-popover p-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl animate-in slide-in-from-bottom-8 sm:rounded-2xl sm:p-6",
@@ -342,7 +351,7 @@ export function Modal({
         )}
       >
         <div className="mb-4 flex items-center justify-between gap-2 border-b border-border pb-3">
-          <h2 className="font-display text-lg font-semibold tracking-[-0.03em] sm:text-xl">
+          <h2 id={titleId} className="font-display text-lg font-semibold tracking-[-0.03em] sm:text-xl">
             {title}
           </h2>
           <button
