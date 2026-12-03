@@ -152,6 +152,7 @@ export class RothVanRepository {
   private syncAdapter: RepositorySyncAdapter | null = null;
   private initPromise: Promise<DB> | null = null;
   private persistQueue: Promise<void> = Promise.resolve();
+  private snapshotMutationQueue: Promise<void> = Promise.resolve();
   private changeListeners = new Set<(snapshot: DB) => void>();
   private queueListeners = new Set<(items: SyncQueueItem[]) => void>();
   private syncQueueActive = false;
@@ -313,7 +314,17 @@ export class RothVanRepository {
   }
 
   async waitForPendingWrites(): Promise<void> {
-    await this.persistQueue;
+    while (true) {
+      const snapshotQueue = this.snapshotMutationQueue;
+      const persistQueue = this.persistQueue;
+      await Promise.all([snapshotQueue, persistQueue]);
+      if (
+        snapshotQueue === this.snapshotMutationQueue &&
+        persistQueue === this.persistQueue
+      ) {
+        return;
+      }
+    }
   }
 
   async getSnapshot(): Promise<DB> {
@@ -322,7 +333,44 @@ export class RothVanRepository {
     return readDbSnapshotFromDexie(this.dexieDb);
   }
 
+  private enqueueSnapshotMutation<T>(
+    operation: () => Promise<T>,
+  ): Promise<T> {
+    const result = this.snapshotMutationQueue.then(operation, operation);
+    this.snapshotMutationQueue = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
+
   async saveSnapshot(
+    next: DB,
+    activity?: Omit<ActivityLogRecord, "id" | "timestamp">,
+  ): Promise<DB> {
+    return this.enqueueSnapshotMutation(() =>
+      this.persistSnapshot(next, activity),
+    );
+  }
+
+  /**
+   * Apply a database transformation against the latest committed snapshot.
+   * Concurrent mutations are serialized so an older read cannot overwrite a
+   * newer transaction.
+   */
+  async updateSnapshot(
+    updater: (current: DB) => DB,
+    activity?: Omit<ActivityLogRecord, "id" | "timestamp">,
+  ): Promise<DB> {
+    return this.enqueueSnapshotMutation(async () => {
+      await this.initialize();
+      await this.persistQueue;
+      const current = await readDbSnapshotFromDexie(this.dexieDb);
+      return this.persistSnapshot(updater(current), activity);
+    });
+  }
+
+  private async persistSnapshot(
     next: DB,
     activity?: Omit<ActivityLogRecord, "id" | "timestamp">,
   ): Promise<DB> {
@@ -363,6 +411,8 @@ export class RothVanRepository {
     return withLog;
   }
 
+  }
+
   async addNote(input: {
     title: string;
     body?: string;
@@ -381,9 +431,11 @@ export class RothVanRepository {
       createdAt: now,
       updatedAt: now,
     });
-    const current = getDB();
-    await this.saveSnapshot(
-      { ...current, notes: [note, ...(current.notes ?? [])] },
+    await this.updateSnapshot(
+      (current) => ({
+        ...current,
+        notes: [note, ...(current.notes ?? [])],
+      }),
       {
         action: "create",
         entity: "note",
@@ -412,8 +464,7 @@ export class RothVanRepository {
       key: LAST_BACKUP_META_KEY,
       value: isoTimestamp,
     });
-    const current = getDB();
-    const next: DB = {
+    await this.updateSnapshot((current) => ({
       ...current,
       lastBackupAt: isoTimestamp,
       activityLog: [
@@ -426,8 +477,7 @@ export class RothVanRepository {
         }),
         ...(current.activityLog ?? []),
       ].slice(0, 250),
-    };
-    await this.saveSnapshot(next);
+    }));
   }
 
   async exportBackupPayload(): Promise<{
