@@ -2367,8 +2367,8 @@ export function CaseStudyBuilder({
                   >
                     {doc.projectGroup}
                   </span>
-                )}
                 </div>
+                )}
               </div>
             </div>
           </div>
