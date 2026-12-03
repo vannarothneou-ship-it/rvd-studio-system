@@ -57,6 +57,8 @@ describe("financial domain precision and guardrails", () => {
   it("rejects negative, non-finite line values and invalid discount percentages", () => {
     expect(() => lineTotal({ qty: -1, price: 10 })).toThrow(/quantity/i);
     expect(() => lineTotal({ qty: 1, price: Number.POSITIVE_INFINITY })).toThrow(/price/i);
+    expect(() => lineTotal({ qty: Number.MAX_VALUE, price: Number.MAX_VALUE })).toThrow(/amount/i);
+    expect(() => lineTotal({ qty: 1, price: Number.MAX_VALUE })).toThrow(/precision/i);
     expect(() => invoiceTotals(invoice({ discount: 101 }))).toThrow(/discount/i);
   });
 
