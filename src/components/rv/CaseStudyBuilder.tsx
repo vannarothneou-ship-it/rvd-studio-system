@@ -1219,7 +1219,7 @@ export function CaseStudyBuilder({
         preparedBy:
           typeof parsed.preparedBy === "string"
             ? parsed.preparedBy
-            : doc.preparedBy,
+            : (doc.preparedBy ?? ""),
         theme: (["obsidian", "paper", "slate"] as const).includes(
           parsed.theme as CaseStudyTheme,
         )
@@ -1239,7 +1239,7 @@ export function CaseStudyBuilder({
         showFooter:
           typeof parsed.showFooter === "boolean"
             ? parsed.showFooter
-            : doc.showFooter,
+            : (doc.showFooter ?? true),
         blocks: importedPages[0]!.blocks,
         pages: importedPages,
         id: doc.id,
