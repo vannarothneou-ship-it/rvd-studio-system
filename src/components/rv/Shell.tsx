@@ -9,7 +9,6 @@ import {
   FolderKanban,
   Grid2x2,
   Home,
-  Layers3,
   Moon,
   ScanLine,
   Search,
@@ -78,7 +77,6 @@ const SIDEBAR_GROUPS = [
       { to: "/finance", label: "Studio Money", icon: Wallet },
       { to: "/clients", label: "Clients", icon: Users },
       { to: "/services", label: "Services", icon: Wrench },
-      { to: "/work", label: "Work & Portfolio", icon: Layers3 },
     ],
   },
 ] as const;
@@ -159,8 +157,15 @@ function ShellInner({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   });
 
+  const isProjectsWorkspace =
+    path.startsWith("/projects") || path.startsWith("/work");
+
   const isActive = (to: string) =>
-    to === "/" ? path === "/" : path.startsWith(to);
+    to === "/"
+      ? path === "/"
+      : to === "/projects"
+        ? isProjectsWorkspace
+        : path.startsWith(to);
 
   const isStudioRoute =
     path.startsWith("/studio") ||
@@ -168,7 +173,8 @@ function ShellInner({ children }: { children: ReactNode }) {
     path.startsWith("/services") ||
     path.startsWith("/invoices") ||
     path.startsWith("/finance") ||
-    path.startsWith("/projects");
+    path.startsWith("/projects") ||
+    path.startsWith("/work");
 
   const pageLabel =
     path === "/"
@@ -192,7 +198,7 @@ function ShellInner({ children }: { children: ReactNode }) {
                       : path.startsWith("/finance")
                         ? "Finance"
                         : path.startsWith("/work")
-                          ? "Work"
+                          ? "Projects"
                           : "Settings";
 
   const handleBottomTabClick =
@@ -527,6 +533,37 @@ function ShellInner({ children }: { children: ReactNode }) {
                 : "page-enter",
           )}
         >
+          {isProjectsWorkspace && (
+            <nav
+              aria-label="Projects workspace"
+              className="no-print mb-4 flex flex-wrap items-center gap-2 border-b border-border/70 pb-3"
+            >
+              <Link
+                to="/projects"
+                aria-current={path.startsWith("/projects") ? "page" : undefined}
+                className={cn(
+                  "inline-flex min-h-9 items-center rounded-full px-3.5 text-xs font-medium transition-colors",
+                  path.startsWith("/projects")
+                    ? "bg-foreground text-background"
+                    : "text-muted-foreground hover:bg-surface-2 hover:text-foreground",
+                )}
+              >
+                Client Projects
+              </Link>
+              <Link
+                to="/work"
+                aria-current={path.startsWith("/work") ? "page" : undefined}
+                className={cn(
+                  "inline-flex min-h-9 items-center rounded-full px-3.5 text-xs font-medium transition-colors",
+                  path.startsWith("/work")
+                    ? "bg-foreground text-background"
+                    : "text-muted-foreground hover:bg-surface-2 hover:text-foreground",
+                )}
+              >
+                Work &amp; Portfolio
+              </Link>
+            </nav>
+          )}
           {persistStatus.lastError && (
             <div
               role="alert"
