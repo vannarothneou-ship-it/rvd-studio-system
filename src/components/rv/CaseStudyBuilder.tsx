@@ -432,6 +432,10 @@ export function CaseStudyBuilder({
     setDoc((prev) => prev ? { ...prev, blocks: prev.blocks.map((block) => block.type === "metrics"
       ? { ...block, stats: (block.stats ?? []).map((stat) => stat.label.toLowerCase() === "assets" ? { ...stat, value: `${imageCount} pcs` } : stat) }
       : block) } : prev);
+    const imageCount = nextMedia.filter((m) => m.kind === "image").length;
+    setDoc((prev) => prev ? { ...prev, blocks: prev.blocks.map((block) => block.type === "metrics"
+      ? { ...block, stats: (block.stats ?? []).map((stat) => stat.label.toLowerCase() === "assets" ? { ...stat, value: `${imageCount} pcs` } : stat) }
+      : block) } : prev);
 
     if (newlyAdded.length > 0) {
       const addedImgs = newlyAdded.filter((m) => m.kind === "image");
@@ -551,6 +555,12 @@ export function CaseStudyBuilder({
       return;
     }
 
+    if (payload.kind === "asset" && overData.kind === "tail") {
+      const fresh: CaseStudyBlock = { id: uid(), type: "image", mediaIds: [payload.mediaId], caption: payload.name.replace(/\.[^.]+$/, "") };
+      setDoc((prev) => prev ? { ...prev, blocks: [...prev.blocks, fresh] } : prev);
+      setSelectedBlockId(fresh.id);
+      return;
+    }
     if (
       payload.kind === "asset" &&
       overData.kind === "block-slot" &&
@@ -1116,6 +1126,7 @@ export function CaseStudyBuilder({
                     }
                     return null;
                   })}
+                  <CanvasTailDropzone active={activeDrag !== null} />
                   <CanvasTailDropzone active={activeDrag !== null} />
                 </div>
 
