@@ -427,7 +427,8 @@ export function TodayFocusCard({
                           urgencyClass,
                         )}
                       >
-                        {hideBalances && item.metric.includes("$")
+                        {hideBalances &&
+                        (item.kind === "invoice" || item.kind === "quote")
                           ? "••••"
                           : item.metric}
                       </span>
