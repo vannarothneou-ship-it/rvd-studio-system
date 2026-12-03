@@ -983,6 +983,55 @@ export function CaseStudyBuilder({
     }
   };
 
+  const exportProjectJson = () => {
+    const blob = new Blob([JSON.stringify(doc, null, 2)], {
+      type: "application/json",
+    });
+    const href = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = href;
+    link.download = (doc.title || "portfolio-case-study")
+      .replace(/[^a-z0-9-_]+/gi, "-")
+      .toLowerCase() + ".json";
+    link.click();
+    URL.revokeObjectURL(href);
+    toast.success("Project JSON exported");
+  };
+
+  const importProjectJson = async (file: File) => {
+    try {
+      const parsed = JSON.parse(await file.text()) as Partial<CaseStudyDoc>;
+      if (!Array.isArray(parsed.blocks)) {
+        throw new Error("This file does not contain a valid case study block list.");
+      }
+      const importedPages = Array.isArray(parsed.pages) && parsed.pages.length > 0
+        ? parsed.pages
+        : [{ id: uid(), title: "Page 1", blocks: parsed.blocks as CaseStudyBlock[] }];
+      const nextDoc: CaseStudyDoc = {
+        ...doc,
+        title: typeof parsed.title === "string" ? parsed.title : doc.title,
+        subtitle: typeof parsed.subtitle === "string" ? parsed.subtitle : doc.subtitle,
+        projectGroup: typeof parsed.projectGroup === "string" ? parsed.projectGroup : doc.projectGroup,
+        designType: typeof parsed.designType === "string" ? parsed.designType : doc.designType,
+        preparedBy: typeof parsed.preparedBy === "string" ? parsed.preparedBy : doc.preparedBy,
+        theme: parsed.theme ?? doc.theme,
+        aspect: parsed.aspect ?? doc.aspect,
+        blocks: importedPages[0]!.blocks,
+        pages: importedPages,
+        id: doc.id,
+        itemId: doc.itemId,
+        source: doc.source,
+        updatedAt: new Date().toISOString(),
+      };
+      setDoc(nextDoc);
+      setActivePageIndex(0);
+      setSelectedBlockId(nextDoc.blocks[0]?.id ?? null);
+      toast.success("Project JSON imported");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not import project JSON");
+    }
+  };
+
   const imageFiles = media.filter((m) => m.kind === "image");
 
   const themeClass =
