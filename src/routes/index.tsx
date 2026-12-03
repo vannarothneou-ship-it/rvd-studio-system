@@ -1212,7 +1212,8 @@ function CommandDashboard() {
                         </div>
                       </div>
                       <Link
-                        to="/work" search={{ view: undefined }}
+                        to="/work"
+                        search={{ view: undefined }}
                         className="ios-tap inline-flex min-h-[36px] shrink-0 items-center gap-1 text-xs font-semibold text-accent-blue hover:underline"
                       >
                         Open <ArrowRight className="h-3.5 w-3.5" />
@@ -1269,7 +1270,8 @@ function CommandDashboard() {
                         {projectNames.slice(0, 3).join(" · ")}
                       </span>
                       <Link
-                        to="/work" search={{ view: undefined }}
+                        to="/work"
+                        search={{ view: undefined }}
                         className="shrink-0 font-medium text-accent-blue hover:underline"
                       >
                         Calendar &amp; Summary →
@@ -1763,7 +1765,8 @@ function CommandDashboard() {
                           </span>
                         </div>
                         <Link
-                          to="/work" search={{ view: undefined }}
+                          to="/work"
+                          search={{ view: undefined }}
                           className="text-xs font-semibold text-accent-blue hover:underline"
                         >
                           Open Portfolio →
@@ -1777,7 +1780,8 @@ function CommandDashboard() {
                           return (
                             <Link
                               key={it.id}
-                              to="/work" search={{ view: undefined }}
+                              to="/work"
+                              search={{ view: undefined }}
                               className="ios-card-tap group overflow-hidden rounded-xl border border-border/80 bg-muted/35 hover:border-primary/45"
                             >
                               <div className="aspect-[16/10] bg-muted/70 p-2 light:bg-[#efece6]">
