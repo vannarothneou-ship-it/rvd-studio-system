@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { ArrowUpRight, Link2, Unlink2 } from "lucide-react";
 import { formatMinorMoney, toMinorUnits } from "@/lib/money";
-import { expenseAccount, recordToUSD, type DB, type Expense } from "@/lib/store";
+import { recordToUSD, type DB, type Expense } from "@/lib/store";
 import { reviewExpenseAttribution } from "@/lib/expense-attribution";
 
 export function ExpenseAttributionReviewPanel({
