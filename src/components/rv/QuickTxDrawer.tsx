@@ -414,6 +414,9 @@ export function QuickExpenseDrawer({
               }
               className="field h-11 rounded-2xl text-base sm:text-sm"
             >
+              {draft.projectId && !projects.some((project) => project.id === draft.projectId) && (
+                <option value={draft.projectId}>Unavailable project link · choose replacement</option>
+              )}
               <option value="">General Studio Overhead</option>
               {projects.map((p) => (
                 <option key={p.id} value={p.id}>
