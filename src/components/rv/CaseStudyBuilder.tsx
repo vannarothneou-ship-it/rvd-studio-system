@@ -954,6 +954,56 @@ export function CaseStudyBuilder({
     setSelectedBlockId(fresh.id);
   };
 
+  const fillUnusedImageGaps = (sourceMedia: DesignMedia[] = media) => {
+    const usedIds = new Set(
+      doc.blocks.flatMap((block) =>
+        block.type === "image" || block.type === "gallery" ? (block.mediaIds ?? []) : [],
+      ),
+    );
+    const queue = sourceMedia.filter(
+      (asset) => asset.kind === "image" && !usedIds.has(asset.id),
+    );
+    if (queue.length === 0) {
+      toast.info("All uploaded images are already placed");
+      return;
+    }
+    const blocks = doc.blocks.map((block) => {
+      if (block.type === "image" && (block.mediaIds?.length ?? 0) === 0 && queue.length) {
+        const asset = queue.shift()!;
+        return { ...block, mediaIds: [asset.id], caption: block.caption || asset.name.replace(/\\.[^.]+$/, "") };
+      }
+      if (block.type === "gallery" && (block.mediaIds?.length ?? 0) < 2 && queue.length) {
+        const nextIds = [...(block.mediaIds ?? [])];
+        while (nextIds.length < 2 && queue.length) nextIds.push(queue.shift()!.id);
+        return { ...block, mediaIds: nextIds };
+      }
+      return block;
+    });
+    const added: CaseStudyBlock[] = [];
+    while (queue.length > 0) {
+      const pair = queue.splice(0, 2);
+      added.push(
+        pair.length === 1
+          ? {
+              id: uid(),
+              type: "image",
+              mediaIds: [pair[0]!.id],
+              caption: pair[0]!.name.replace(/\\.[^.]+$/, ""),
+            }
+          : {
+              id: uid(),
+              type: "gallery",
+              mediaIds: pair.map((asset) => asset.id),
+              caption: pair.map((asset) => asset.name.replace(/\\.[^.]+$/, "")).join(" · "),
+            },
+      );
+    }
+    const nextBlocks = [...blocks, ...added];
+    setDoc({ ...doc, blocks: nextBlocks });
+    setSelectedBlockId(added[0]?.id ?? nextBlocks[0]?.id ?? null);
+    toast.success("Unused images placed into the current page");
+  };
+
   const handleMediaChange = (nextMedia: DesignMedia[]) => {
     const prevIds = new Set(media.map((m) => m.id));
     const newlyAdded = nextMedia.filter((m) => !prevIds.has(m.id));
@@ -980,6 +1030,11 @@ export function CaseStudyBuilder({
     );
 
     if (newlyAdded.length > 0) {
+      if (doc.smartOptions?.autoFillGaps) {
+        fillUnusedImageGaps(nextMedia);
+        return;
+      }
+      if (doc.smartOptions?.autoPlaceImages === false) return;
       const addedImgs = newlyAdded.filter((m) => m.kind === "image");
       const addedPdfs = newlyAdded.filter((m) => m.kind === "pdf");
       const generated: CaseStudyBlock[] = [];
