@@ -96,3 +96,12 @@ This document records the calculation and integrity rules enforced by the financ
 - Only Studio expenses with an explicit project ID are assigned to project costs. Personal expenses and unlinked Studio operating expenses are excluded from project margin and reported separately as unattributed costs.
 - All values are shown as integer USD cents after conversion using each record's stored FX/USD snapshot where available. Project contribution is invoiced revenue less attributed costs; cash contribution is collected payments less attributed costs. These are management roll-ups, not audited accounting statements.
 - The helper and panel do not mutate records or write to Supabase. Invalid or inconsistent source records should be reviewed through the Financial Reconciliation audit before relying on the roll-up.
+
+
+## Phase 5 — Expense attribution review
+
+- Unlinked Studio expenses remain general overhead unless a person explicitly assigns them to a project.
+- The attribution review identifies unlinked Studio expenses and orphaned project references. It suggests a project only when the expense description/vendor contains an unambiguous exact project code or project name; it never assigns projects automatically.
+- Suggested matches are review hints, not proof that a cost belongs to a project. Open the expense editor to confirm or choose a different project, or leave it as General Studio Overhead.
+- An expense linked to a deleted/missing project is shown as an orphan. The editor exposes the unavailable existing link so the user can explicitly replace it or clear it.
+- Personal expenses are excluded. No historical records are changed by opening the review panel.

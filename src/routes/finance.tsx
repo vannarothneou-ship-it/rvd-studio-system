@@ -90,6 +90,7 @@ import {
 import { buildScopeSummaryTrace } from "@/lib/finance-engine";
 import { FinancialReconciliationPanel } from "@/components/rv/FinancialReconciliationPanel";
 import { ProjectProfitabilityPanel } from "@/components/rv/ProjectProfitabilityPanel";
+import { ExpenseAttributionReviewPanel } from "@/components/rv/ExpenseAttributionReviewPanel";
 import { useRememberedFilter, useUIStore } from "@/lib/ui-store";
 import {
   EXPENSE_CATEGORIES,
@@ -2120,6 +2121,7 @@ function Page() {
             }
             onOpenTrace={setTracePayload}
           />
+          <ExpenseAttributionReviewPanel db={db} masked={privacyHidden} onReviewExpense={setEdit} />
           <ProjectProfitabilityPanel db={db} masked={privacyHidden} />
           <FinancialReconciliationPanel db={db} />
         </div>
