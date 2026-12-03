@@ -75,7 +75,6 @@ import {
   saveExpense,
   setDB,
   shortDate,
-  stampFxSnapshot,
   studioFinancialSummary,
   today,
   uid,
