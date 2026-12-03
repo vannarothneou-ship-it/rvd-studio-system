@@ -651,14 +651,43 @@ export class RothVanRepository {
 
   async pullFromCloud(): Promise<DB | null> {
     if (!this.syncAdapter) return null;
-    const remote = await this.syncAdapter.pullSnapshot();
+
+    // Never replace the local ledger while unsent changes are waiting to sync.
+    // Check before and after the network request to cover edits made during pull.
+    await this.waitForPendingWrites();
+    const hasUnsentChanges = async () => {
+      const queue = await this.getSyncQueue();
+      return queue.some(
+        (item) =>
+          item.status === "pending" ||
+          item.status === "failed" ||
+          item.status === "syncing",
+      );
+    };
+
+    if (await hasUnsentChanges()) {
+      throw new Error(
+        "Cloud restore blocked: this device has unsynced changes. Sync local changes first, then try pulling again.",
+      );
+    }
+
+    const adapter = this.syncAdapter;
+    const remote = await adapter.pullSnapshot();
     if (!remote) return null;
+
+    await this.waitForPendingWrites();
+    if (await hasUnsentChanges()) {
+      throw new Error(
+        "Cloud restore blocked: local changes were made while downloading. Sync local changes first, then try pulling again.",
+      );
+    }
+
     const { payload: migrated } = runVersionedSchemaMigrations(remote);
     const validated = migrateAndValidateDB(migrated);
     return this.saveSnapshot(validated, {
       action: "sync",
       entity: "cloud",
-      summary: `Pulled snapshot from ${this.syncAdapter.id}`,
+      summary: `Pulled snapshot from ${adapter.id}`,
     });
   }
 }
