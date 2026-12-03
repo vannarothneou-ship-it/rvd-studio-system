@@ -410,7 +410,7 @@ function ShellInner({ children }: { children: ReactNode }) {
             <div
               role="group"
               aria-label="Global scope filter"
-              className="inline-flex shrink-0 items-center rounded-full border border-border bg-card p-0.5"
+              className="inline-flex shrink-0 items-center gap-3"
             >
               {SCOPE_OPTIONS.map((opt) => {
                 const active = scope === opt.id;
@@ -421,10 +421,10 @@ function ShellInner({ children }: { children: ReactNode }) {
                     onClick={() => setScope(opt.id)}
                     aria-pressed={active}
                     className={cn(
-                      "min-h-[34px] rounded-full px-2 text-[0.7rem] font-medium tracking-[-0.01em] transition-colors min-[375px]:px-2.5 sm:min-h-[30px] sm:px-3.5 sm:text-[0.8125rem]",
+                      "min-h-[36px] border-b-2 px-1 py-2 text-xs font-medium transition-colors sm:min-h-[34px] sm:text-sm",
                       active
-                        ? "bg-surface-2 text-foreground shadow-[inset_0_0.5px_0_oklch(1_0_0/12%)]"
-                        : "text-muted-foreground hover:text-foreground",
+                        ? "border-foreground text-foreground"
+                        : "border-transparent text-muted-foreground hover:text-foreground",
                     )}
                   >
                     <span className="sm:hidden">{opt.short}</span>
