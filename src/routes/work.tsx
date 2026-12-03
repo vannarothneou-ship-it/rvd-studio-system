@@ -844,7 +844,7 @@ function WorkPage() {
           builtDoc,
         ),
       );
-      setTab("gallery");
+      selectTab("gallery");
       setCaseStudyItem(showcase);
       toast.success(
         `Built "${title}" case study from ${processed.length} file${processed.length === 1 ? "" : "s"}`,
@@ -1685,11 +1685,11 @@ function WorkPage() {
             onToggleFeatured={toggleItemFeatured}
             onJumpToGalleryProject={(grp) => {
               setOutProjectFilter(grp);
-              setTab("gallery");
+              selectTab("gallery");
             }}
             onJumpToWorkProject={(grp) => {
               setProjectFilter(grp);
-              setTab("tasks");
+              selectTab("tasks");
             }}
             onOpenCaseStudy={(it) => setCaseStudyItem(it)}
             onCreateCaseStudyFromFiles={() =>
