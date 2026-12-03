@@ -127,8 +127,8 @@ import { ProjectsWorkspaceNav } from "@/components/rv/ProjectsWorkspaceNav";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/projects")({
-  validateSearch: (search: Record<string, unknown>) => ({
-    view: search.view === "tasks" ? ("tasks" as const) : undefined,
+  validateSearch: (search: Record<string, unknown>): { view?: "tasks" } => ({
+    ...(search["view"] === "tasks" ? { view: "tasks" as const } : {}),
   }),
   head: () => ({
     meta: [
