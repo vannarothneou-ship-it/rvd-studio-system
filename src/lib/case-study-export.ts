@@ -32,7 +32,7 @@ const THEMES: Record<CaseStudyTheme, ThemePalette> = {
     card: "#ffffff",
     ink: "#1c1c1e",
     muted: "#64615a",
-    accent: "#b57c16",
+    accent: "#8a5a0a",
     border: "rgba(28,28,30,0.12)",
   },
   slate: {
