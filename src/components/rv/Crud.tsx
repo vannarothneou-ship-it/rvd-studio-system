@@ -115,156 +115,156 @@ export function EditModal<T extends { id: string }>({
       }}
     >
       <fieldset disabled={saving} className="contents">
-      {resolvedFields.map((f) => {
-        const val = (v as Record<string, unknown>)[f.k];
-        return (
-          <F
-            key={f.k}
-            label={f.required ? `${f.label} *` : f.label}
-            className={
-              f.wide || f.type === "textarea" || f.type === "chips"
-                ? "col-span-2"
-                : "col-span-2 sm:col-span-1"
-            }
-          >
-            {f.type === "image" ? (
-              <div className="flex flex-wrap items-center gap-3">
-                {val ? (
-                  <img
-                    src={String(val)}
-                    alt={f.label}
-                    className="h-20 w-20 rounded-lg object-cover"
-                  />
-                ) : null}
-                <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-secondary px-3.5 py-2 text-xs font-medium text-foreground transition-colors hover:bg-accent active:scale-95">
-                  <Upload className="h-3.5 w-3.5 shrink-0 text-primary" />
-                  <span>{val ? "Replace image" : "Upload image"}</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="sr-only"
-                    onChange={async (e) => {
-                      const file = e.target.files?.[0];
-                      if (file) {
-                        try {
-                          set(f.k, await fileToDataUrl(file, 400));
-                        } catch {
-                          toast.error("Please choose a valid image.");
+        {resolvedFields.map((f) => {
+          const val = (v as Record<string, unknown>)[f.k];
+          return (
+            <F
+              key={f.k}
+              label={f.required ? `${f.label} *` : f.label}
+              className={
+                f.wide || f.type === "textarea" || f.type === "chips"
+                  ? "col-span-2"
+                  : "col-span-2 sm:col-span-1"
+              }
+            >
+              {f.type === "image" ? (
+                <div className="flex flex-wrap items-center gap-3">
+                  {val ? (
+                    <img
+                      src={String(val)}
+                      alt={f.label}
+                      className="h-20 w-20 rounded-lg object-cover"
+                    />
+                  ) : null}
+                  <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-secondary px-3.5 py-2 text-xs font-medium text-foreground transition-colors hover:bg-accent active:scale-95">
+                    <Upload className="h-3.5 w-3.5 shrink-0 text-primary" />
+                    <span>{val ? "Replace image" : "Upload image"}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="sr-only"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          try {
+                            set(f.k, await fileToDataUrl(file, 400));
+                          } catch {
+                            toast.error("Please choose a valid image.");
+                          }
                         }
-                      }
-                      e.target.value = "";
-                    }}
-                  />
-                </label>
-                {val ? (
-                  <Btn
-                    type="button"
-                    variant="danger"
-                    onClick={() => set(f.k, "")}
-                  >
-                    Remove image
-                  </Btn>
-                ) : null}
-              </div>
-            ) : f.type === "chips" ? (
-              <div className="space-y-2">
-                <div className="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap">
-                  {(f.options ?? []).map((opt) => {
-                    const o =
-                      typeof opt === "string"
-                        ? { value: opt, label: opt }
-                        : opt;
-                    const active = String(val ?? "") === o.value;
-                    const Icon = o.icon;
-                    return (
-                      <button
-                        key={o.value}
-                        type="button"
-                        onClick={() => set(f.k, o.value)}
-                        className={cn(
-                          "inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-left text-xs font-medium transition-all",
-                          active
-                            ? "border-primary bg-primary text-primary-foreground shadow-sm"
-                            : "border-border bg-muted/45 text-muted-foreground hover:border-primary/45 hover:text-foreground",
-                        )}
-                      >
-                        {o.dot && (
-                          <span
-                            className="h-2 w-2 shrink-0 rounded-full"
-                            style={{
-                              backgroundColor: active ? "currentColor" : o.dot,
-                            }}
-                          />
-                        )}
-                        {Icon && (
-                          <Icon
-                            className={cn(
-                              "h-3.5 w-3.5 shrink-0",
-                              active
-                                ? "text-primary-foreground"
-                                : "text-primary",
-                            )}
-                          />
-                        )}
-                        <span className="truncate">{o.label}</span>
-                      </button>
-                    );
-                  })}
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
+                  {val ? (
+                    <Btn
+                      type="button"
+                      variant="danger"
+                      onClick={() => set(f.k, "")}
+                    >
+                      Remove image
+                    </Btn>
+                  ) : null}
                 </div>
-                {f.allowCustom && (
-                  <input
-                    className="field h-9 text-base sm:h-8 sm:text-xs"
-                    placeholder={f.customPlaceholder ?? "Or type custom…"}
-                    value={String(val ?? "")}
-                    onChange={(e) => set(f.k, e.target.value)}
-                  />
-                )}
-              </div>
-            ) : f.type === "select" ? (
-              <Sel
-                value={String(val ?? "")}
-                onChange={(x) => set(f.k, x)}
-                options={f.options ?? []}
-                placeholder="—"
-              />
-            ) : f.type === "textarea" ? (
-              <textarea
-                className="field min-h-24"
-                value={String(val ?? "")}
-                onChange={(e) => set(f.k, e.target.value)}
-              />
-            ) : (
-              <input
-                id={`edit-field-${f.k}`}
-                className={cn(
-                  "field",
-                  invalidField === f.k && "border-destructive ring-1 ring-destructive",
-                )}
-                type={f.type ?? "text"}
-                step="any"
-                required={f.required}
-                aria-invalid={invalidField === f.k ? true : undefined}
-                value={String(val ?? "")}
-                onChange={(e) =>
-                  set(
-                    f.k,
-                    f.type === "number"
-                      ? Number(e.target.value)
-                      : e.target.value,
-                  )
-                }
-              />
+              ) : f.type === "chips" ? (
+                <div className="space-y-2">
+                  <div className="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap">
+                    {(f.options ?? []).map((opt) => {
+                      const o =
+                        typeof opt === "string"
+                          ? { value: opt, label: opt }
+                          : opt;
+                      const active = String(val ?? "") === o.value;
+                      const Icon = o.icon;
+                      return (
+                        <button
+                          key={o.value}
+                          type="button"
+                          onClick={() => set(f.k, o.value)}
+                          className={cn(
+                            "inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-left text-xs font-medium transition-all",
+                            active
+                              ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                              : "border-border bg-muted/45 text-muted-foreground hover:border-primary/45 hover:text-foreground",
+                          )}
+                        >
+                          {o.dot && (
+                            <span
+                              className="h-2 w-2 shrink-0 rounded-full"
+                              style={{
+                                backgroundColor: active ? "currentColor" : o.dot,
+                              }}
+                            />
+                          )}
+                          {Icon && (
+                            <Icon
+                              className={cn(
+                                "h-3.5 w-3.5 shrink-0",
+                                active
+                                  ? "text-primary-foreground"
+                                  : "text-primary",
+                              )}
+                            />
+                          )}
+                          <span className="truncate">{o.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {f.allowCustom && (
+                    <input
+                      className="field h-9 text-base sm:h-8 sm:text-xs"
+                      placeholder={f.customPlaceholder ?? "Or type custom…"}
+                      value={String(val ?? "")}
+                      onChange={(e) => set(f.k, e.target.value)}
+                    />
+                  )}
+                </div>
+              ) : f.type === "select" ? (
+                <Sel
+                  value={String(val ?? "")}
+                  onChange={(x) => set(f.k, x)}
+                  options={f.options ?? []}
+                  placeholder="—"
+                />
+              ) : f.type === "textarea" ? (
+                <textarea
+                  className="field min-h-24"
+                  value={String(val ?? "")}
+                  onChange={(e) => set(f.k, e.target.value)}
+                />
+              ) : (
+                <input
+                  id={`edit-field-${f.k}`}
+                  className={cn(
+                    "field",
+                    invalidField === f.k && "border-destructive ring-1 ring-destructive",
+                  )}
+                  type={f.type ?? "text"}
+                  step="any"
+                  required={f.required}
+                  aria-invalid={invalidField === f.k ? true : undefined}
+                  value={String(val ?? "")}
+                  onChange={(e) =>
+                    set(
+                      f.k,
+                      f.type === "number"
+                        ? Number(e.target.value)
+                        : e.target.value,
+                    )
+                  }
+                />
+              )}
+            </F>
+          );
+        })}
+        {footerExtra ? (
+          <div className="col-span-2">
+            {footerExtra(v, (patch) =>
+              setV((cur) => (cur ? { ...cur, ...patch } : cur)),
             )}
-          </F>
-        );
-      })}
-      {footerExtra ? (
-        <div className="col-span-2">
-          {footerExtra(v, (patch) =>
-            setV((cur) => (cur ? { ...cur, ...patch } : cur)),
-          )}
-        </div>
-      ) : null}
+          </div>
+        ) : null}
       </fieldset>
       <div className="col-span-2 mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3">
         {onDelete ? (
