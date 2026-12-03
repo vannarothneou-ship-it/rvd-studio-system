@@ -9,6 +9,7 @@ import {
   FolderKanban,
   Grid2x2,
   Home,
+  Images,
   Moon,
   ScanLine,
   Search,
@@ -67,6 +68,7 @@ const SIDEBAR_GROUPS = [
       { to: "/calendar", label: "Calendar", icon: CalendarDays },
       { to: "/personal", label: "Money", icon: Wallet },
       { to: "/projects", label: "Projects", icon: FolderKanban },
+      { to: "/portfolio", label: "Portfolio", icon: Images },
     ],
   },
   {
@@ -158,13 +160,13 @@ function ShellInner({ children }: { children: ReactNode }) {
   });
 
   const isProjectsWorkspace =
-    path.startsWith("/projects") || path.startsWith("/work");
+    path.startsWith("/projects") || path.startsWith("/work") || path.startsWith("/portfolio");
 
   const isActive = (to: string) =>
     to === "/"
       ? path === "/"
       : to === "/projects"
-        ? isProjectsWorkspace
+        ? path.startsWith("/projects") || path.startsWith("/work")
         : path.startsWith(to);
 
   const isStudioRoute =
@@ -174,7 +176,8 @@ function ShellInner({ children }: { children: ReactNode }) {
     path.startsWith("/invoices") ||
     path.startsWith("/finance") ||
     path.startsWith("/projects") ||
-    path.startsWith("/work");
+    path.startsWith("/work") ||
+    path.startsWith("/portfolio");
 
   const pageLabel =
     path === "/"
@@ -185,7 +188,9 @@ function ShellInner({ children }: { children: ReactNode }) {
           ? "Money"
           : path.startsWith("/projects")
             ? "Projects"
-            : path.startsWith("/more")
+            : path.startsWith("/portfolio")
+              ? "Portfolio"
+              : path.startsWith("/more")
               ? "More"
               : path.startsWith("/studio")
                 ? "Studio"
@@ -540,10 +545,10 @@ function ShellInner({ children }: { children: ReactNode }) {
             >
               <Link
                 to="/projects"
-                aria-current={path.startsWith("/projects") ? "page" : undefined}
+                aria-current={path.startsWith("/projects") && !path.includes("view") ? "page" : undefined}
                 className={cn(
                   "inline-flex min-h-9 items-center rounded-full px-3.5 text-xs font-medium transition-colors",
-                  path.startsWith("/projects")
+                  path.startsWith("/projects") && !path.includes("view")
                     ? "bg-foreground text-background"
                     : "text-muted-foreground hover:bg-surface-2 hover:text-foreground",
                 )}
@@ -551,17 +556,29 @@ function ShellInner({ children }: { children: ReactNode }) {
                 Client Projects
               </Link>
               <Link
-                to="/work"
-                search={{ view: undefined }}
-                aria-current={path.startsWith("/work") ? "page" : undefined}
+                to="/projects"
+                search={{ view: "tasks" }}
+                aria-current={path.startsWith("/projects") && typeof window !== "undefined" && new URLSearchParams(window.location.search).get("view") === "tasks" ? "page" : undefined}
                 className={cn(
                   "inline-flex min-h-9 items-center rounded-full px-3.5 text-xs font-medium transition-colors",
-                  path.startsWith("/work")
+                  path.startsWith("/projects") && typeof window !== "undefined" && new URLSearchParams(window.location.search).get("view") === "tasks"
                     ? "bg-foreground text-background"
                     : "text-muted-foreground hover:bg-surface-2 hover:text-foreground",
                 )}
               >
-                Work &amp; Portfolio
+                Work Tasks
+              </Link>
+              <Link
+                to="/portfolio"
+                aria-current={path.startsWith("/portfolio") ? "page" : undefined}
+                className={cn(
+                  "inline-flex min-h-9 items-center rounded-full px-3.5 text-xs font-medium transition-colors",
+                  path.startsWith("/portfolio")
+                    ? "bg-foreground text-background"
+                    : "text-muted-foreground hover:bg-surface-2 hover:text-foreground",
+                )}
+              >
+                Portfolio
               </Link>
             </nav>
           )}
