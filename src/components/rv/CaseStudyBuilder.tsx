@@ -731,8 +731,9 @@ export function CaseStudyBuilder({
           <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-12">
             {/* Left Pane: Settings + File Dropzone + Drag Palette + Sortable Stack */}
             <div
+              data-export-ignore
               className={cn(
-                "min-h-0 overflow-y-auto border-border/80 p-4 lg:col-span-5 lg:border-r",
+                "min-h-0 overflow-y-auto border-border/80 p-3 lg:col-span-4 lg:border-r",
                 mobilePane === "preview" ? "hidden lg:block" : "block",
               )}
             >
@@ -855,209 +856,16 @@ export function CaseStudyBuilder({
                   </div>
                 </div>
 
-                {/* Sortable / Editable Block Stack */}
-                <div className="space-y-2.5">
-                  {doc.blocks.map((block, idx) => (
-                    <SortableBlockCard
-                      key={block.id}
-                      block={block}
-                      index={idx}
-                      selected={selectedBlockId === block.id}
-                      isOverTarget={overSlotId === `slot-${block.id}`}
-                      isAssetDrag={activeDrag?.kind === "asset"}
-                      onSelect={() => setSelectedBlockId(block.id)}
-                      onMoveUp={() => moveBlock(idx, -1)}
-                      onMoveDown={() => moveBlock(idx, 1)}
-                      onRemove={() => removeBlock(block.id)}
-                      canMoveUp={idx > 0}
-                      canMoveDown={idx < doc.blocks.length - 1}
-                    >
-                      {(block.type === "header" ||
-                        block.type === "subheader") && (
-                        <div className="space-y-2">
-                          <div className="flex items-center gap-1.5">
-                            <input
-                              className="field flex-1 text-base font-semibold sm:text-xs"
-                              placeholder={
-                                block.type === "header"
-                                  ? "Header title"
-                                  : "Subheader"
-                              }
-                              value={block.title ?? ""}
-                              onChange={(e) =>
-                                updateBlock(block.id, { title: e.target.value })
-                              }
-                            />
-                            {block.type === "header" && (
-                              <div className="flex shrink-0 items-center rounded-xl border border-border bg-muted/40 p-0.5">
-                                <button
-                                  type="button"
-                                  aria-label="Align header left"
-                                  onClick={() =>
-                                    updateBlock(block.id, { align: "left" })
-                                  }
-                                  className={cn(
-                                    "grid h-7 w-7 place-items-center rounded-lg",
-                                    (block.align ?? "left") === "left"
-                                      ? "bg-primary text-primary-foreground"
-                                      : "text-muted-foreground hover:text-foreground",
-                                  )}
-                                >
-                                  <AlignLeft className="h-3.5 w-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  aria-label="Align header center"
-                                  onClick={() =>
-                                    updateBlock(block.id, { align: "center" })
-                                  }
-                                  className={cn(
-                                    "grid h-7 w-7 place-items-center rounded-lg",
-                                    block.align === "center"
-                                      ? "bg-primary text-primary-foreground"
-                                      : "text-muted-foreground hover:text-foreground",
-                                  )}
-                                >
-                                  <AlignCenter className="h-3.5 w-3.5" />
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                          <input
-                            className="field text-base sm:text-xs"
-                            placeholder={
-                              block.type === "header"
-                                ? "Subheadline / scope"
-                                : "Eyebrow label (optional)"
-                            }
-                            value={block.text ?? ""}
-                            onChange={(e) =>
-                              updateBlock(block.id, { text: e.target.value })
-                            }
-                          />
-                        </div>
-                      )}
-
-                      {block.type === "paragraph" && (
-                        <textarea
-                          className="field min-h-20 text-base sm:text-xs"
-                          value={block.text ?? ""}
-                          onChange={(e) =>
-                            updateBlock(block.id, { text: e.target.value })
-                          }
-                        />
-                      )}
-
-                      {block.type === "quote" && (
-                        <div className="space-y-2">
-                          <input
-                            className="field text-base font-semibold sm:text-xs"
-                            placeholder="Callout label"
-                            value={block.title ?? ""}
-                            onChange={(e) =>
-                              updateBlock(block.id, { title: e.target.value })
-                            }
-                          />
-                          <textarea
-                            className="field min-h-16 text-base sm:text-xs"
-                            value={block.text ?? ""}
-                            onChange={(e) =>
-                              updateBlock(block.id, { text: e.target.value })
-                            }
-                          />
-                        </div>
-                      )}
-
-                      {block.type === "metrics" && (
-                        <div className="grid grid-cols-2 gap-2">
-                          {(block.stats ?? []).map((st, sIdx) => (
-                            <div key={sIdx} className="space-y-1">
-                              <input
-                                className="field h-9 text-base uppercase text-muted-foreground sm:h-7 sm:text-[0.68rem]"
-                                value={st.label}
-                                onChange={(e) => {
-                                  const next = [...(block.stats ?? [])];
-                                  next[sIdx] = { ...st, label: e.target.value };
-                                  updateBlock(block.id, { stats: next });
-                                }}
-                              />
-                              <input
-                                className="field h-9 text-base font-semibold sm:h-8 sm:text-xs"
-                                value={st.value}
-                                onChange={(e) => {
-                                  const next = [...(block.stats ?? [])];
-                                  next[sIdx] = { ...st, value: e.target.value };
-                                  updateBlock(block.id, { stats: next });
-                                }}
-                              />
-                            </div>
-                          ))}
-                        </div>
-                      )}
-
-                      {(block.type === "image" || block.type === "gallery") && (
-                        <div className="space-y-2">
-                          {imageFiles.length === 0 ? (
-                            <p className="text-[0.72rem] text-muted-foreground">
-                              Drop PNG or JPEG images above to assign mockups.
-                            </p>
-                          ) : (
-                            <div className="flex flex-wrap gap-1.5">
-                              {imageFiles.map((img) => (
-                                <DraggableAssetChip
-                                  key={`${block.id}-${img.id}`}
-                                  blockId={block.id}
-                                  media={img}
-                                  resolvedUrl={resolvedUrls[img.id]}
-                                  selected={(block.mediaIds ?? []).includes(
-                                    img.id,
-                                  )}
-                                  onClick={() => {
-                                    if (block.type === "image") {
-                                      updateBlock(block.id, {
-                                        mediaIds: [img.id],
-                                      });
-                                    } else {
-                                      const cur = block.mediaIds ?? [];
-                                      const next = cur.includes(img.id)
-                                        ? cur.filter((x) => x !== img.id)
-                                        : [...cur, img.id].slice(-2);
-                                      updateBlock(block.id, { mediaIds: next });
-                                    }
-                                  }}
-                                />
-                              ))}
-                            </div>
-                          )}
-                          <input
-                            className="field text-base sm:text-xs"
-                            placeholder="Image caption"
-                            value={block.caption ?? ""}
-                            onChange={(e) =>
-                              updateBlock(block.id, { caption: e.target.value })
-                            }
-                          />
-                        </div>
-                      )}
-
-                      {block.type === "divider" && (
-                        <div className="flex items-center gap-2 py-1">
-                          <div className="h-px flex-1 bg-border" />
-                          <span className="font-num text-[0.62rem] uppercase tracking-widest text-muted-foreground">
-                            Section Break
-                          </span>
-                          <div className="h-px flex-1 bg-border" />
-                        </div>
-                      )}
-                    </SortableBlockCard>
-                  ))}
-
-                  <CanvasTailDropzone
-                    active={
-                      activeDrag?.kind === "palette" ||
-                      activeDrag?.kind === "block"
-                    }
-                  />
+                <div className="space-y-2">
+                  <p className="label-mono">Asset Tray · ${imageFiles.length} images / ${media.filter((m) => m.kind === "pdf").length} PDFs</p>
+                  {imageFiles.length === 0 ? <p className="rounded-lg border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">Uploaded images appear here. Drag onto the canvas or click to append.</p> : <div className="grid grid-cols-2 gap-2">{imageFiles.map((asset) => <DraggableAssetChip key={asset.id} blockId="asset-tray" media={asset} resolvedUrl={resolvedUrls[asset.id]} selected={false} onClick={() => addAssetBlock(asset)} />)}</div>}
+                  {media.filter((m) => m.kind !== "image").map((asset) => <div key={asset.id} className="truncate rounded-md border border-border px-2 py-1.5 text-xs text-muted-foreground">{asset.name}</div>)}
+                </div>
+                <div className="space-y-2">
+                  <p className="label-mono">Quick Block Palette</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {BLOCK_ADDS.map((b) => <DraggablePaletteChip key={b.type} type={b.type} label={b.type === "header" ? "H1" : b.type === "subheader" ? "H2" : b.type === "paragraph" ? "Text" : b.type === "metrics" ? "Metrics" : b.type === "image" ? "Image" : b.type === "gallery" ? "2-Up" : b.type === "quote" ? "Note" : "Divider"} icon={b.icon} onClick={() => addBlock(b.type)} />)}
+                  </div>
                 </div>
               </div>
             </div>
@@ -1065,13 +873,13 @@ export function CaseStudyBuilder({
             {/* Right Pane: Interactive Live Sheet Presentation Preview */}
             <div
               className={cn(
-                "min-h-0 overflow-y-auto bg-background/60 p-4 sm:p-6 lg:col-span-7",
+                "min-h-0 overflow-y-auto bg-background/60 p-4 sm:p-6 lg:col-span-8",
                 mobilePane === "edit" ? "hidden lg:block" : "block",
               )}
             >
               <div
                 className={cn(
-                  "mx-auto overflow-hidden rounded-3xl border p-6 shadow-2xl transition-colors sm:p-10",
+                  "mx-auto overflow-hidden rounded-2xl border p-6 shadow-xl transition-colors sm:p-10",
                   doc.aspect === "square-1x1"
                     ? "max-w-xl"
                     : doc.aspect === "social-4x5"
