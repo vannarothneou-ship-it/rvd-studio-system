@@ -52,15 +52,18 @@ function aspectWidthHeight(aspect: CaseStudyAspect): {
   pageHeight: number;
 } {
   if (aspect === "social-4x5") {
-    return { width: 1080, minHeight: 1350, pageHeight: 1350 };
+    return { width: 1000, minHeight: 1250, pageHeight: 1250 };
   }
   if (aspect === "square-1x1") {
-    return { width: 1080, minHeight: 1080, pageHeight: 1080 };
+    return { width: 1000, minHeight: 1000, pageHeight: 1000 };
   }
   if (aspect === "slide-16x9") {
     return { width: 1600, minHeight: 900, pageHeight: 900 };
   }
-  return { width: 1240, minHeight: 1754, pageHeight: 1754 };
+  if (aspect === "story-9x16") {
+    return { width: 1000, minHeight: 1778, pageHeight: 1778 };
+  }
+  return { width: 1000, minHeight: 1414, pageHeight: 1414 };
 }
 
 function wrapLines(
