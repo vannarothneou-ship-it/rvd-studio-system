@@ -37,7 +37,7 @@ function isPortfolioView(value: unknown): value is PortfolioView {
 
 export const Route = createFileRoute("/portfolio")({
   validateSearch: (search: Record<string, unknown>) => ({
-    view: isPortfolioView(search.view) ? search.view : undefined,
+    view: isPortfolioView(search["view"]) ? search["view"] : undefined,
   }),
   head: () => ({
     meta: [
@@ -56,7 +56,7 @@ function PortfolioPage() {
   const db = useDB((state) => state);
   const navigate = useNavigate();
   const search = Route.useSearch();
-  const [view, setView] = useState<PortfolioView>(search.view ?? "summary");
+  const [view, setView] = useState<PortfolioView>(search["view"] ?? "summary");
   const [projectFilter, setProjectFilter] = useState("All");
   const [caseStudyItem, setCaseStudyItem] = useState<ShowcaseWorkItem | null>(
     null,
