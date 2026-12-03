@@ -535,7 +535,9 @@ export async function renderCaseStudyMasterCanvas(
       const tagW = Math.min(innerW, ctx.measureText(label).width + 36);
       drawRoundedRect(ctx, padX, cy - 22, tagW, 42, cornerRadius);
       ctx.fillStyle = palette.card;
+      ctx.globalAlpha = doc.frostedGlass ? 0.82 : 1;
       ctx.fill();
+      ctx.globalAlpha = 1;
       if (doc.stroke !== false) {
         if (doc.stroke !== false) {
           ctx.strokeStyle = palette.border;
@@ -587,12 +589,14 @@ export async function renderCaseStudyMasterCanvas(
       }
       cy += 20;
     } else if (block.type === "divider") {
-      ctx.strokeStyle = palette.border;
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
+      if (doc.stroke !== false) {
+        ctx.strokeStyle = palette.border;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
       ctx.moveTo(padX, cy + 12);
-      ctx.lineTo(W - padX, cy + 12);
-      ctx.stroke();
+        ctx.lineTo(W - padX, cy + 12);
+        ctx.stroke();
+      }
       cy += 34;
     } else if (block.type === "metrics") {
       const stats = (block.stats ?? []).slice(0, 4);
@@ -604,10 +608,14 @@ export async function renderCaseStudyMasterCanvas(
         const bx = padX + idx * (boxW + gap);
         drawRoundedRect(ctx, bx, cy, boxW, boxH, cornerRadius);
         ctx.fillStyle = palette.card;
+        ctx.globalAlpha = doc.frostedGlass ? 0.82 : 1;
         ctx.fill();
-        ctx.strokeStyle = palette.border;
-        ctx.lineWidth = 1;
-        ctx.stroke();
+        ctx.globalAlpha = 1;
+        if (doc.stroke !== false) {
+          ctx.strokeStyle = palette.border;
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
 
         ctx.font = `700 11px ${bodyFamily}`;
         ctx.fillStyle = palette.muted;
@@ -644,7 +652,14 @@ export async function renderCaseStudyMasterCanvas(
       const boxH = 42 + lines.length * 32;
       drawRoundedRect(ctx, padX, cy, innerW, boxH, cornerRadius);
       ctx.fillStyle = palette.bgSoft;
+      ctx.globalAlpha = doc.frostedGlass ? 0.82 : 1;
       ctx.fill();
+      ctx.globalAlpha = 1;
+      if (doc.stroke !== false) {
+        ctx.strokeStyle = palette.border;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
       ctx.fillStyle = palette.accent;
       ctx.fillRect(padX, cy + 14, 5, boxH - 28);
 
@@ -802,7 +817,7 @@ export async function renderCaseStudyMasterCanvas(
     );
     ctx.textAlign = "right";
     ctx.fillStyle = palette.accent;
-    ctx.fillText([doc.studioName || doc.projectGroup || "RothVan Studio", doc.studioWebsite].filter(Boolean).join(" · "), W - padX, fy);
+    ctx.fillText([doc.projectGroup || doc.studioName || "RothVan Studio", doc.studioWebsite].filter(Boolean).join(" · "), W - padX, fy);
     ctx.textAlign = "left";
   }
 
