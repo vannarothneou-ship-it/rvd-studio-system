@@ -456,6 +456,23 @@ export function CaseStudyBuilder({
       ? nextDoc.pages
       : [{ id: uid(), title: "Page 1", blocks: nextDoc.blocks }];
     nextDoc.blocks = nextDoc.pages[0]!.blocks;
+    nextDoc.studioName ??= "RothVan Design";
+    nextDoc.headingFont ??= "serif";
+    nextDoc.bodyFont ??= "sans";
+    nextDoc.backgroundMode ??= "solid";
+    nextDoc.pagePadding ??= 6.8;
+    nextDoc.blockGap ??= 18;
+    nextDoc.cornerRadius ??= 16;
+    nextDoc.stroke ??= true;
+    nextDoc.shadow ??= true;
+    nextDoc.frostedGlass ??= false;
+    nextDoc.smartOptions = {
+      autoAdaptLayout: true,
+      autoFitText: true,
+      autoPlaceImages: true,
+      autoFillGaps: false,
+      ...nextDoc.smartOptions,
+    };
     setActivePageIndex(0);
     const assetCount = baseMedia.length;
     nextDoc.blocks = nextDoc.blocks.map((block) =>
