@@ -944,10 +944,14 @@ function CommandDashboard() {
         </div>
       </div>
 
-      {globalScope !== "Personal" && (
-      <>
       {/* Studio overview */}
-      <section className="rise mb-5 rounded-2xl border border-white/10 bg-card p-5 sm:p-6">
+      <section
+        className={
+          globalScope === "Personal"
+            ? "hidden"
+            : "rise mb-5 rounded-2xl border border-white/10 bg-card p-5 sm:p-6"
+        }
+      >
         <div className="flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -998,8 +1002,6 @@ function CommandDashboard() {
 
         </div>
       </section>
-      </>
-      )}
 
       {(() => {
         const homeWidgets: BentoWidgetDef[] = [
@@ -1009,10 +1011,12 @@ function CommandDashboard() {
             defaultSpan: 12,
             render: () => (
               <div className="grid grid-cols-1 items-stretch gap-4 md:grid-cols-2 lg:grid-cols-12">
-                {globalScope !== "Personal" && (
-                <>
                 {/* Studio Card */}
-                <Glass className={`flex flex-col justify-between gap-4 border border-white/10 ${globalScope === "Studio" ? "lg:col-span-12" : "lg:col-span-7"}`}>
+                <Glass className={
+                    globalScope === "Personal"
+                      ? "hidden"
+                      : `flex flex-col justify-between gap-4 border border-white/10 ${globalScope === "Studio" ? "lg:col-span-12" : "lg:col-span-7"}`
+                  }>
                   <div className="flex flex-col gap-3.5">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-2.5">
@@ -1099,12 +1103,12 @@ function CommandDashboard() {
                     </div>
                   </div>
                 </Glass>
-                </>
-                )}
-                {globalScope !== "Studio" && (
-                <>
                 {/* Personal Money Card */}
-                <Glass className={`flex flex-col justify-between gap-4 border border-white/10 ${globalScope === "Personal" ? "lg:col-span-12" : "lg:col-span-5"}`}>
+                <Glass className={
+                    globalScope === "Studio"
+                      ? "hidden"
+                      : `flex flex-col justify-between gap-4 border border-white/10 ${globalScope === "Personal" ? "lg:col-span-12" : "lg:col-span-5"}`
+                  }>
                   <div className="flex flex-col gap-3.5">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-2.5">
@@ -1201,8 +1205,6 @@ function CommandDashboard() {
                     </div>
                   </div>
                 </Glass>
-                </>
-                )}
 
                 {/* Work & Portfolio Card */}
                 <Glass
