@@ -45,21 +45,6 @@ const supabaseActionSchema = z.discriminatedUnion("action", [
       .datetime({ offset: true })
       .nullable()
       .optional(),
-  }).superRefine((value, context) => {
-    const embeddedVersion = value.snapshot.schemaVersion;
-    if (embeddedVersion === undefined) return;
-    const requestedVersion = value.schemaVersion ?? 5;
-    if (
-      typeof embeddedVersion !== "number" ||
-      !Number.isInteger(embeddedVersion) ||
-      embeddedVersion !== requestedVersion
-    ) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["snapshot", "schemaVersion"],
-        message: "Snapshot schema version must match the sync envelope.",
-      });
-    }
   }),
   z.object({
     action: z.literal("pullSnapshot"),
@@ -81,7 +66,23 @@ const supabaseActionSchema = z.discriminatedUnion("action", [
       .regex(SAFE_ATTACHMENT_ID_RE, "Invalid attachment file ID"),
     expiresInSeconds: z.number().int().min(30).max(3600).optional(),
   }),
-]);
+]).superRefine((value, context) => {
+  if (value.action !== "pushSnapshot") return;
+  const embeddedVersion = value.snapshot["schemaVersion"];
+  if (embeddedVersion === undefined) return;
+  const requestedVersion = value.schemaVersion ?? 5;
+  if (
+    typeof embeddedVersion !== "number" ||
+    !Number.isInteger(embeddedVersion) ||
+    embeddedVersion !== requestedVersion
+  ) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["snapshot", "schemaVersion"],
+      message: "Snapshot schema version must match the sync envelope.",
+    });
+  }
+});
 
 export type SupabaseProxyAction = z.infer<typeof supabaseActionSchema>;
 
