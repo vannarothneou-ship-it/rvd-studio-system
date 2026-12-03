@@ -673,7 +673,7 @@ export async function renderCaseStudyMasterCanvas(
         ctx.shadowBlur = 20;
         ctx.shadowOffsetY = 8;
       }
-      drawRoundedRect(ctx, padX, cy, innerW, boxH, cornerRadius);
+      drawRoundedRect(ctx, boxX, cy, boxW, boxH, cornerRadius);
       ctx.fillStyle = palette.bgSoft;
       ctx.fill();
       ctx.shadowBlur = 0;
@@ -708,7 +708,7 @@ export async function renderCaseStudyMasterCanvas(
         ctx.font = "500 16px 'Plus Jakarta Sans', Inter, sans-serif";
         ctx.fillStyle = palette.muted;
         ctx.textAlign = "center";
-        ctx.fillText("Visual mockup slot", W / 2, cy + boxH / 2);
+        ctx.fillText("Visual mockup slot", boxX + boxW / 2, cy + boxH / 2);
         ctx.textAlign = "left";
       }
       cy += boxH + 14;
