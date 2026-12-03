@@ -74,7 +74,7 @@ const fields: Field<Client>[] = [
     type: "image",
     wide: true,
   },
-  { k: "name", label: "Business name", wide: true },
+  { k: "name", label: "Business name", wide: true, required: true },
   { k: "contact", label: "Contact person" },
   { k: "position", label: "Position / job title" },
   { k: "industry", label: "Industry" },
@@ -554,7 +554,10 @@ function Page() {
         subtitle={edit?.type || "Client"}
         title={edit?.name || edit?.code || "Client"}
         onClose={() => setEdit(null)}
-        onSave={(v) => setDB((d) => ({ ...d, clients: upsert(d.clients, v) }))}
+        onSave={(v) =>
+          setDB((d) => ({ ...d, clients: upsert(d.clients, v) }))
+        }
+        successMessage="Client saved."
         footerExtra={(client) =>
           db.clients.some((c) => c.id === client.id) ? (
             <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-muted/40 p-3">

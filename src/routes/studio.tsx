@@ -1406,6 +1406,7 @@ function StudioDashboard() {
         presentation="drawer"
         side="right"
         fields={studioExpenseFields()}
+        successMessage="Studio expense saved."
         onSave={(v) =>
           setDB((d) => ({
             ...d,

@@ -264,6 +264,8 @@ function Editor() {
   const [newClient, setNewClient] = useState(false);
   const [followNote, setFollowNote] = useState("");
   const [draftBusy, setDraftBusy] = useState<string | null>(null);
+  const [documentSaving, setDocumentSaving] = useState(false);
+  const documentSavingRef = useRef(false);
   const kind = documentKind(draft);
   const effectiveInspectorTab: InspectorTab =
     !isInvoice(draft) && inspectorTab === "payments" ? "setup" : inspectorTab;
@@ -308,6 +310,7 @@ function Editor() {
     }));
 
   const save = (extra: Partial<Invoice> = {}) => {
+    if (documentSavingRef.current) return undefined;
     const inv = { ...draft, ...extra };
     if (!inv.clientId) {
       setInspectorTab("setup");
@@ -321,17 +324,22 @@ function Editor() {
       toast.error("Add at least one line item description before saving.");
       return undefined;
     }
+    documentSavingRef.current = true;
+    setDocumentSaving(true);
     try {
       setDB((d) => saveDocument(d, inv));
+      const saved = getDB().invoices.find((i) => i.id === inv.id) ?? inv;
+      setDraft(saved);
+      if (isNew)
+        nav({ to: "/invoices/$id", params: { id: inv.id }, replace: true });
+      return saved;
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Unable to save");
       return undefined;
+    } finally {
+      documentSavingRef.current = false;
+      setDocumentSaving(false);
     }
-    const saved = getDB().invoices.find((i) => i.id === inv.id) ?? inv;
-    setDraft(saved);
-    if (isNew)
-      nav({ to: "/invoices/$id", params: { id: inv.id }, replace: true });
-    return saved;
   };
 
   const acceptAndConvert = (nextKind: DocumentType) => {
@@ -2541,11 +2549,12 @@ function Editor() {
         </div>
         <Btn
           variant="gold"
+          disabled={documentSaving}
           onClick={() => {
             if (save()) toast.success("Saved");
           }}
         >
-          Save
+          {documentSaving ? "Saving…" : "Save"}
           {dirty && (
             <span
               role="img"

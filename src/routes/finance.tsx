@@ -2814,6 +2814,7 @@ function Page() {
         }
         subtitle="RothVan Design"
         title="Studio Expense"
+        successMessage="Studio expense saved."
         onClose={() => setEdit(null)}
         onSave={(v) =>
           setDB((d) => ({
