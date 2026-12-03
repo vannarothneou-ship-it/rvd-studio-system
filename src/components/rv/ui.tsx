@@ -528,7 +528,7 @@ export function SlideDrawer({
             <m.aside
               ref={panelRef}
               tabIndex={-1}
-              initial={reduced ? false : { opacity: 0, x: xOffset }
+              initial={reduced ? false : { opacity: 0, x: xOffset }}
               animate={{ opacity: 1, x: 0 }}
               exit={reduced ? { opacity: 0 } : { opacity: 0, x: xOffset }}
               transition={reduced ? { duration: 0.01 } : MOTION_SPRINGS.sheet}
