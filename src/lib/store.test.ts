@@ -1490,6 +1490,7 @@ describe("Phase 2 financial integrity guardrails", () => {
   it("rejects invalid amount, currency, date, FX, category and dangling project references", () => {
     const db = getDB();
     expect(() => saveExpense(db, expense({ amount: 0 }))).toThrow(/greater than zero/i);
+    expect(() => saveExpense(db, expense({ amount: 0.001 }))).toThrow(/minor currency unit/i);
     expect(() => saveExpense(db, expense({ amount: -1 }))).toThrow(/greater than zero/i);
     expect(() => saveExpense(db, expense({ amount: Number.NaN }))).toThrow(/greater than zero/i);
     expect(() => saveExpense(db, expense({ amount: 1e308 }))).toThrow(/supported range/i);
