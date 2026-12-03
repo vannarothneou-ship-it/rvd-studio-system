@@ -147,6 +147,7 @@ import {
   recordToUSD,
   restorePayment,
   safeKhrRate,
+  saveExpense,
   setDB,
   shortDate,
   today,
@@ -1863,11 +1864,12 @@ function CommandDashboard() {
             onClose={() => setExpenseDraft(null)}
             onSave={(v) => {
               const acc = expenseAccount(v);
-              setDB((d) => ({
-                ...d,
-                expenses: upsert(d.expenses, { ...v, account: acc }),
-              }));
-              toast.success(`${acc} expense saved.`);
+              try {
+                setDB((d) => saveExpense(d, { ...v, account: acc }));
+                toast.success(`${acc} expense saved.`);
+              } catch (error) {
+                toast.error(error instanceof Error ? error.message : "Could not save expense.");
+              }
             }}
             onDelete={
               db.expenses.some((e) => e.id === expenseDraft.id)
