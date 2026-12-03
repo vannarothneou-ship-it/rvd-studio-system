@@ -95,7 +95,9 @@ export function EditModal<T extends { id: string }>({
       if (successMessage) toast.success(successMessage);
       onClose();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Unable to save changes");
+      toast.error(
+        error instanceof Error ? error.message : "Unable to save changes",
+      );
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -234,7 +236,10 @@ export function EditModal<T extends { id: string }>({
             ) : (
               <input
                 id={`edit-field-${f.k}`}
-                className={cn("field", invalidField === f.k && "border-destructive ring-1 ring-destructive")}
+                className={cn(
+                  "field",
+                  invalidField === f.k && "border-destructive ring-1 ring-destructive",
+                )}
                 type={f.type ?? "text"}
                 step="any"
                 required={f.required}
