@@ -1750,7 +1750,7 @@ export function CaseStudyBuilder({
                     onChange={(event) => setLayoutSearch(event.target.value)}
                     placeholder="Search layouts"
                     aria-label="Search layout templates"
-                    className="field h-9 w-full text-xs"
+                    className="field h-9 w-full"
                   />
                   <div className="grid grid-cols-2 gap-1.5">
                     {LAYOUT_TEMPLATES.filter((template) =>
