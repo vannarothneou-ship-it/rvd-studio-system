@@ -1145,15 +1145,7 @@ export function WorkWorkspace({ embedded = false }: { embedded?: boolean }) {
       />
 
       {!embedded && (
-        <ProjectsWorkspaceNav
-          active={
-            visibleTab === "tasks"
-              ? "work-tasks"
-              : visibleTab === "summary"
-                ? "portfolio-summary"
-                : "gallery"
-          }
-        />
+        <ProjectsWorkspaceNav active="work-tasks" />
       )}
 
       <div className="no-print">
