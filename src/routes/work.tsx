@@ -95,6 +95,7 @@ import {
   type WorkTask,
 } from "@/lib/store";
 import { useRememberedFilter } from "@/lib/ui-store";
+import { ProjectsWorkspaceNav } from "@/components/rv/ProjectsWorkspaceNav";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/work")({
@@ -1127,6 +1128,8 @@ function WorkPage() {
           </div>
         }
       />
+
+      <ProjectsWorkspaceNav active="work-portfolio" />
 
       <div className="no-print">
         <WorkspaceBalanceCard workspace="work" />
