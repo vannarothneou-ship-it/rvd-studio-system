@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { isLinkedPaymentStudioIncome } from "./domain/ledger-relations";
 import {
   documentKind,
   invoicePaid,
@@ -3342,7 +3343,7 @@ export function reconcileProjects(db: DB): DB {
     }),
   };
 }
-export { isLinkedPaymentStudioIncome } from "./domain/ledger-relations";
+export { isLinkedPaymentStudioIncome };
 
 function buildLinkedStudioIncomeForPayment(
   db: DB,
