@@ -44,7 +44,11 @@ import { cn } from "@/lib/utils";
 
 export type CentralAiTab = "brief" | "forecast" | "pace" | "ask";
 
-const AI_TABS: { id: CentralAiTab; label: string; icon: typeof BrainCircuit }[] = [
+const AI_TABS: {
+  id: CentralAiTab;
+  label: string;
+  icon: typeof BrainCircuit;
+}[] = [
   { id: "brief", label: "Brief", icon: BrainCircuit },
   { id: "forecast", label: "Forecast", icon: TrendingUp },
   { id: "pace", label: "Pace", icon: Flame },
@@ -270,7 +274,8 @@ export function CentralAiBrief({
               </span>
             </div>
             <p className="truncate text-xs text-muted-foreground">
-              Calculates cash runway, flags overdue invoices, tracks project health and answers questions from your ledger.
+              Calculates cash runway, flags overdue invoices, tracks project
+              health and answers questions from your ledger.
             </p>
           </div>
         </div>
