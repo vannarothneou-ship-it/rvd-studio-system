@@ -4,11 +4,7 @@ import { cn } from "@/lib/utils";
 
 type WorkspaceSection = "client-projects" | "work-portfolio";
 
-export function ProjectsWorkspaceNav({
-  active,
-}: {
-  active: WorkspaceSection;
-}) {
+export function ProjectsWorkspaceNav({ active }: { active: WorkspaceSection }) {
   const links = [
     {
       id: "client-projects" as const,
