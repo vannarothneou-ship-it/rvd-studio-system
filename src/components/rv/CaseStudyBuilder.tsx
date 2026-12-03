@@ -405,6 +405,9 @@ export function CaseStudyBuilder({
           }
         : block,
     );
+    nextDoc.pages = (nextDoc.pages ?? []).map((page, index) =>
+      index === 0 ? { ...page, blocks: nextDoc.blocks } : page,
+    );
     setDoc(nextDoc);
     setSelectedBlockId(nextDoc.blocks[0]?.id ?? null);
   }, [item, existingDoc]);
