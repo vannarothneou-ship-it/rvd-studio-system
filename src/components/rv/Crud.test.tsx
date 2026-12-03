@@ -22,6 +22,7 @@ function renderEditor(\n  onSave: (value: ClientDraft) => void | Promise<void> =
       item={{ id: "client-1", name: "Acme" }}
       fields={fields}
       title="Client"
+      successMessage="Client saved."
       onSave={onSave}
       onClose={onClose}
     />,
@@ -93,7 +94,7 @@ describe("EditModal interaction feedback", () => {
 
     expect(onSave).toHaveBeenCalledTimes(1);
     expect(onSave).toHaveBeenCalledWith({ id: "client-1", name: "Acme Studio" });
-    expect(toast.success).toHaveBeenCalledWith("Saved");
+    expect(toast.success).toHaveBeenCalledWith("Client saved.");
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
