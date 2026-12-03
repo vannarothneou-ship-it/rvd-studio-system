@@ -1822,66 +1822,66 @@ function Editor() {
                 </span>
               </div>
               <ul className="divide-y divide-border rounded-xl border border-border bg-card/50">
-              {pays.map((p) => (
-                <li
-                  key={p.id}
-                  className="flex items-center justify-between gap-2 px-3 py-2.5 text-xs"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-num font-semibold text-foreground">
-                        {shortDate(p.date)}
-                      </span>
-                      <span className="text-muted-foreground">
-                        · {p.method}
-                      </span>
-                      {p.status && (
-                        <span className="rounded border border-border bg-muted px-1.5 py-0.5 text-[0.65rem] font-medium text-muted-foreground">
-                          {p.status}
+                {pays.map((p) => (
+                  <li
+                    key={p.id}
+                    className="flex items-center justify-between gap-2 px-3 py-2.5 text-xs"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-num font-semibold text-foreground">
+                          {shortDate(p.date)}
                         </span>
+                        <span className="text-muted-foreground">
+                          · {p.method}
+                        </span>
+                        {p.status && (
+                          <span className="rounded border border-border bg-muted px-1.5 py-0.5 text-[0.65rem] font-medium text-muted-foreground">
+                            {p.status}
+                          </span>
+                        )}
+                      </div>
+                      {(p.reference || p.note) && (
+                        <p className="mt-0.5 truncate text-[0.7rem] text-muted-foreground">
+                          {[p.reference, p.note].filter(Boolean).join(" · ")}
+                        </p>
                       )}
                     </div>
-                    {(p.reference || p.note) && (
-                      <p className="mt-0.5 truncate text-[0.7rem] text-muted-foreground">
-                        {[p.reference, p.note].filter(Boolean).join(" · ")}
-                      </p>
-                    )}
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    <span className="font-num font-bold text-positive">
-                      +{money(p.amount, p.currency)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPaymentDrawerState({
-                          payment: p,
-                          isExisting: true,
-                        })
-                      }
-                      aria-label={`Edit payment ${shortDate(p.date)}`}
-                      className="grid h-8 w-8 place-items-center rounded-lg border border-border bg-secondary text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary"
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const removed = p;
-                        setDB((d) => deletePayment(d, removed.id));
-                        showUndoToast(
-                          `Deleted ${money(removed.amount, removed.currency)} payment`,
-                          () => setDB((d) => restorePayment(d, removed)),
-                        );
-                      }}
-                      className="grid h-8 w-8 place-items-center rounded-lg border border-border bg-secondary text-muted-foreground transition-colors hover:border-destructive/50 hover:text-destructive"
-                      aria-label="Delete payment"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </li>
-              ))}
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <span className="font-num font-bold text-positive">
+                        +{money(p.amount, p.currency)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPaymentDrawerState({
+                            payment: p,
+                            isExisting: true,
+                          })
+                        }
+                        aria-label={`Edit payment ${shortDate(p.date)}`}
+                        className="grid h-8 w-8 place-items-center rounded-lg border border-border bg-secondary text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const removed = p;
+                          setDB((d) => deletePayment(d, removed.id));
+                          showUndoToast(
+                            `Deleted ${money(removed.amount, removed.currency)} payment`,
+                            () => setDB((d) => restorePayment(d, removed)),
+                          );
+                        }}
+                        className="grid h-8 w-8 place-items-center rounded-lg border border-border bg-secondary text-muted-foreground transition-colors hover:border-destructive/50 hover:text-destructive"
+                        aria-label="Delete payment"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </li>
+                ))}
               </ul>
             </>
           )}
