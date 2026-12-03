@@ -59,7 +59,12 @@ export function ConfirmDialog({
           onClick={(event) => event.stopPropagation()}
           className="w-full rounded-t-2xl border border-border bg-popover p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl outline-none sm:max-w-sm sm:rounded-2xl"
         >
-          <h2 id={titleId} className="font-display text-lg font-semibold">{title}</h2>
+          <h2
+            id={titleId}
+            className="font-display text-lg font-semibold"
+          >
+            {title}
+          </h2>
           {description ? (
             <p
               id={descriptionId}
