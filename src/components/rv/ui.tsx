@@ -489,6 +489,9 @@ export function SlideDrawer({
   children: ReactNode;
 }) {
   const reduced = useReducedMotion();
+  const panelRef = useRef<HTMLElement>(null);
+  const titleId = useId();
+  useDialogFocus(panelRef, open);
 
   useEffect(() => {
     if (!open) return;
@@ -510,7 +513,7 @@ export function SlideDrawer({
             )}
             role="dialog"
             aria-modal="true"
-            aria-label={title}
+            aria-labelledby={titleId}
           >
             <m.button
               type="button"
@@ -523,7 +526,9 @@ export function SlideDrawer({
               className="fixed inset-0 bg-black/65 backdrop-blur-[2px]"
             />
             <m.aside
-              initial={reduced ? false : { opacity: 0, x: xOffset }}
+              ref={panelRef}
+              tabIndex={-1}
+              initial={reduced ? false : { opacity: 0, x: xOffset }
               animate={{ opacity: 1, x: 0 }}
               exit={reduced ? { opacity: 0 } : { opacity: 0, x: xOffset }}
               transition={reduced ? { duration: 0.01 } : MOTION_SPRINGS.sheet}
@@ -552,7 +557,7 @@ export function SlideDrawer({
                         {subtitle}
                       </span>
                     ) : null}
-                    <h2 className="truncate font-display text-lg font-bold tracking-tight sm:text-xl">
+                    <h2 id={titleId} className="truncate font-display text-lg font-bold tracking-tight sm:text-xl">
                       {title}
                     </h2>
                   </div>
