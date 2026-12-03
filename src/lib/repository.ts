@@ -563,7 +563,7 @@ export class RothVanRepository {
         if (
           !id.trim() ||
           typeof value !== "string" ||
-          !/^data:[^,\\s]+,.+$/s.test(value)
+          !/^data:[^,\s]+,.+$/s.test(value)
         ) {
           throw new Error("Invalid attachment data");
         }
