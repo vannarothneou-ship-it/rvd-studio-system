@@ -82,6 +82,7 @@ import {
   type Settings,
 } from "@/lib/store";
 import { showUndoToast } from "@/lib/undo";
+import { getOwnerToken, setOwnerToken } from "@/lib/api-auth";
 
 export const Route = createFileRoute("/settings")({
   head: () => ({
@@ -159,6 +160,7 @@ function Page() {
   const [cloudPassword, setCloudPassword] = useState("");
   const [cloudBusy, setCloudBusy] = useState(false);
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
+  const [ownerToken, setOwnerTokenDraft] = useState(() => getOwnerToken());
 
   useEffect(() => {
     setRateDraft(String(s.khrRate));
@@ -1070,12 +1072,26 @@ function Page() {
               </span>
             </div>
 
+            <F label="Owner access token (this device only)">
+              <input
+                className="field"
+                type="password"
+                autoComplete="off"
+                placeholder="Same value as OWNER_API_TOKEN in Vercel"
+                value={ownerToken}
+                onChange={(e) => {
+                  setOwnerTokenDraft(e.target.value);
+                  setOwnerToken(e.target.value);
+                }}
+              />
+            </F>
+
             <F label="Telegram Chat ID (non-secret)">
               <input
                 className="field"
                 placeholder={
                   tgServerStatus?.hasDefaultChatId
-                    ? "Optional override (uses server TELEGRAM_CHAT_ID)"
+                    ? "Ignored: server TELEGRAM_CHAT_ID is pinned"
                     : "e.g. 123456789"
                 }
                 value={notif.telegramChatId ?? ""}

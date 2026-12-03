@@ -20,11 +20,12 @@ import type {
   DraftResult,
   QuickAddProposal,
 } from "./types";
+import { ownerHeaders } from "@/lib/api-auth";
 
 async function postAi<T>(body: unknown): Promise<T> {
   const res = await fetch("/api/ai", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: ownerHeaders({ "content-type": "application/json" }),
     body: JSON.stringify(body),
   });
   const payload = (await res.json().catch(() => ({}))) as {

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { checkOwnerToken, isAllowedOrigin } from "./api-guard";
 
 const RATE_WINDOW_MS = 60_000;
 const RATE_MAX_REQ = 20;
@@ -61,57 +62,6 @@ function checkRateLimit(ip: string): number | null {
   }
   bucket.count += 1;
   return null;
-}
-
-function isAllowedOriginHeader(
-  request: Request,
-  envObj?: Record<string, unknown>,
-): boolean {
-  const origin = request.headers.get("origin");
-  if (!origin) return true;
-  let originHost = "";
-  try {
-    originHost = new URL(origin).host.toLowerCase();
-  } catch {
-    return false;
-  }
-  const reqHost = (
-    request.headers.get("x-forwarded-host") ||
-    request.headers.get("host") ||
-    ""
-  )
-    .split(",")[0]
-    ?.trim()
-    .toLowerCase();
-  if (reqHost && originHost === reqHost) return true;
-
-  const extraRaw =
-    (typeof envObj?.["ALLOWED_ORIGIN"] === "string"
-      ? envObj["ALLOWED_ORIGIN"]
-      : undefined) ||
-    (typeof envObj?.["APP_URL"] === "string" ? envObj["APP_URL"] : undefined) ||
-    process.env["ALLOWED_ORIGIN"] ||
-    process.env["APP_URL"] ||
-    "";
-  if (extraRaw) {
-    const allowed = extraRaw
-      .split(",")
-      .map((s) => s.trim().toLowerCase())
-      .filter(Boolean);
-    if (
-      allowed.some((a) => {
-        if (a === origin.toLowerCase() || a === originHost) return true;
-        try {
-          return new URL(a).host.toLowerCase() === originHost;
-        } catch {
-          return false;
-        }
-      })
-    ) {
-      return true;
-    }
-  }
-  return false;
 }
 
 function resolveEnvValue(
@@ -353,7 +303,7 @@ export async function handleWebPushRequest(
       ? (env as Record<string, unknown>)
       : undefined;
 
-  if (!isAllowedOriginHeader(request, envObj)) {
+  if (!isAllowedOrigin(request, envObj)) {
     return jsonReply({ ok: false, error: "Forbidden origin" }, 403);
   }
 
@@ -376,6 +326,10 @@ export async function handleWebPushRequest(
     return jsonReply({ ok: false, error: "Method not allowed" }, 405, {
       Allow: "GET, POST",
     });
+  }
+
+  if (checkOwnerToken(request, envObj) === "denied") {
+    return jsonReply({ ok: false, error: "Unauthorized." }, 401);
   }
 
   const clientIp =

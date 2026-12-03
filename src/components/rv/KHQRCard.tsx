@@ -15,6 +15,7 @@ import {
   type KHQRCurrency,
 } from "@/lib/khqr";
 import { cn } from "@/lib/utils";
+import { ownerHeaders } from "@/lib/api-auth";
 
 export function KHQRCard({
   bakongAccountId,
@@ -301,7 +302,7 @@ export function BakongPayActions({
     try {
       const res = await fetch("/api/bakong", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: ownerHeaders({ "content-type": "application/json" }),
         body: JSON.stringify({
           action: "generateDeeplink",
           payload: built.payload,
@@ -327,7 +328,7 @@ export function BakongPayActions({
     try {
       const res = await fetch("/api/bakong", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: ownerHeaders({ "content-type": "application/json" }),
         body: JSON.stringify({
           action: "checkByMd5",
           md5: built.md5,

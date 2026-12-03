@@ -80,6 +80,7 @@ import {
   type ReceiptScanMode,
 } from "@/lib/local-receipt-ai";
 import { cn } from "@/lib/utils";
+import { ownerHeaders } from "@/lib/api-auth";
 
 export {
   ReceiptScannerProvider,
@@ -556,7 +557,7 @@ export function ReceiptScannerDrawer({
           setScanStatus("Analyzing receipt with Gemini Vision…");
           const res = await fetch("/api/scan-receipt", {
             method: "POST",
-            headers: { "content-type": "application/json" },
+            headers: ownerHeaders({ "content-type": "application/json" }),
             body: JSON.stringify({
               imageBase64: uploadPayload.imageBase64,
               mimeType: uploadPayload.mimeType,

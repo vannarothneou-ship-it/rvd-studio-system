@@ -299,7 +299,10 @@ describe("Phase 4 — Bakong KHQR MD5, deeplink & /api/bakong sandbox verificati
     const unconfiguredCheck = await handleBakongRequest(
       new Request("https://app.test/api/bakong", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: {
+          "sec-fetch-site": "same-origin",
+          "content-type": "application/json",
+        },
         body: JSON.stringify({ action: "checkByMd5", md5: built.md5 }),
       }),
       { BAKONG_SANDBOX: "true", BAKONG_API_TOKEN: "" },
@@ -331,7 +334,10 @@ describe("Phase 4 — Bakong KHQR MD5, deeplink & /api/bakong sandbox verificati
     const verifiedRes = await handleBakongRequest(
       new Request("https://app.test/api/bakong", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: {
+          "sec-fetch-site": "same-origin",
+          "content-type": "application/json",
+        },
         body: JSON.stringify({ action: "checkByMd5", md5: built.md5 }),
       }),
       { BAKONG_SANDBOX: "true", BAKONG_API_TOKEN: "sandbox-token-test" },

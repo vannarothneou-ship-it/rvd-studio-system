@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { buildBakongDeeplink, khqrMd5 } from "@/lib/khqr";
+import { checkOwnerToken, isAllowedOrigin } from "./api-guard";
 
 const BAKONG_SANDBOX_BASE = "https://sit-api-bakong.nbc.gov.kh";
 const BAKONG_PROD_BASE = "https://api-bakong.nbc.gov.kh";
@@ -91,50 +92,6 @@ function checkRateLimit(ip: string): number | null {
   return null;
 }
 
-function isAllowedOriginHeader(
-  request: Request,
-  envObj?: Record<string, unknown>,
-): boolean {
-  const origin = request.headers.get("origin");
-  if (!origin) return true;
-  let originHost = "";
-  try {
-    originHost = new URL(origin).host.toLowerCase();
-  } catch {
-    return false;
-  }
-  const reqHost = (
-    request.headers.get("x-forwarded-host") ||
-    request.headers.get("host") ||
-    ""
-  )
-    .split(",")[0]
-    ?.trim()
-    .toLowerCase();
-  if (reqHost && originHost === reqHost) return true;
-
-  const appUrl = readEnv(envObj, "APP_URL");
-  if (appUrl) {
-    try {
-      if (new URL(appUrl).host.toLowerCase() === originHost) return true;
-    } catch {
-      // ignore invalid APP_URL
-    }
-  }
-
-  const extra = readEnv(envObj, "ALLOWED_ORIGIN");
-  if (extra) {
-    const allowed = extra
-      .split(",")
-      .map((s) => s.trim().toLowerCase())
-      .filter(Boolean);
-    if (allowed.some((a) => a === origin.toLowerCase() || a === originHost)) {
-      return true;
-    }
-  }
-  return false;
-}
-
 function getClientIp(request: Request): string {
   const xff = request.headers.get("x-forwarded-for") || "";
   return (
@@ -166,7 +123,7 @@ export async function handleBakongRequest(
       ? (env as Record<string, unknown>)
       : undefined;
 
-  if (!isAllowedOriginHeader(request, envObj)) {
+  if (!isAllowedOrigin(request, envObj)) {
     return jsonReply({ error: "Origin not allowed." }, 403);
   }
 
@@ -185,6 +142,10 @@ export async function handleBakongRequest(
     return jsonReply({ error: "Method not allowed." }, 405, {
       allow: "GET, POST",
     });
+  }
+
+  if (checkOwnerToken(request, envObj) === "denied") {
+    return jsonReply({ error: "Unauthorized." }, 401);
   }
 
   const retryAfter = checkRateLimit(getClientIp(request));

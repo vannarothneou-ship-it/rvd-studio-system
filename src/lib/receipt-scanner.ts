@@ -5,6 +5,7 @@ import {
   type ReceiptLineItem,
   type ReceiptLowConfidenceField,
 } from "@/lib/receipt-validation";
+import { checkOwnerToken, isAllowedOrigin } from "./api-guard";
 
 export type { ReceiptLineItem, ReceiptLowConfidenceField };
 
@@ -698,62 +699,6 @@ function checkRateLimit(clientKey: string, now = Date.now()): number | null {
   return null;
 }
 
-function isAllowedOriginHeader(
-  request: Request,
-  envObj?: Record<string, unknown>,
-): boolean {
-  const origin = request.headers.get("origin");
-  const referer = request.headers.get("referer");
-  const candidate = origin || referer;
-  if (!candidate) return true;
-  try {
-    const parsed = new URL(candidate);
-    const host = parsed.hostname.toLowerCase();
-    if (host === "localhost" || host === "127.0.0.1") return true;
-    if (host.endsWith(".vercel.app") || host.endsWith(".aistudio.google.com")) {
-      return true;
-    }
-    const configuredUrls = [
-      typeof envObj?.["APP_URL"] === "string"
-        ? envObj["APP_URL"]
-        : process.env["APP_URL"],
-      typeof envObj?.["VERCEL_URL"] === "string"
-        ? envObj["VERCEL_URL"]
-        : process.env["VERCEL_URL"],
-      typeof envObj?.["VERCEL_PROJECT_PRODUCTION_URL"] === "string"
-        ? envObj["VERCEL_PROJECT_PRODUCTION_URL"]
-        : process.env["VERCEL_PROJECT_PRODUCTION_URL"],
-    ];
-    for (const rawUrl of configuredUrls) {
-      const trimmed = rawUrl?.trim();
-      if (!trimmed) continue;
-      try {
-        const normalized = /^https?:\/\//i.test(trimmed)
-          ? trimmed
-          : `https://${trimmed}`;
-        if (new URL(normalized).hostname.toLowerCase() === host) {
-          return true;
-        }
-      } catch {
-        /* ignore invalid env URL */
-      }
-    }
-    const reqHost = (request.headers.get("host") || "")
-      .split(":")[0]
-      ?.toLowerCase();
-    if (reqHost && host === reqHost) return true;
-    try {
-      const reqUrlHost = new URL(request.url).hostname.toLowerCase();
-      if (reqUrlHost && host === reqUrlHost) return true;
-    } catch {
-      /* ignore relative request.url */
-    }
-    return false;
-  } catch {
-    return false;
-  }
-}
-
 function decodeBase64Prefix(cleanBase64: string): Uint8Array | null {
   try {
     const snippet = cleanBase64.slice(0, 48).replace(/[^A-Za-z0-9+/=]/g, "");
@@ -821,22 +766,12 @@ export async function handleScanReceiptRequest(
       ? (env as Record<string, unknown>)
       : undefined;
 
-  if (!isAllowedOriginHeader(request, envObj)) {
+  if (!isAllowedOrigin(request, envObj)) {
     return jsonReply({ error: "Origin not permitted." }, 403);
   }
 
-  const expectedToken =
-    typeof envObj?.["SCAN_API_TOKEN"] === "string"
-      ? envObj["SCAN_API_TOKEN"].trim()
-      : (process.env["SCAN_API_TOKEN"] ?? "").trim();
-  if (expectedToken) {
-    const provided =
-      request.headers.get("x-scan-token") ||
-      request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ||
-      "";
-    if (provided.trim() !== expectedToken) {
-      return jsonReply({ error: "Unauthorized scan request." }, 401);
-    }
+  if (checkOwnerToken(request, envObj) === "denied") {
+    return jsonReply({ error: "Unauthorized." }, 401);
   }
 
   const contentType = (request.headers.get("content-type") ?? "").toLowerCase();

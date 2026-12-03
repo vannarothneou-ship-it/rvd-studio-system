@@ -94,7 +94,10 @@ describe("Phase 7 — performance virtual windowing, PWA & notifications", () =>
       "https://app.example.com/api/telegram-notify",
       {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: {
+          "sec-fetch-site": "same-origin",
+          "content-type": "application/json",
+        },
         body: JSON.stringify({
           title: "Test",
           message: "Hello",

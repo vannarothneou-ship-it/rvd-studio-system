@@ -7,6 +7,7 @@ import {
   type Content,
 } from "@google/genai";
 import { aiApiRequestSchema, type AiReadToolName } from "./types";
+import { checkOwnerToken, isAllowedOrigin } from "../lib/api-guard";
 
 export const AI_MODEL = "gemini-4-hydrogen";
 
@@ -42,44 +43,6 @@ function checkRateLimit(ip: string): number | null {
   }
   bucket.count += 1;
   return null;
-}
-
-function isAllowedOriginHeader(
-  request: Request,
-  envObj?: Record<string, unknown>,
-): boolean {
-  const origin = request.headers.get("origin");
-  if (!origin) return true;
-  let originHost = "";
-  try {
-    originHost = new URL(origin).host.toLowerCase();
-  } catch {
-    return false;
-  }
-  const reqHost = (
-    request.headers.get("x-forwarded-host") ||
-    request.headers.get("host") ||
-    ""
-  )
-    .split(",")[0]
-    ?.trim()
-    .toLowerCase();
-  if (reqHost && originHost === reqHost) return true;
-
-  const extra =
-    typeof envObj?.["ALLOWED_ORIGIN"] === "string"
-      ? envObj["ALLOWED_ORIGIN"]
-      : (process.env["ALLOWED_ORIGIN"] ?? "");
-  if (extra) {
-    const allowed = extra
-      .split(",")
-      .map((s) => s.trim().toLowerCase())
-      .filter(Boolean);
-    if (allowed.some((a) => a === origin.toLowerCase() || a === originHost)) {
-      return true;
-    }
-  }
-  return false;
 }
 
 function resolveApiKey(envObj?: Record<string, unknown>): string {
@@ -531,8 +494,11 @@ export async function handleAiRequest(
       ? (env as Record<string, unknown>)
       : undefined;
 
-  if (!isAllowedOriginHeader(request, envObj)) {
+  if (!isAllowedOrigin(request, envObj)) {
     return jsonReply({ error: "Origin not permitted." }, 403);
+  }
+  if (checkOwnerToken(request, envObj) === "denied") {
+    return jsonReply({ error: "Unauthorized." }, 401);
   }
 
   const contentType = (request.headers.get("content-type") ?? "").toLowerCase();

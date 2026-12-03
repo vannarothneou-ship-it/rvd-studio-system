@@ -552,7 +552,10 @@ describe("Phase 5 — Daily Brief notification payload & Web Push RFC 8291 / VAP
     const unconfPost = await handleWebPushRequest(
       new Request("https://rothvan.test/api/web-push", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: {
+          "sec-fetch-site": "same-origin",
+          "content-type": "application/json",
+        },
         body: JSON.stringify({
           action: "daily-brief",
           subscription,
@@ -580,7 +583,10 @@ describe("Phase 5 — Daily Brief notification payload & Web Push RFC 8291 / VAP
       const sentRes = await handleWebPushRequest(
         new Request("https://rothvan.test/api/web-push", {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers: {
+            "sec-fetch-site": "same-origin",
+            "content-type": "application/json",
+          },
           body: JSON.stringify({
             action: "daily-brief",
             subscription,
@@ -598,7 +604,10 @@ describe("Phase 5 — Daily Brief notification payload & Web Push RFC 8291 / VAP
       const expiredRes = await handleWebPushRequest(
         new Request("https://rothvan.test/api/web-push", {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers: {
+            "sec-fetch-site": "same-origin",
+            "content-type": "application/json",
+          },
           body: JSON.stringify({
             action: "daily-brief",
             subscription,

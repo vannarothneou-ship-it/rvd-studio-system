@@ -57,6 +57,7 @@ describe("supabase-server proxy", () => {
       new Request("https://rvd-studio-system.vercel.app/api/supabase", {
         method: "POST",
         headers: {
+          "sec-fetch-site": "same-origin",
           host: "rvd-studio-system.vercel.app",
           "content-type": "application/json",
           "content-length": "4000001",
@@ -81,6 +82,7 @@ describe("supabase-server proxy", () => {
       new Request("https://rvd-studio-system.vercel.app/api/supabase", {
         method: "POST",
         headers: {
+          "sec-fetch-site": "same-origin",
           host: "rvd-studio-system.vercel.app",
           "content-type": "application/json",
         },
@@ -139,6 +141,7 @@ describe("supabase-server proxy", () => {
       new Request("https://rvd-studio-system.vercel.app/api/supabase", {
         method: "POST",
         headers: {
+          "sec-fetch-site": "same-origin",
           host: "rvd-studio-system.vercel.app",
           authorization: "Bearer user-jwt-token-xyz",
           "content-type": "application/json",
@@ -195,6 +198,7 @@ describe("supabase-server proxy", () => {
       new Request("https://rvd-studio-system.vercel.app/api/supabase", {
         method: "POST",
         headers: {
+          "sec-fetch-site": "same-origin",
           host: "rvd-studio-system.vercel.app",
           authorization: "Bearer user-jwt-token-xyz",
           "content-type": "application/json",

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isAllowedOrigin } from "./api-guard";
 
 const RATE_WINDOW_MS = 60_000;
 const RATE_MAX_REQ = 45;
@@ -181,52 +182,6 @@ async function readRequestBodyWithinLimit(
   return new TextDecoder().decode(body);
 }
 
-function isAllowedOriginHeader(
-  request: Request,
-  envObj?: Record<string, unknown>,
-): boolean {
-  const origin = request.headers.get("origin");
-  if (!origin) return true;
-  let originHost = "";
-  try {
-    originHost = new URL(origin).host.toLowerCase();
-  } catch {
-    return false;
-  }
-  const reqHost = (
-    request.headers.get("x-forwarded-host") ||
-    request.headers.get("host") ||
-    ""
-  )
-    .split(",")[0]
-    ?.trim()
-    .toLowerCase();
-  if (reqHost && originHost === reqHost) return true;
-
-  const extraRaw =
-    resolveEnvValue("ALLOWED_ORIGIN", envObj) ||
-    resolveEnvValue("APP_URL", envObj);
-  if (extraRaw) {
-    const allowed = extraRaw
-      .split(",")
-      .map((s) => s.trim().toLowerCase())
-      .filter(Boolean);
-    if (
-      allowed.some((a) => {
-        if (a === origin.toLowerCase() || a === originHost) return true;
-        try {
-          return new URL(a).host.toLowerCase() === originHost;
-        } catch {
-          return false;
-        }
-      })
-    ) {
-      return true;
-    }
-  }
-  return false;
-}
-
 export function sanitizeAttachmentObjectPath(
   userId: string,
   fileId: string,
@@ -297,7 +252,7 @@ export async function handleSupabaseRequest(
       ? (env as Record<string, unknown>)
       : undefined;
 
-  if (!isAllowedOriginHeader(request, envObj)) {
+  if (!isAllowedOrigin(request, envObj)) {
     return jsonReply({ ok: false, error: "Forbidden origin" }, 403);
   }
 

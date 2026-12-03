@@ -463,7 +463,10 @@ describe("Phase 5 /api/ai security & request validation", () => {
     const res = await handleAiRequest(
       new Request("https://example.test/api/ai", {
         method: "POST",
-        headers: { "content-type": "text/plain" },
+        headers: {
+          "sec-fetch-site": "same-origin",
+          "content-type": "text/plain",
+        },
         body: "hello",
       }),
     );
@@ -474,7 +477,10 @@ describe("Phase 5 /api/ai security & request validation", () => {
     const res = await handleAiRequest(
       new Request("https://example.test/api/ai", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: {
+          "sec-fetch-site": "same-origin",
+          "content-type": "application/json",
+        },
         body: JSON.stringify({ mode: "unknown-mode" }),
       }),
     );
@@ -485,7 +491,10 @@ describe("Phase 5 /api/ai security & request validation", () => {
     const res = await handleAiRequest(
       new Request("https://example.test/api/ai", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: {
+          "sec-fetch-site": "same-origin",
+          "content-type": "application/json",
+        },
         body: JSON.stringify({
           mode: "quick-add",
           prompt: "lunch $6.50",

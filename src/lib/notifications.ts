@@ -14,6 +14,7 @@ import {
   today,
   type DB,
 } from "@/lib/store";
+import { ownerHeaders } from "./api-auth";
 
 export interface NotificationAlertItem {
   id: string;
@@ -389,7 +390,7 @@ export async function sendWebPushOrLocalNotification(params: {
     try {
       const res = await fetch("/api/web-push", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: ownerHeaders({ "content-type": "application/json" }),
         body: JSON.stringify({
           action: params.action || "send",
           subscription: sub,
@@ -449,7 +450,7 @@ export async function sendTelegramAlert(payload: {
   try {
     const res = await fetch("/api/telegram-notify", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: ownerHeaders({ "content-type": "application/json" }),
       body: JSON.stringify({
         title: payload.title,
         message: payload.message,
