@@ -63,6 +63,8 @@ import {
 import { useRememberedFilter, useUIStore } from "@/lib/ui-store";
 import { cn } from "@/lib/utils";
 
+export const SplitErrorComponent = WorkflowRouteError;
+
 export const Route = createFileRoute("/invoices")({
   head: () => ({
     meta: [
