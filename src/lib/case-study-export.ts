@@ -933,7 +933,12 @@ export async function downloadCaseStudy(
     }
   }
 
-  const pdfBytes = buildPdfFromJpegs(pages);
+  const pdfBytes = buildPdfFromJpegs(pages, {
+    title: doc.pdfTitle || doc.title,
+    author: doc.pdfAuthor || doc.preparedBy || ownerName,
+    subject: doc.pdfSubject || doc.projectGroup,
+    creator: doc.studioName || ownerName,
+  });
   const safeBytes = new Uint8Array(pdfBytes.byteLength);
   safeBytes.set(pdfBytes);
   const blob = new Blob([safeBytes.buffer], { type: "application/pdf" });
