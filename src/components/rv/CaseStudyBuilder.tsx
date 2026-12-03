@@ -1100,6 +1100,33 @@ export function CaseStudyBuilder({
               />
             </div>
 
+            <input
+              ref={jsonInputRef}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0];
+                if (file) void importProjectJson(file);
+                event.currentTarget.value = "";
+              }}
+            />
+            <Btn
+              type="button"
+              onClick={exportProjectJson}
+              className="min-h-[34px] px-2.5 py-1 text-xs"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">JSON</span>
+            </Btn>
+            <Btn
+              type="button"
+              onClick={() => jsonInputRef.current?.click()}
+              className="min-h-[34px] px-2.5 py-1 text-xs"
+            >
+              <FileText className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">Load</span>
+            </Btn>
             <Btn
               type="button"
               onClick={() => {
