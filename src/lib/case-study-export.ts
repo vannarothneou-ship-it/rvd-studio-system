@@ -188,8 +188,15 @@ function drawImageCrop(
  */
 export function buildPdfFromJpegs(
   pages: { jpegBytes: Uint8Array; width: number; height: number }[],
+  metadata: { title?: string; author?: string; subject?: string; creator?: string } = {},
 ): Uint8Array {
   const enc = new TextEncoder();
+  const escapePdfLiteral = (value: string) =>
+    value
+      .replace(/\\/g, "\\\\")
+      .replace(/\(/g, "\\(")
+      .replace(/\)/g, "\\)")
+      .replace(/[\r\n]/g, " ");
   const chunks: Uint8Array[] = [];
   let offset = 0;
 
@@ -253,6 +260,16 @@ export function buildPdfFromJpegs(
     pushStr("\nendstream\nendobj\n");
   }
 
+  const infoObj = 3 + totalPages * 3;
+  offsets[infoObj] = offset;
+  const pdfTitle = escapePdfLiteral(metadata.title || "RothVan Design Portfolio");
+  const pdfAuthor = escapePdfLiteral(metadata.author || "RothVan Design");
+  const pdfSubject = escapePdfLiteral(metadata.subject || "Design case study");
+  const pdfCreator = escapePdfLiteral(metadata.creator || "RothVan Studio");
+  pushStr(
+    `${infoObj} 0 obj\n<< /Title (${pdfTitle}) /Author (${pdfAuthor}) /Subject (${pdfSubject}) /Creator (${pdfCreator}) >>\nendobj\n`,
+  );
+
   const xrefOffset = offset;
   const count = offsets.length;
   pushStr(`xref\n0 ${count}\n0000000000 65535 f \n`);
@@ -261,7 +278,7 @@ export function buildPdfFromJpegs(
     pushStr(`${pos} 00000 n \n`);
   }
   pushStr(
-    `trailer\n<< /Size ${count} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`,
+    `trailer\n<< /Size ${count} /Root 1 0 R /Info ${infoObj} 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`,
   );
 
   const out = new Uint8Array(offset);
