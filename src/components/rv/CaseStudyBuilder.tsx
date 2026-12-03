@@ -2089,6 +2089,22 @@ export function CaseStudyBuilder({
                           32,
                           1,
                         ],
+                        [
+                          "Image width",
+                          "imageWidth",
+                          selectedBlock.imageWidth ?? 100,
+                          50,
+                          100,
+                          1,
+                        ],
+                        [
+                          "Image height",
+                          "imageHeight",
+                          selectedBlock.imageHeight ?? 320,
+                          180,
+                          640,
+                          10,
+                        ],
                       ] as const
                     ).map(([label, key, value, min, max, step]) => (
                       <label key={key} className="block space-y-1.5">
@@ -2097,7 +2113,9 @@ export function CaseStudyBuilder({
                           <span className="font-num tabular-nums">
                             {key === "imageZoom"
                               ? Math.round(value * 100) + "%"
-                              : value + (key === "imageRadius" ? " px" : "")}
+                              : key === "imageWidth"
+                                ? value + "%"
+                                : value + (key === "imageRadius" || key === "imageHeight" ? " px" : "")}
                           </span>
                         </span>
                         <input
@@ -2944,9 +2962,15 @@ export function CaseStudyBuilder({
                         <figure className="space-y-1.5">
                           <div
                             className={cn(
-                              "flex aspect-[16/10] w-full items-center justify-center overflow-hidden rounded-2xl border p-3",
+                              "flex items-center justify-center overflow-hidden rounded-2xl border p-3",
                               cardSurface,
                             )}
+                            style={{
+                              width: `${block.imageWidth ?? 100}%`,
+                              height: `${block.imageHeight ?? 320}px`,
+                              marginInline: "auto",
+                              borderRadius: `${block.imageRadius ?? doc.cornerRadius ?? 16}px`,
+                            }}
                           >
                             {url ? (
                               <img
