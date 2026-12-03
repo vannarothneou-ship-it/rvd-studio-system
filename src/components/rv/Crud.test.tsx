@@ -42,7 +42,7 @@ describe("EditModal interaction feedback", () => {
 
   it("requires a business name and focuses the invalid field", () => {
     const { onSave, onClose } = renderEditor();
-    fireEvent.change(screen.getByRole("textbox", { name: "Business name" }), {
+    fireEvent.change(screen.getByRole("textbox", { name: /Business name/ }), {
       target: { value: "   " },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
