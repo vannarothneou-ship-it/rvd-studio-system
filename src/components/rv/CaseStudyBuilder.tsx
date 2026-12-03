@@ -198,7 +198,7 @@ function CanvasSortableBlock({ block, index, selected, children, onSelect, onDup
   const setRefs = (node: HTMLDivElement | null) => { setDragRef(node); setDropRef(node); };
   return <div ref={setRefs} onClick={onSelect} style={{ transform: transform ? CSS.Translate.toString(transform) : undefined }}
     className={cn("group/canvas-block relative rounded-xl border border-transparent transition-colors hover:border-current/20", selected && "border-primary/45 ring-1 ring-primary/20", isOver && "border-primary/70 bg-primary/5", isDragging && "z-20 opacity-35")}>
-    <div data-export-ignore className="absolute -left-3 top-2 z-20 flex -translate-x-full items-center gap-1 rounded-lg border border-border bg-card/95 p-1 opacity-0 shadow-lg transition-opacity group-hover/canvas-block:opacity-100 group-focus-within/canvas-block:opacity-100">
+    <div data-export-ignore className="absolute right-2 top-2 z-20 flex items-center gap-1 rounded-lg border border-border bg-card/95 p-1 opacity-0 shadow-lg transition-opacity group-hover/canvas-block:opacity-100 group-focus-within/canvas-block:opacity-100">
       <button type="button" {...listeners} {...attributes} aria-label={`Drag block ${index + 1}`} className="grid h-7 w-7 cursor-grab touch-none place-items-center rounded-md text-muted-foreground hover:bg-accent"><GripVertical className="h-3.5 w-3.5" /></button>
       <button type="button" onClick={(e) => { e.stopPropagation(); onDuplicate(); }} aria-label="Duplicate block" className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-accent"><Copy className="h-3.5 w-3.5" /></button>
       {(block.type === "image" || block.type === "gallery") && <>
@@ -1105,7 +1105,7 @@ export function CaseStudyBuilder({
                     mutedText,
                   )}
                 >
-                  <span>Prepared by {ownerName}</span>
+                  <span>Prepared by <span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit byline" onInput={(e) => setDoc((prev) => prev ? { ...prev, preparedBy: e.currentTarget.textContent ?? "" } : prev)} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{doc.preparedBy || ownerName}</span></span>
                   <span className={cn("font-semibold", accentText)}>
                     {doc.projectGroup}
                   </span>
