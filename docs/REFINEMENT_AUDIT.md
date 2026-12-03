@@ -114,13 +114,20 @@ The repository contains multiple design and audit documents with different level
 - Replaced the short design note with a practical interface-system specification covering typography, color, spacing, shape, components, responsive behavior, motion, and accessibility.
 - Added this source-level audit and implementation record.
 
+### Projects board hierarchy
+
+- Changed the kanban columns from elevated glass panels to quiet neutral surfaces, keeping the existing stage-color accents in the column labels.
+- Gave project cards a restrained left-edge health cue (healthy, at risk, delayed) so the health state is easier to scan without adding more badges.
+- Made the due-date language explicit: overdue projects now say “Overdue” before the date, while upcoming work says “Due”.
+- Preserved drag-and-drop, inline editing, stage advancement, quote/invoice actions, filters, board customization, and the other view modes.
+
 ## 5. Before / after
 
 | Area | Before | After |
 |---|---|---|
 | Default panel radius | 20px base radius | 14px base radius |
 | Shared surface elevation | Inset highlight + broad shadow | Subtle 1px shadow |
-| Balance spotlights | Personal balance dominated the top of Today | Studio operations lead; Personal Money remains in its own workspace |
+| Balance spotlights | Personal balance dominated the top of Today | Studio operations lead; Personal Money remains in its own workspace |\n| Project board | Glass-heavy columns and less distinct card deadlines | Neutral columns, health edge cues, explicit overdue labels |
 | Radius guidance | Several oversized radii | Compact 4–20px scale |
 | Spacing guidance | 5px token base | 4px base / 8px section rhythm |
 | Design documentation | Short notes plus separate recommendations | Consolidated implementation-ready system |
@@ -157,4 +164,4 @@ The deployed URL could not be opened in the available browser inspection environ
 
 **Status: Foundation refinement implemented; full product sign-off pending.**
 
-The refinement now reduces decorative noise at the system level and gives Today a clearer studio-first entry point without replacing the application or touching its business logic. The next meaningful pass should consolidate duplicated financial surfaces, then complete real browser QA and task-based extraction of the largest route modules.
+The refinement now reduces decorative noise at the system level, gives Today a clearer studio-first entry point, and improves project-board scanning without replacing the application or changing its business logic. The next meaningful pass should consolidate duplicated financial surfaces, then complete real browser QA and task-based extraction of the largest route modules.
