@@ -411,8 +411,6 @@ export class RothVanRepository {
     return withLog;
   }
 
-  }
-
   async addNote(input: {
     title: string;
     body?: string;
