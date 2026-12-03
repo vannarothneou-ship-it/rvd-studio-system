@@ -13,7 +13,8 @@ export function useDialogFocus(
     let cleanup: (() => void) | undefined;
     const schedule = window.requestAnimationFrame
       ? window.requestAnimationFrame.bind(window)
-      : (callback: FrameRequestCallback) => window.setTimeout(() => callback(0), 0);
+      : (callback: FrameRequestCallback) =>
+          window.setTimeout(() => callback(0), 0);
     const cancel = window.cancelAnimationFrame
       ? window.cancelAnimationFrame.bind(window)
       : window.clearTimeout.bind(window);
@@ -34,7 +35,8 @@ export function useDialogFocus(
         "[tabindex]:not([tabindex='-1'])",
       ].join(",");
       const focusables = () =>
-        Array.from(panel.querySelectorAll<HTMLElement>(selector)).filter((el) => {
+        Array.from(panel.querySelectorAll<HTMLElement>(selector)).filter(
+          (el) => {
           const style = window.getComputedStyle(el);
           return (
             !el.hasAttribute("hidden") &&
@@ -42,7 +44,8 @@ export function useDialogFocus(
             style.display !== "none" &&
             style.visibility !== "hidden"
           );
-        });
+          },
+        );
 
       (focusables()[0] ?? panel).focus();
 
