@@ -74,6 +74,24 @@ const BLOCK_ADDS: {
   { type: "divider", label: "Divider", icon: Minus },
 ];
 
+const LAYOUT_TEMPLATES: {
+  id: string;
+  label: string;
+  types: CaseStudyBlockType[];
+}[] = [
+  { id: "guide", label: "Guide", types: ["header", "eyebrow", "paragraph", "list", "image"] },
+  { id: "mood", label: "Moodboard", types: ["header", "tag", "gallery", "quote"] },
+  { id: "bento", label: "Bento", types: ["header", "metrics", "image", "paragraph", "stat"] },
+  { id: "split", label: "Split Story", types: ["header", "image", "subheader", "paragraph"] },
+  { id: "showcase", label: "Showcase", types: ["header", "eyebrow", "gallery", "paragraph", "tag"] },
+];
+
+type SavedCaseStudyTemplate = {
+  id: string;
+  name: string;
+  blocks: CaseStudyBlock[];
+};
+
 export function reorderCaseStudyBlocks(
   blocks: CaseStudyBlock[],
   fromIndex: number,
@@ -381,6 +399,7 @@ export function CaseStudyBuilder({
   const skipHistoryRef = useRef(false);
   const [historyRevision, setHistoryRevision] = useState(0);
   const [previewMode, setPreviewMode] = useState(false);
+  const [savedTemplates, setSavedTemplates] = useState<SavedCaseStudyTemplate[]>([]);
   const jsonInputRef = useRef<HTMLInputElement | null>(null);
   const [activeDrag, setActiveDrag] = useState<DragPayload | null>(null);
   const [insertAtIndex, setInsertAtIndex] = useState<number | null>(null);
@@ -434,6 +453,18 @@ export function CaseStudyBuilder({
     setDoc(nextDoc);
     setSelectedBlockId(nextDoc.blocks[0]?.id ?? null);
   }, [item, existingDoc]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const stored = window.localStorage.getItem("rvd-case-study-templates");
+      if (!stored) return;
+      const parsed = JSON.parse(stored) as SavedCaseStudyTemplate[];
+      if (Array.isArray(parsed)) setSavedTemplates(parsed);
+    } catch {
+      window.localStorage.removeItem("rvd-case-study-templates");
+    }
+  }, []);
 
   useEffect(() => {
     if (!doc) return;
