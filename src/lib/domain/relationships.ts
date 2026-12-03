@@ -42,7 +42,9 @@ export function serviceDeleteBlocker(db: DB, serviceId: string): string | null {
 }
 
 export function invoiceDeleteBlocker(db: DB, invoiceId: string): string | null {
-  const count = db.payments.filter((payment) => payment.invoiceId === invoiceId).length;
+  const count = db.payments.filter(
+    (payment) => payment.invoiceId === invoiceId,
+  ).length;
   if (count === 0) return null;
 
   const document = db.invoices.find((item) => item.id === invoiceId);
