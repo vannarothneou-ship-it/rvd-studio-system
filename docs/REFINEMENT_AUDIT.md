@@ -114,6 +114,13 @@ The repository contains multiple design and audit documents with different level
 - Replaced the short design note with a practical interface-system specification covering typography, color, spacing, shape, components, responsive behavior, motion, and accessibility.
 - Added this source-level audit and implementation record.
 
+### Finance dashboard language and scan hierarchy
+
+- Renamed the headline metric from “net profit” to “net cash flow” because it represents client cash received less studio expenses, not accrual-based profit.
+- Standardized the supporting labels to “Cash received” and “Expenses” so the trend chart and annual summary describe the same cash-flow concepts.
+- Kept the receivables link, date scopes, financial-separation summary, ledger filters, and existing calculations intact.
+- This is a terminology and presentation clarification; it does not alter financial formulas or accounting records.
+
 ### Projects board hierarchy
 
 - Changed the kanban columns from elevated glass panels to quiet neutral surfaces, keeping the existing stage-color accents in the column labels.
@@ -127,7 +134,7 @@ The repository contains multiple design and audit documents with different level
 |---|---|---|
 | Default panel radius | 20px base radius | 14px base radius |
 | Shared surface elevation | Inset highlight + broad shadow | Subtle 1px shadow |
-| Balance spotlights | Personal balance dominated the top of Today | Studio operations lead; Personal Money remains in its own workspace |\n| Project board | Glass-heavy columns and less distinct card deadlines | Neutral columns, health edge cues, explicit overdue labels |
+| Balance spotlights | Personal balance dominated the top of Today | Studio operations lead; Personal Money remains in its own workspace |\n| Project board | Glass-heavy columns and less distinct card deadlines | Neutral columns, health edge cues, explicit overdue labels |\n| Finance headline | Net cash flow labeled as profit; inconsistent cash-in/out wording | Accurate net cash-flow label and consistent received/expense terms |
 | Radius guidance | Several oversized radii | Compact 4–20px scale |
 | Spacing guidance | 5px token base | 4px base / 8px section rhythm |
 | Design documentation | Short notes plus separate recommendations | Consolidated implementation-ready system |
@@ -164,4 +171,4 @@ The deployed URL could not be opened in the available browser inspection environ
 
 **Status: Foundation refinement implemented; full product sign-off pending.**
 
-The refinement now reduces decorative noise at the system level, gives Today a clearer studio-first entry point, and improves project-board scanning without replacing the application or changing its business logic. The next meaningful pass should consolidate duplicated financial surfaces, then complete real browser QA and task-based extraction of the largest route modules.
+The refinement now reduces decorative noise at the system level, gives Today a clearer studio-first entry point, improves project-board scanning, and clarifies Finance cash-flow terminology without replacing the application or changing its business logic. The next meaningful pass should review duplicated financial surfaces, then complete real browser QA and task-based extraction of the largest route modules.
