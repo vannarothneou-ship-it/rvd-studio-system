@@ -1697,20 +1697,27 @@ function Editor() {
           <div className="rounded-xl border border-border bg-muted/40 p-3">
             <div className="flex items-center justify-between text-xs">
               <span className="text-muted-foreground">
-                Paid:{" "}
+                Received:{" "}
                 <b className="font-num text-positive">
                   {money(v.totalPaid, draft.currency)}
                 </b>{" "}
                 <span className="font-num">({v.paidPct}%)</span>
               </span>
               <span className="text-muted-foreground">
-                Balance:{" "}
+                Balance due:{" "}
                 <b className="font-num text-foreground">
                   {money(v.remainingBalance, draft.currency)}
                 </b>
               </span>
             </div>
-            <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-border/60">
+            <div
+              className="mt-2 h-2 w-full overflow-hidden rounded-full bg-border/60"
+              role="progressbar"
+              aria-label="Invoice payment progress"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={v.paidPct}
+            >
               <div
                 className="h-full rounded-full bg-positive transition-[width] duration-300"
                 style={{ width: `${v.paidPct}%` }}
@@ -1805,7 +1812,16 @@ function Editor() {
                 : ""}
             </p>
           ) : (
-            <ul className="divide-y divide-border rounded-xl border border-border bg-card/50">
+            <>
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-semibold text-foreground">
+                  Payment history
+                </h3>
+                <span className="text-[0.7rem] text-muted-foreground">
+                  {pays.length} {pays.length === 1 ? "payment" : "payments"}
+                </span>
+              </div>
+              <ul className="divide-y divide-border rounded-xl border border-border bg-card/50">
               {pays.map((p) => (
                 <li
                   key={p.id}
@@ -1866,7 +1882,8 @@ function Editor() {
                   </div>
                 </li>
               ))}
-            </ul>
+              </ul>
+            </>
           )}
         </div>
       </Glass>
@@ -2006,8 +2023,10 @@ function Editor() {
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="label-mono">
-                {kind === "Invoice" && v.balance > 0.005
-                  ? "Amount due"
+                {kind === "Invoice"
+                  ? v.balance > 0.005
+                    ? "Balance due"
+                    : "Invoice total"
                   : "Total"}
               </p>
               <p className="font-num text-3xl font-extrabold leading-tight">
