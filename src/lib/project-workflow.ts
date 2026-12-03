@@ -7,7 +7,7 @@ import type {
   ProjectWorkflowState,
   ProjectWorkflowStepKey,
   ProjectWorkflowStepStatus,
-} from "./store";
+} from "./domain/types";
 import {
   documentKind,
   invoiceTotals,
