@@ -1148,7 +1148,7 @@ export function WorkWorkspace({ embedded = false }: { embedded?: boolean }) {
         }
       />
 
-      {!embedded && <ProjectsWorkspaceNav active="work-tasks" />}
+      <ProjectsWorkspaceNav active="work-tasks" />
 
       <div className="no-print">
         <WorkspaceBalanceCard workspace="work" />
