@@ -646,7 +646,8 @@ export type CaseStudyAspect =
   | "sheet"
   | "social-4x5"
   | "square-1x1"
-  | "slide-16x9";
+  | "slide-16x9"
+  | "story-9x16";
 export type CaseStudyBlockType =
   | "header"
   | "subheader"
