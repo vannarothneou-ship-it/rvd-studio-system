@@ -316,20 +316,43 @@ function StudioDashboard() {
   };
 
   const studioExpenseFields = (): Field<Expense>[] => [
-    { k: "date", label: "Date", type: "date" },
-    { k: "amount", label: "Amount", type: "number" },
-    { k: "description", label: "Description", wide: true },
+    {
+      k: "date",
+      label: "Date",
+      type: "date",
+      required: true,
+      section: "Expense details",
+    },
+    {
+      k: "amount",
+      label: "Amount",
+      type: "number",
+      required: true,
+      placeholder: "0.00",
+    },
+    {
+      k: "description",
+      label: "Description",
+      wide: true,
+      placeholder: "What was purchased or paid for?",
+    },
     {
       k: "category",
-      label: "Studio Category (tap to choose)",
+      label: "Category",
       type: "chips",
+      required: true,
       options: EXPENSE_CATEGORIES.map((c) => ({
         value: c,
         label: c,
         icon: categoryIcon(c),
       })),
     },
-    { k: "vendor", label: "Vendor / Supplier" },
+    {
+      k: "vendor",
+      label: "Vendor / Supplier",
+      section: "Allocation & currency",
+      placeholder: "Business or person paid",
+    },
     {
       k: "projectId",
       label: "Project (optional)",
@@ -338,6 +361,7 @@ function StudioDashboard() {
         value: p.id,
         label: `${p.code} · ${p.name}`,
       })),
+      hint: "Link the expense to a project to include it in project cost reporting.",
     },
     {
       k: "currency",
