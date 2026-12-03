@@ -68,7 +68,9 @@ describe("EditModal interaction feedback", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
     expect(onClose).not.toHaveBeenCalled();
-    expect(\n      screen.getByRole("alertdialog", { name: "Discard unsaved changes?" }),\n    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("alertdialog", { name: "Discard unsaved changes?" }),
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(screen.getByRole("dialog", { name: "Client" })).toBeInTheDocument();
@@ -134,7 +136,8 @@ describe("EditModal interaction feedback", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
-    await waitFor(() =>\n      expect(screen.getByRole("dialog", { name: "Client" })).toBeInTheDocument(),\n    );
+    await waitFor(() =>
+      expect(screen.getByRole("dialog", { name: "Client" })).toBeInTheDocument(),\n    );
     expect(onClose).not.toHaveBeenCalled();
   });
 
