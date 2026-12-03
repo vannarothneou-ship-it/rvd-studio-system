@@ -2578,7 +2578,7 @@ function LegacyWorkRedirect() {
   const search = useRouterState({
     select: (state) => state.location.search,
   }) as Record<string, unknown>;
-  const view = search.view;
+  const view = search["view"];
   if (view === "summary" || view === "gallery") {
     return <Navigate to="/portfolio" search={{ view }} replace />;
   }
