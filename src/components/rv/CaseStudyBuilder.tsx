@@ -1804,6 +1804,159 @@ export function CaseStudyBuilder({
                   </label>
                 </div>
 
+                <section className="space-y-3 rounded-2xl border border-border/70 bg-muted/25 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="label-mono">Design</p>
+                    <button type="button" onClick={resetDesign} className="text-xs font-semibold text-primary hover:underline">
+                      Reset
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {DESIGN_PRESETS.map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => applyDesignPreset(preset.settings)}
+                        className="min-h-9 rounded-lg border border-border bg-background px-2 text-xs font-medium hover:border-primary/50"
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="space-y-1 text-xs text-muted-foreground">
+                      Heading font
+                      <select
+                        value={doc.headingFont ?? "serif"}
+                        onChange={(event) => setDoc({ ...doc, headingFont: event.target.value as "serif" | "sans" })}
+                        className="field h-9 w-full"
+                      >
+                        <option value="serif">Editorial serif</option>
+                        <option value="sans">Modern sans</option>
+                      </select>
+                    </label>
+                    <label className="space-y-1 text-xs text-muted-foreground">
+                      Body font
+                      <select
+                        value={doc.bodyFont ?? "sans"}
+                        onChange={(event) => setDoc({ ...doc, bodyFont: event.target.value as "serif" | "sans" })}
+                        className="field h-9 w-full"
+                      >
+                        <option value="sans">Modern sans</option>
+                        <option value="serif">Editorial serif</option>
+                      </select>
+                    </label>
+                  </div>
+                  <div className="space-y-1.5">
+                    <span className="text-xs text-muted-foreground">Background</span>
+                    <div className="flex gap-1.5">
+                      {(["solid", "gradient"] as const).map((mode) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => setDoc({ ...doc, backgroundMode: mode })}
+                          aria-pressed={(doc.backgroundMode ?? "solid") === mode}
+                          className={cn("flex-1 rounded-lg border px-2 py-1.5 text-xs capitalize", (doc.backgroundMode ?? "solid") === mode ? "border-primary bg-primary/10 text-foreground" : "border-border text-muted-foreground")}
+                        >
+                          {mode}
+                        </button>
+                      ))}
+                    </div>
+                    {doc.backgroundMode === "gradient" ? (
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="space-y-1 text-xs text-muted-foreground">
+                          Start
+                          <input type="color" value={doc.gradientStart ?? "#161618"} onChange={(event) => setDoc({ ...doc, gradientStart: event.target.value })} className="h-9 w-full rounded-lg border border-border bg-background p-1" />
+                        </label>
+                        <label className="space-y-1 text-xs text-muted-foreground">
+                          End
+                          <input type="color" value={doc.gradientEnd ?? "#232328"} onChange={(event) => setDoc({ ...doc, gradientEnd: event.target.value })} className="h-9 w-full rounded-lg border border-border bg-background p-1" />
+                        </label>
+                      </div>
+                    ) : (
+                      <label className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                        Solid color
+                        <input type="color" value={doc.backgroundColor ?? (doc.theme === "paper" ? "#f7f5f0" : doc.theme === "slate" ? "#101620" : "#161618")} onChange={(event) => setDoc({ ...doc, backgroundColor: event.target.value })} className="h-9 w-16 rounded-lg border border-border bg-background p-1" />
+                      </label>
+                    )}
+                  </div>
+                  {([
+                    ["Page padding", "pagePadding", doc.pagePadding ?? 6.8, 4, 12, 0.2, "%"],
+                    ["Block gap", "blockGap", doc.blockGap ?? 18, 0, 48, 1, " px"],
+                    ["Corner radius", "cornerRadius", doc.cornerRadius ?? 16, 0, 32, 1, " px"],
+                  ] as const).map(([label, key, value, min, max, step, suffix]) => (
+                    <label key={key} className="block space-y-1.5">
+                      <span className="flex items-center justify-between text-xs text-muted-foreground">
+                        {label}
+                        <span className="font-num tabular-nums">{value}{suffix}</span>
+                      </span>
+                      <input
+                        type="range"
+                        min={min}
+                        max={max}
+                        step={step}
+                        value={value}
+                        onChange={(event) => setDoc({ ...doc, [key]: Number(event.target.value) })}
+                        className="w-full accent-primary"
+                      />
+                    </label>
+                  ))}
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-2">
+                    {([
+                      ["stroke", "Crisp borders", doc.stroke !== false],
+                      ["shadow", "Soft shadows", doc.shadow !== false],
+                      ["frostedGlass", "Frosted cards", doc.frostedGlass === true],
+                    ] as const).map(([key, label, checked]) => (
+                      <label key={key} className="flex min-h-8 items-center justify-between gap-2 text-xs">
+                        <span>{label}</span>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(event) => setDoc({ ...doc, [key]: event.target.checked })}
+                          className="h-4 w-4 accent-primary"
+                        />
+                      </label>
+                    ))}
+                  </div>
+                  <div className="flex items-center justify-between gap-2 border-t border-border/70 pt-2">
+                    <span className="label-mono">Saved presets · {savedDesignPresets.length}</span>
+                    <button type="button" onClick={saveDesignPreset} className="text-xs font-semibold text-primary hover:underline">
+                      Save preset
+                    </button>
+                  </div>
+                  {savedDesignPresets.map((preset) => (
+                    <div key={preset.id} className="flex items-center gap-1.5">
+                      <button type="button" onClick={() => applyDesignPreset(preset.settings)} className="min-h-8 min-w-0 flex-1 truncate rounded-lg border border-border bg-background px-2.5 text-left text-xs">
+                        {preset.name}
+                      </button>
+                      <button type="button" onClick={() => removeDesignPreset(preset.id)} aria-label={"Delete " + preset.name} className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive">
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </section>
+
+                <section className="space-y-3 rounded-2xl border border-border/70 bg-muted/25 p-3">
+                  <p className="label-mono">Studio</p>
+                  {([
+                    ["Studio name", "studioName", doc.studioName ?? "RothVan Design"],
+                    ["Website", "studioWebsite", doc.studioWebsite ?? ""],
+                    ["Prepared by", "preparedBy", doc.preparedBy ?? ownerName],
+                    ["PDF title", "pdfTitle", doc.pdfTitle ?? doc.title],
+                    ["PDF author", "pdfAuthor", doc.pdfAuthor ?? doc.preparedBy ?? ownerName],
+                    ["PDF subject", "pdfSubject", doc.pdfSubject ?? doc.projectGroup],
+                  ] as const).map(([label, key, value]) => (
+                    <label key={key} className="block space-y-1 text-xs text-muted-foreground">
+                      {label}
+                      <input
+                        value={value}
+                        onChange={(event) => setDoc({ ...doc, [key]: event.target.value })}
+                        className="field h-9 w-full"
+                      />
+                    </label>
+                  ))}
+                </section>
+
                 {selectedBlock?.type === "image" && (
                   <section className="space-y-3 rounded-2xl border border-border/70 bg-muted/25 p-3">
                     <div className="flex items-center justify-between gap-2">
