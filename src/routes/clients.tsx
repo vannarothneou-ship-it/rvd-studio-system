@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { WorkflowRouteError } from "@/components/rv/WorkflowErrorBoundary";
 import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { showUndoToast } from "@/lib/undo";
@@ -62,6 +63,7 @@ export const Route = createFileRoute("/clients")({
     ],
   }),
   component: Page,
+  errorComponent: WorkflowRouteError,
 });
 
 const INITIAL_LIMIT = 6;
