@@ -19,6 +19,11 @@ export type Field<T> = {
   customPlaceholder?: string;
   wide?: boolean;
   required?: boolean;
+  section?: string;
+  hint?: string;
+  placeholder?: string;
+  inputType?: React.HTMLInputTypeAttribute;
+  autoComplete?: string;
 };
 
 export function EditModal<T extends { id: string }>({
@@ -115,11 +120,19 @@ export function EditModal<T extends { id: string }>({
       }}
     >
       <fieldset disabled={saving} className="contents">
-        {resolvedFields.map((f) => {
+        {resolvedFields.map((f, index) => {
           const val = (v as Record<string, unknown>)[f.k];
+          const fieldId = `edit-field-${f.k}`;
+          const invalid = invalidField === f.k;
           return (
+            <div key={f.k} className="contents">
+              {f.section &&
+              (index === 0 || resolvedFields[index - 1]?.section !== f.section) ? (
+                <h3 className="col-span-2 mt-2 border-b border-border/70 pb-1 text-[0.7rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                  {f.section}
+                </h3>
+              ) : null}
             <F
-              key={f.k}
               label={f.required ? `${f.label} *` : f.label}
               className={
                 f.wide || f.type === "textarea" || f.type === "chips"
@@ -213,6 +226,8 @@ export function EditModal<T extends { id: string }>({
                   </div>
                   {f.allowCustom && (
                     <input
+                      id={fieldId}
+                      aria-label={f.label}
                       className="field h-9 text-base sm:h-8 sm:text-xs"
                       placeholder={f.customPlaceholder ?? "Or type custom…"}
                       value={String(val ?? "")}
@@ -222,28 +237,42 @@ export function EditModal<T extends { id: string }>({
                 </div>
               ) : f.type === "select" ? (
                 <Sel
+                  id={fieldId}
+                  ariaLabel={f.label}
+                  ariaInvalid={invalid}
+                  required={f.required}
                   value={String(val ?? "")}
                   onChange={(x) => set(f.k, x)}
                   options={f.options ?? []}
-                  placeholder="—"
+                  placeholder={f.placeholder ?? "—"}
                 />
               ) : f.type === "textarea" ? (
                 <textarea
-                  className="field min-h-24"
+                  id={fieldId}
+                  className={cn(
+                    "field min-h-24",
+                    invalid && "border-destructive ring-1 ring-destructive",
+                  )}
+                  placeholder={f.placeholder}
+                  aria-invalid={invalid || undefined}
+                  aria-required={f.required || undefined}
                   value={String(val ?? "")}
                   onChange={(e) => set(f.k, e.target.value)}
                 />
               ) : (
                 <input
-                  id={`edit-field-${f.k}`}
+                  id={fieldId}
                   className={cn(
                     "field",
                     invalidField === f.k && "border-destructive ring-1 ring-destructive",
                   )}
-                  type={f.type ?? "text"}
-                  step="any"
+                  type={f.inputType ?? f.type ?? "text"}
+                  step={f.type === "number" ? "any" : undefined}
+                  autoComplete={f.autoComplete}
+                  placeholder={f.placeholder}
                   required={f.required}
-                  aria-invalid={invalidField === f.k ? true : undefined}
+                  aria-required={f.required || undefined}
+                  aria-invalid={invalid || undefined}
                   value={String(val ?? "")}
                   onChange={(e) =>
                     set(
@@ -255,7 +284,16 @@ export function EditModal<T extends { id: string }>({
                   }
                 />
               )}
+              {f.hint ? (
+                <span
+                  id={`${fieldId}-hint`}
+                  className="block text-xs leading-relaxed text-muted-foreground"
+                >
+                  {f.hint}
+                </span>
+              ) : null}
             </F>
+            </div>
           );
         })}
         {footerExtra ? (
