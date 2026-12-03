@@ -185,32 +185,164 @@ function DraggableAssetChip({
   );
 }
 
-function CanvasSortableBlock({ block, index, selected, children, onSelect, onDuplicate, onRemove, onToggleCaption, onSwitchLayout }: {
-  block: CaseStudyBlock; index: number; selected: boolean; children: ReactNode;
-  onSelect: () => void; onDuplicate: () => void; onRemove: () => void; onToggleCaption: () => void; onSwitchLayout: () => void;
+function CanvasSortableBlock({
+  block,
+  index,
+  selected,
+  children,
+  onSelect,
+  onDuplicate,
+  onRemove,
+  onToggleCaption,
+  onSwitchLayout,
+}: {
+  block: CaseStudyBlock;
+  index: number;
+  selected: boolean;
+  children: ReactNode;
+  onSelect: () => void;
+  onDuplicate: () => void;
+  onRemove: () => void;
+  onToggleCaption: () => void;
+  onSwitchLayout: () => void;
 }) {
-  const { attributes, listeners, setNodeRef: setDragRef, transform, isDragging } = useDraggable({
-    id: `block-${block.id}`, data: { kind: "block", blockId: block.id, index, type: block.type } satisfies DragPayload,
+  const {
+    attributes,
+    listeners,
+    setNodeRef: setDragRef,
+    transform,
+    isDragging,
+  } = useDraggable({
+    id: `block-${block.id}`,
+    data: {
+      kind: "block",
+      blockId: block.id,
+      index,
+      type: block.type,
+    } satisfies DragPayload,
   });
   const { setNodeRef: setDropRef, isOver } = useDroppable({
-    id: `slot-${block.id}`, data: { kind: "block-slot", blockId: block.id, index, blockType: block.type },
+    id: `slot-${block.id}`,
+    data: {
+      kind: "block-slot",
+      blockId: block.id,
+      index,
+      blockType: block.type,
+    },
   });
-  const setRefs = (node: HTMLDivElement | null) => { setDragRef(node); setDropRef(node); };
-  return <div ref={setRefs} onClick={onSelect} style={{ transform: transform ? CSS.Translate.toString(transform) : undefined }}
-    className={cn("group/canvas-block relative rounded-xl border border-transparent transition-colors hover:border-current/20", selected && "border-primary/45 ring-1 ring-primary/20", isOver && "border-primary/70 bg-primary/5", isDragging && "z-20 opacity-35")}>
-    <div data-export-ignore className="absolute right-2 top-2 z-20 flex items-center gap-1 rounded-lg border border-border bg-card/95 p-1 opacity-0 shadow-lg transition-opacity group-hover/canvas-block:opacity-100 group-focus-within/canvas-block:opacity-100">
-      <button type="button" {...listeners} {...attributes} aria-label={`Drag block ${index + 1}`} className="grid h-7 w-7 cursor-grab touch-none place-items-center rounded-md text-muted-foreground hover:bg-accent"><GripVertical className="h-3.5 w-3.5" /></button>
-      <button type="button" onClick={(e) => { e.stopPropagation(); onDuplicate(); }} aria-label="Duplicate block" className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-accent"><Copy className="h-3.5 w-3.5" /></button>
-      {(block.type === "image" || block.type === "gallery") && <>
-        <button type="button" onClick={(e) => { e.stopPropagation(); onToggleCaption(); }} aria-label="Toggle caption" className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-accent"><Type className="h-3.5 w-3.5" /></button>
-        <button type="button" onClick={(e) => { e.stopPropagation(); onSwitchLayout(); }} aria-label="Switch image layout" title={block.type === "image" ? "Switch to 2-Up Grid" : "Switch to Full Width"} className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-accent">{block.type === "image" ? <LayoutGrid className="h-3.5 w-3.5" /> : <ImageIcon className="h-3.5 w-3.5" />}</button>
-      </>}
-      <button type="button" onClick={(e) => { e.stopPropagation(); onRemove(); }} aria-label="Delete block" className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-destructive/15 hover:text-destructive"><Trash2 className="h-3.5 w-3.5" /></button>
-    </div>{children}</div>;
+  const setRefs = (node: HTMLDivElement | null) => {
+    setDragRef(node);
+    setDropRef(node);
+  };
+  return (
+    <div
+      ref={setRefs}
+      onClick={onSelect}
+      style={{
+        transform: transform ? CSS.Translate.toString(transform) : undefined,
+      }}
+      className={cn(
+        "group/canvas-block relative rounded-xl border border-transparent transition-colors hover:border-current/20",
+        selected && "border-primary/45 ring-1 ring-primary/20",
+        isOver && "border-primary/70 bg-primary/5",
+        isDragging && "z-20 opacity-35",
+      )}
+    >
+      <div
+        data-export-ignore
+        className="absolute right-2 top-2 z-20 flex items-center gap-1 rounded-lg border border-border bg-card/95 p-1 opacity-0 shadow-lg transition-opacity group-hover/canvas-block:opacity-100 group-focus-within/canvas-block:opacity-100"
+      >
+        <button
+          type="button"
+          {...listeners}
+          {...attributes}
+          aria-label={`Drag block ${index + 1}`}
+          className="grid h-7 w-7 cursor-grab touch-none place-items-center rounded-md text-muted-foreground hover:bg-accent"
+        >
+          <GripVertical className="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onDuplicate();
+          }}
+          aria-label="Duplicate block"
+          className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-accent"
+        >
+          <Copy className="h-3.5 w-3.5" />
+        </button>
+        {(block.type === "image" || block.type === "gallery") && (
+          <>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleCaption();
+              }}
+              aria-label="Toggle caption"
+              className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-accent"
+            >
+              <Type className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onSwitchLayout();
+              }}
+              aria-label="Switch image layout"
+              title={
+                block.type === "image"
+                  ? "Switch to 2-Up Grid"
+                  : "Switch to Full Width"
+              }
+              className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-accent"
+            >
+              {block.type === "image" ? (
+                <LayoutGrid className="h-3.5 w-3.5" />
+              ) : (
+                <ImageIcon className="h-3.5 w-3.5" />
+              )}
+            </button>
+          </>
+        )}
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onRemove();
+          }}
+          aria-label="Delete block"
+          className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-destructive/15 hover:text-destructive"
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+        </button>
+      </div>
+      {children}
+    </div>
+  );
 }
 function CanvasTailDropzone({ active }: { active: boolean }) {
-  const { setNodeRef, isOver } = useDroppable({ id: "slot-tail", data: { kind: "tail" } });
-  return <div ref={setNodeRef} className={cn("flex min-h-10 items-center justify-center rounded-lg border border-dashed text-xs", isOver ? "border-primary bg-primary/10 text-primary" : active ? "border-primary/45 text-muted-foreground" : "border-current/15 text-muted-foreground/70")}>Drop to append</div>;
+  const { setNodeRef, isOver } = useDroppable({
+    id: "slot-tail",
+    data: { kind: "tail" },
+  });
+  return (
+    <div
+      ref={setNodeRef}
+      className={cn(
+        "flex min-h-10 items-center justify-center rounded-lg border border-dashed text-xs",
+        isOver
+          ? "border-primary bg-primary/10 text-primary"
+          : active
+            ? "border-primary/45 text-muted-foreground"
+            : "border-current/15 text-muted-foreground/70",
+      )}
+    >
+      Drop to append
+    </div>
+  );
 }
 
 export function CaseStudyBuilder({
@@ -255,9 +387,18 @@ export function CaseStudyBuilder({
     setMedia(baseMedia);
     const nextDoc = existingDoc ? { ...existingDoc } : autoBuildCaseStudy(item);
     const assetCount = baseMedia.length;
-    nextDoc.blocks = nextDoc.blocks.map((block) => block.type === "metrics"
-      ? { ...block, stats: (block.stats ?? []).map((stat) => stat.label.toLowerCase() === "assets" ? { ...stat, value: `${assetCount} pcs` } : stat) }
-      : block);
+    nextDoc.blocks = nextDoc.blocks.map((block) =>
+      block.type === "metrics"
+        ? {
+            ...block,
+            stats: (block.stats ?? []).map((stat) =>
+              stat.label.toLowerCase() === "assets"
+                ? { ...stat, value: `${assetCount} pcs` }
+                : stat,
+            ),
+          }
+        : block,
+    );
     setDoc(nextDoc);
     setSelectedBlockId(nextDoc.blocks[0]?.id ?? null);
   }, [item, existingDoc]);
@@ -370,9 +511,15 @@ export function CaseStudyBuilder({
       const target = prev.blocks.find((block) => block.id === blockId);
       return {
         ...prev,
-        ...(target?.type === "header" && patch.title !== undefined ? { title: patch.title } : {}),
-        ...(target?.type === "header" && patch.text !== undefined ? { subtitle: patch.text } : {}),
-        blocks: prev.blocks.map((block) => block.id === blockId ? { ...block, ...patch } : block),
+        ...(target?.type === "header" && patch.title !== undefined
+          ? { title: patch.title }
+          : {}),
+        ...(target?.type === "header" && patch.text !== undefined
+          ? { subtitle: patch.text }
+          : {}),
+        blocks: prev.blocks.map((block) =>
+          block.id === blockId ? { ...block, ...patch } : block,
+        ),
       };
     });
   };
@@ -389,18 +536,69 @@ export function CaseStudyBuilder({
   };
 
   const removeBlock = (blockId: string) => {
-    setDoc((prev) => prev ? { ...prev, blocks: prev.blocks.filter((b) => b.id !== blockId) } : prev);
+    setDoc((prev) =>
+      prev
+        ? { ...prev, blocks: prev.blocks.filter((b) => b.id !== blockId) }
+        : prev,
+    );
   };
-  const duplicateBlock = (blockId: string) => setDoc((prev) => {
-    if (!prev) return prev;
-    const index = prev.blocks.findIndex((block) => block.id === blockId);
-    if (index < 0) return prev;
-    const source = prev.blocks[index]!;
-    const copy: CaseStudyBlock = { ...source, id: uid(), ...(source.mediaIds ? { mediaIds: [...source.mediaIds] } : {}), ...(source.stats ? { stats: source.stats.map((stat) => ({ ...stat })) } : {}) };
-    return { ...prev, blocks: insertCaseStudyBlockAt(prev.blocks, copy, index + 1) };
-  });
-  const toggleBlockCaption = (blockId: string) => setDoc((prev) => prev ? { ...prev, blocks: prev.blocks.map((block) => block.id === blockId ? { ...block, showCaption: block.showCaption === false } : block) } : prev);
-  const switchImageLayout = (blockId: string) => setDoc((prev) => prev ? { ...prev, blocks: prev.blocks.map((block) => block.id !== blockId ? block : block.type === "image" ? { ...block, type: "gallery", mediaIds: (block.mediaIds ?? []).slice(0, 2) } : block.type === "gallery" ? { ...block, type: "image", mediaIds: (block.mediaIds ?? []).slice(0, 1) } : block) } : prev);
+  const duplicateBlock = (blockId: string) =>
+    setDoc((prev) => {
+      if (!prev) return prev;
+      const index = prev.blocks.findIndex((block) => block.id === blockId);
+      if (index < 0) return prev;
+      const source = prev.blocks[index]!;
+      const copy: CaseStudyBlock = {
+        ...source,
+        id: uid(),
+        ...(source.mediaIds ? { mediaIds: [...source.mediaIds] } : {}),
+        ...(source.stats
+          ? { stats: source.stats.map((stat) => ({ ...stat })) }
+          : {}),
+      };
+      return {
+        ...prev,
+        blocks: insertCaseStudyBlockAt(prev.blocks, copy, index + 1),
+      };
+    });
+  const toggleBlockCaption = (blockId: string) =>
+    setDoc((prev) =>
+      prev
+        ? {
+            ...prev,
+            blocks: prev.blocks.map((block) =>
+              block.id === blockId
+                ? { ...block, showCaption: block.showCaption === false }
+                : block,
+            ),
+          }
+        : prev,
+    );
+  const switchImageLayout = (blockId: string) =>
+    setDoc((prev) =>
+      prev
+        ? {
+            ...prev,
+            blocks: prev.blocks.map((block) =>
+              block.id !== blockId
+                ? block
+                : block.type === "image"
+                  ? {
+                      ...block,
+                      type: "gallery",
+                      mediaIds: (block.mediaIds ?? []).slice(0, 2),
+                    }
+                  : block.type === "gallery"
+                    ? {
+                        ...block,
+                        type: "image",
+                        mediaIds: (block.mediaIds ?? []).slice(0, 1),
+                      }
+                    : block,
+            ),
+          }
+        : prev,
+    );
   const addBlock = (type: CaseStudyBlockType, atIndex?: number) => {
     const fresh = buildNewBlock(type);
     setDoc((prev) =>
@@ -419,8 +617,15 @@ export function CaseStudyBuilder({
   };
 
   const addAssetBlock = (asset: DesignMedia) => {
-    const fresh: CaseStudyBlock = { id: uid(), type: "image", mediaIds: [asset.id], caption: asset.name.replace(/\\.[^.]+$/, "") };
-    setDoc((prev) => prev ? { ...prev, blocks: [...prev.blocks, fresh] } : prev);
+    const fresh: CaseStudyBlock = {
+      id: uid(),
+      type: "image",
+      mediaIds: [asset.id],
+      caption: asset.name.replace(/\\.[^.]+$/, ""),
+    };
+    setDoc((prev) =>
+      prev ? { ...prev, blocks: [...prev.blocks, fresh] } : prev,
+    );
     setSelectedBlockId(fresh.id);
   };
 
@@ -429,9 +634,25 @@ export function CaseStudyBuilder({
     const newlyAdded = nextMedia.filter((m) => !prevIds.has(m.id));
     setMedia(nextMedia);
     const assetCount = nextMedia.length;
-    setDoc((prev) => prev ? { ...prev, blocks: prev.blocks.map((block) => block.type === "metrics"
-      ? { ...block, stats: (block.stats ?? []).map((stat) => stat.label.toLowerCase() === "assets" ? { ...stat, value: `${assetCount} pcs` } : stat) }
-      : block) } : prev);
+    setDoc((prev) =>
+      prev
+        ? {
+            ...prev,
+            blocks: prev.blocks.map((block) =>
+              block.type === "metrics"
+                ? {
+                    ...block,
+                    stats: (block.stats ?? []).map((stat) =>
+                      stat.label.toLowerCase() === "assets"
+                        ? { ...stat, value: `${assetCount} pcs` }
+                        : stat,
+                    ),
+                  }
+                : block,
+            ),
+          }
+        : prev,
+    );
 
     if (newlyAdded.length > 0) {
       const addedImgs = newlyAdded.filter((m) => m.kind === "image");
@@ -488,9 +709,18 @@ export function CaseStudyBuilder({
   const handleAutoArrange = () => {
     const rebuilt = autoBuildCaseStudy({ ...item, media }, doc);
     const assetCount = media.length;
-    rebuilt.blocks = rebuilt.blocks.map((block) => block.type === "metrics"
-      ? { ...block, stats: (block.stats ?? []).map((stat) => stat.label.toLowerCase() === "assets" ? { ...stat, value: `${assetCount} pcs` } : stat) }
-      : block);
+    rebuilt.blocks = rebuilt.blocks.map((block) =>
+      block.type === "metrics"
+        ? {
+            ...block,
+            stats: (block.stats ?? []).map((stat) =>
+              stat.label.toLowerCase() === "assets"
+                ? { ...stat, value: `${assetCount} pcs` }
+                : stat,
+            ),
+          }
+        : block,
+    );
     setDoc(rebuilt);
     setSelectedBlockId(rebuilt.blocks[0]?.id ?? null);
     toast.success("Re-generated Case Study template from uploaded files");
@@ -551,8 +781,15 @@ export function CaseStudyBuilder({
     }
 
     if (payload.kind === "asset" && overData.kind === "tail") {
-      const fresh: CaseStudyBlock = { id: uid(), type: "image", mediaIds: [payload.mediaId], caption: payload.name.replace(/\.[^.]+$/, "") };
-      setDoc((prev) => prev ? { ...prev, blocks: [...prev.blocks, fresh] } : prev);
+      const fresh: CaseStudyBlock = {
+        id: uid(),
+        type: "image",
+        mediaIds: [payload.mediaId],
+        caption: payload.name.replace(/\.[^.]+$/, ""),
+      };
+      setDoc((prev) =>
+        prev ? { ...prev, blocks: [...prev.blocks, fresh] } : prev,
+      );
       setSelectedBlockId(fresh.id);
       return;
     }
@@ -755,60 +992,60 @@ export function CaseStudyBuilder({
                 <div className="space-y-2">
                   <p className="label-mono">Page Setup</p>
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/70 bg-muted/35 p-3">
-                  <div className="space-y-1.5">
-                    <span className="label-mono block">Theme</span>
-                    <div className="flex flex-wrap gap-1.5">
-                      {(
-                        [
-                          ["obsidian", "Obsidian Gold"],
-                          ["paper", "Editorial Paper"],
-                          ["slate", "Minimal Slate"],
-                        ] as [CaseStudyTheme, string][]
-                      ).map(([id, lbl]) => (
-                        <button
-                          key={id}
-                          type="button"
-                          onClick={() => setDoc({ ...doc, theme: id })}
-                          className={cn(
-                            "rounded-lg border px-2.5 py-1 text-[0.7rem] font-medium transition-colors",
-                            doc.theme === id
-                              ? "border-primary bg-primary text-primary-foreground"
-                              : "border-border text-muted-foreground hover:text-foreground",
-                          )}
-                        >
-                          {lbl}
-                        </button>
-                      ))}
+                    <div className="space-y-1.5">
+                      <span className="label-mono block">Theme</span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(
+                          [
+                            ["obsidian", "Obsidian Gold"],
+                            ["paper", "Editorial Paper"],
+                            ["slate", "Minimal Slate"],
+                          ] as [CaseStudyTheme, string][]
+                        ).map(([id, lbl]) => (
+                          <button
+                            key={id}
+                            type="button"
+                            onClick={() => setDoc({ ...doc, theme: id })}
+                            className={cn(
+                              "rounded-lg border px-2.5 py-1 text-[0.7rem] font-medium transition-colors",
+                              doc.theme === id
+                                ? "border-primary bg-primary text-primary-foreground"
+                                : "border-border text-muted-foreground hover:text-foreground",
+                            )}
+                          >
+                            {lbl}
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                  </div>
 
-                  <div className="space-y-1.5">
-                    <span className="label-mono block">Export Ratio</span>
-                    <div className="flex flex-wrap gap-1.5">
-                      {(
-                        [
-                          ["sheet", "A4 Sheet"],
-                          ["social-4x5", "Social 4:5"],
-                          ["square-1x1", "1:1"],
-                          ["slide-16x9", "16:9"],
-                        ] as [CaseStudyAspect, string][]
-                      ).map(([id, lbl]) => (
-                        <button
-                          key={id}
-                          type="button"
-                          onClick={() => setDoc({ ...doc, aspect: id })}
-                          className={cn(
-                            "font-num rounded-lg border px-2.5 py-1 text-[0.7rem] font-medium transition-colors",
-                            doc.aspect === id
-                              ? "border-primary bg-primary text-primary-foreground"
-                              : "border-border text-muted-foreground hover:text-foreground",
-                          )}
-                        >
-                          {lbl}
-                        </button>
-                      ))}
+                    <div className="space-y-1.5">
+                      <span className="label-mono block">Export Ratio</span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(
+                          [
+                            ["sheet", "A4 Sheet"],
+                            ["social-4x5", "Social 4:5"],
+                            ["square-1x1", "1:1"],
+                            ["slide-16x9", "16:9"],
+                          ] as [CaseStudyAspect, string][]
+                        ).map(([id, lbl]) => (
+                          <button
+                            key={id}
+                            type="button"
+                            onClick={() => setDoc({ ...doc, aspect: id })}
+                            className={cn(
+                              "font-num rounded-lg border px-2.5 py-1 text-[0.7rem] font-medium transition-colors",
+                              doc.aspect === id
+                                ? "border-primary bg-primary text-primary-foreground"
+                                : "border-border text-muted-foreground hover:text-foreground",
+                            )}
+                          >
+                            {lbl}
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                  </div>
                   </div>
                 </div>
 
@@ -854,14 +1091,95 @@ export function CaseStudyBuilder({
                 </div>
 
                 <div className="space-y-2">
-                  <p className="label-mono">Asset Tray · {imageFiles.length} images / {media.filter((m) => m.kind === "pdf").length} PDFs</p>
-                  {imageFiles.length === 0 && media.filter((m) => m.kind !== "image").length === 0 ? <p className="rounded-lg border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">Uploaded images appear here. Drag onto the canvas or click to append.</p> : <div className="grid grid-cols-2 gap-2">{imageFiles.map((asset) => <div key={asset.id} className="flex min-w-0 items-center gap-1"><div className="min-w-0 flex-1"><DraggableAssetChip blockId="asset-tray" media={asset} resolvedUrl={resolvedUrls[asset.id]} selected={false} onClick={() => addAssetBlock(asset)} /></div><button type="button" data-export-ignore onClick={() => removeAsset(asset.id)} aria-label={`Remove ${asset.name}`} className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive"><Trash2 className="h-3 w-3" /></button></div>)}</div>}
-                  {media.filter((m) => m.kind !== "image").map((asset) => <div key={asset.id} className="flex items-center gap-2 rounded-md border border-border px-2 py-1.5 text-xs text-muted-foreground"><span className="min-w-0 flex-1 truncate">{asset.name}</span><button type="button" data-export-ignore onClick={() => removeAsset(asset.id)} aria-label={`Remove ${asset.name}`} className="grid h-6 w-6 shrink-0 place-items-center rounded-md hover:bg-destructive/10 hover:text-destructive"><Trash2 className="h-3 w-3" /></button></div>)}
+                  <p className="label-mono">
+                    Asset Tray · {imageFiles.length} images /{" "}
+                    {media.filter((m) => m.kind === "pdf").length} PDFs
+                  </p>
+                  {imageFiles.length === 0 &&
+                  media.filter((m) => m.kind !== "image").length === 0 ? (
+                    <p className="rounded-lg border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">
+                      Uploaded images appear here. Drag onto the canvas or click
+                      to append.
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-2">
+                      {imageFiles.map((asset) => (
+                        <div
+                          key={asset.id}
+                          className="flex min-w-0 items-center gap-1"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <DraggableAssetChip
+                              blockId="asset-tray"
+                              media={asset}
+                              resolvedUrl={resolvedUrls[asset.id]}
+                              selected={false}
+                              onClick={() => addAssetBlock(asset)}
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            data-export-ignore
+                            onClick={() => removeAsset(asset.id)}
+                            aria-label={`Remove ${asset.name}`}
+                            className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {media
+                    .filter((m) => m.kind !== "image")
+                    .map((asset) => (
+                      <div
+                        key={asset.id}
+                        className="flex items-center gap-2 rounded-md border border-border px-2 py-1.5 text-xs text-muted-foreground"
+                      >
+                        <span className="min-w-0 flex-1 truncate">
+                          {asset.name}
+                        </span>
+                        <button
+                          type="button"
+                          data-export-ignore
+                          onClick={() => removeAsset(asset.id)}
+                          aria-label={`Remove ${asset.name}`}
+                          className="grid h-6 w-6 shrink-0 place-items-center rounded-md hover:bg-destructive/10 hover:text-destructive"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
+                    ))}
                 </div>
                 <div className="space-y-2">
                   <p className="label-mono">Quick Block Palette</p>
                   <div className="flex flex-wrap gap-1.5">
-                    {BLOCK_ADDS.map((b) => <DraggablePaletteChip key={b.type} type={b.type} label={b.type === "header" ? "H1" : b.type === "subheader" ? "H2" : b.type === "paragraph" ? "Text" : b.type === "metrics" ? "Metrics" : b.type === "image" ? "Image" : b.type === "gallery" ? "2-Up" : b.type === "quote" ? "Note" : "Divider"} icon={b.icon} onClick={() => addBlock(b.type)} />)}
+                    {BLOCK_ADDS.map((b) => (
+                      <DraggablePaletteChip
+                        key={b.type}
+                        type={b.type}
+                        label={
+                          b.type === "header"
+                            ? "H1"
+                            : b.type === "subheader"
+                              ? "H2"
+                              : b.type === "paragraph"
+                                ? "Text"
+                                : b.type === "metrics"
+                                  ? "Metrics"
+                                  : b.type === "image"
+                                    ? "Image"
+                                    : b.type === "gallery"
+                                      ? "2-Up"
+                                      : b.type === "quote"
+                                        ? "Note"
+                                        : "Divider"
+                        }
+                        icon={b.icon}
+                        onClick={() => addBlock(b.type)}
+                      />
+                    ))}
                   </div>
                 </div>
               </div>
@@ -891,8 +1209,47 @@ export function CaseStudyBuilder({
                     mutedText,
                   )}
                 >
-                  <span className={accentText}><span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit project group" onInput={(e) => setDoc((prev) => prev ? { ...prev, projectGroup: e.currentTarget.textContent ?? "" } : prev)} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{doc.projectGroup}</span> · CASE STUDY</span>
-                  <span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit design type" onInput={(e) => setDoc((prev) => prev ? { ...prev, designType: e.currentTarget.textContent ?? "" } : prev)} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{doc.designType}</span>
+                  <span className={accentText}>
+                    <span
+                      contentEditable
+                      suppressContentEditableWarning
+                      role="textbox"
+                      aria-label="Edit project group"
+                      onInput={(e) =>
+                        setDoc((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                projectGroup: e.currentTarget.textContent ?? "",
+                              }
+                            : prev,
+                        )
+                      }
+                      className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40"
+                    >
+                      {doc.projectGroup}
+                    </span>{" "}
+                    · CASE STUDY
+                  </span>
+                  <span
+                    contentEditable
+                    suppressContentEditableWarning
+                    role="textbox"
+                    aria-label="Edit design type"
+                    onInput={(e) =>
+                      setDoc((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              designType: e.currentTarget.textContent ?? "",
+                            }
+                          : prev,
+                      )
+                    }
+                    className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40"
+                  >
+                    {doc.designType}
+                  </span>
                 </div>
 
                 <div className="space-y-5">
@@ -900,18 +1257,65 @@ export function CaseStudyBuilder({
                     const isSelected = selectedBlockId === block.id;
                     const wrap = (content: ReactNode) => (
                       <div key={block.id} className="group/insert relative">
-                        <CanvasSortableBlock block={block} index={index} selected={isSelected}
+                        <CanvasSortableBlock
+                          block={block}
+                          index={index}
+                          selected={isSelected}
                           onSelect={() => setSelectedBlockId(block.id)}
                           onDuplicate={() => duplicateBlock(block.id)}
                           onRemove={() => removeBlock(block.id)}
                           onToggleCaption={() => toggleBlockCaption(block.id)}
-                          onSwitchLayout={() => switchImageLayout(block.id)}>
+                          onSwitchLayout={() => switchImageLayout(block.id)}
+                        >
                           {content}
                         </CanvasSortableBlock>
-                        <div data-export-ignore className="flex justify-center py-1 opacity-0 transition-opacity group-hover/insert:opacity-100 group-focus-within/insert:opacity-100">
-                          <button type="button" onClick={() => setInsertAtIndex(insertAtIndex === index + 1 ? null : index + 1)} className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-2.5 py-1 text-[0.65rem] text-muted-foreground hover:border-primary/50"><Plus className="h-3 w-3" /> Insert Block</button>
+                        <div
+                          data-export-ignore
+                          className="flex justify-center py-1 opacity-0 transition-opacity group-hover/insert:opacity-100 group-focus-within/insert:opacity-100"
+                        >
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setInsertAtIndex(
+                                insertAtIndex === index + 1 ? null : index + 1,
+                              )
+                            }
+                            className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-2.5 py-1 text-[0.65rem] text-muted-foreground hover:border-primary/50"
+                          >
+                            <Plus className="h-3 w-3" /> Insert Block
+                          </button>
                         </div>
-                        {insertAtIndex === index + 1 && <div data-export-ignore className="flex flex-wrap justify-center gap-1.5 py-2">{BLOCK_ADDS.map((entry) => <button key={entry.type} type="button" onClick={() => addBlock(entry.type, index + 1)} className="rounded-md border border-border bg-card px-2 py-1 text-[0.65rem] text-muted-foreground">{entry.type === "header" ? "H1" : entry.type === "subheader" ? "H2" : entry.type === "paragraph" ? "Text" : entry.type === "metrics" ? "Metrics" : entry.type === "image" ? "Image" : entry.type === "gallery" ? "2-Up" : entry.type === "quote" ? "Note" : "Divider"}</button>)}</div>}
+                        {insertAtIndex === index + 1 && (
+                          <div
+                            data-export-ignore
+                            className="flex flex-wrap justify-center gap-1.5 py-2"
+                          >
+                            {BLOCK_ADDS.map((entry) => (
+                              <button
+                                key={entry.type}
+                                type="button"
+                                onClick={() => addBlock(entry.type, index + 1)}
+                                className="rounded-md border border-border bg-card px-2 py-1 text-[0.65rem] text-muted-foreground"
+                              >
+                                {entry.type === "header"
+                                  ? "H1"
+                                  : entry.type === "subheader"
+                                    ? "H2"
+                                    : entry.type === "paragraph"
+                                      ? "Text"
+                                      : entry.type === "metrics"
+                                        ? "Metrics"
+                                        : entry.type === "image"
+                                          ? "Image"
+                                          : entry.type === "gallery"
+                                            ? "2-Up"
+                                            : entry.type === "quote"
+                                              ? "Note"
+                                              : "Divider"}
+                              </button>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     );
 
@@ -923,11 +1327,39 @@ export function CaseStudyBuilder({
                           }
                         >
                           <h3 className="font-display text-2xl font-bold tracking-tight sm:text-3xl">
-                            <span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit case study headline" onInput={(e) => { const value = e.currentTarget.textContent ?? ""; updateBlock(block.id, { title: value }); setDoc((prev) => prev ? { ...prev, title: value } : prev); }} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{block.title || doc.title}</span>
+                            <span
+                              contentEditable
+                              suppressContentEditableWarning
+                              role="textbox"
+                              aria-label="Edit case study headline"
+                              onInput={(e) => {
+                                const value = e.currentTarget.textContent ?? "";
+                                updateBlock(block.id, { title: value });
+                                setDoc((prev) =>
+                                  prev ? { ...prev, title: value } : prev,
+                                );
+                              }}
+                              className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40"
+                            >
+                              {block.title || doc.title}
+                            </span>
                           </h3>
                           {block.text && (
                             <p className={cn("mt-1.5 text-sm", mutedText)}>
-                              <span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit header subtitle" onInput={(e) => updateBlock(block.id, { text: e.currentTarget.textContent ?? "" })} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{block.text}</span>
+                              <span
+                                contentEditable
+                                suppressContentEditableWarning
+                                role="textbox"
+                                aria-label="Edit header subtitle"
+                                onInput={(e) =>
+                                  updateBlock(block.id, {
+                                    text: e.currentTarget.textContent ?? "",
+                                  })
+                                }
+                                className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40"
+                              >
+                                {block.text}
+                              </span>
                             </p>
                           )}
                         </div>,
@@ -943,11 +1375,37 @@ export function CaseStudyBuilder({
                                 accentText,
                               )}
                             >
-                              <span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit section eyebrow" onInput={(e) => updateBlock(block.id, { text: e.currentTarget.textContent ?? "" })} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{block.text}</span>
+                              <span
+                                contentEditable
+                                suppressContentEditableWarning
+                                role="textbox"
+                                aria-label="Edit section eyebrow"
+                                onInput={(e) =>
+                                  updateBlock(block.id, {
+                                    text: e.currentTarget.textContent ?? "",
+                                  })
+                                }
+                                className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40"
+                              >
+                                {block.text}
+                              </span>
                             </p>
                           )}
                           <h4 className="mt-0.5 font-display text-xl font-bold">
-                            <span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit section heading" onInput={(e) => updateBlock(block.id, { title: e.currentTarget.textContent ?? "" })} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{block.title}</span>
+                            <span
+                              contentEditable
+                              suppressContentEditableWarning
+                              role="textbox"
+                              aria-label="Edit section heading"
+                              onInput={(e) =>
+                                updateBlock(block.id, {
+                                  title: e.currentTarget.textContent ?? "",
+                                })
+                              }
+                              className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40"
+                            >
+                              {block.title}
+                            </span>
                           </h4>
                         </div>,
                       );
@@ -955,7 +1413,20 @@ export function CaseStudyBuilder({
                     if (block.type === "paragraph") {
                       return wrap(
                         <p className="whitespace-pre-line text-sm leading-relaxed opacity-90">
-                          <span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit paragraph" onInput={(e) => updateBlock(block.id, { text: e.currentTarget.innerText ?? "" })} className="block whitespace-pre-wrap outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{block.text}</span>
+                          <span
+                            contentEditable
+                            suppressContentEditableWarning
+                            role="textbox"
+                            aria-label="Edit paragraph"
+                            onInput={(e) =>
+                              updateBlock(block.id, {
+                                text: e.currentTarget.innerText ?? "",
+                              })
+                            }
+                            className="block whitespace-pre-wrap outline-none focus-visible:ring-1 focus-visible:ring-primary/40"
+                          >
+                            {block.text}
+                          </span>
                         </p>,
                       );
                     }
@@ -983,7 +1454,23 @@ export function CaseStudyBuilder({
                                   mutedText,
                                 )}
                               >
-                                <span contentEditable suppressContentEditableWarning role="textbox" aria-label={`Edit metric label ${sIdx + 1}`} onInput={(e) => { const next = [...(block.stats ?? [])]; next[sIdx] = { ...st, label: e.currentTarget.textContent ?? "" }; updateBlock(block.id, { stats: next }); }} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{st.label}</span>
+                                <span
+                                  contentEditable
+                                  suppressContentEditableWarning
+                                  role="textbox"
+                                  aria-label={`Edit metric label ${sIdx + 1}`}
+                                  onInput={(e) => {
+                                    const next = [...(block.stats ?? [])];
+                                    next[sIdx] = {
+                                      ...st,
+                                      label: e.currentTarget.textContent ?? "",
+                                    };
+                                    updateBlock(block.id, { stats: next });
+                                  }}
+                                  className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40"
+                                >
+                                  {st.label}
+                                </span>
                               </p>
                               <p
                                 className={cn(
@@ -991,7 +1478,23 @@ export function CaseStudyBuilder({
                                   sIdx === 0 && accentText,
                                 )}
                               >
-                                <span contentEditable suppressContentEditableWarning role="textbox" aria-label={`Edit metric value ${sIdx + 1}`} onInput={(e) => { const next = [...(block.stats ?? [])]; next[sIdx] = { ...st, value: e.currentTarget.textContent ?? "" }; updateBlock(block.id, { stats: next }); }} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{st.value}</span>
+                                <span
+                                  contentEditable
+                                  suppressContentEditableWarning
+                                  role="textbox"
+                                  aria-label={`Edit metric value ${sIdx + 1}`}
+                                  onInput={(e) => {
+                                    const next = [...(block.stats ?? [])];
+                                    next[sIdx] = {
+                                      ...st,
+                                      value: e.currentTarget.textContent ?? "",
+                                    };
+                                    updateBlock(block.id, { stats: next });
+                                  }}
+                                  className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40"
+                                >
+                                  {st.value}
+                                </span>
                               </p>
                             </div>
                           ))}
@@ -1013,7 +1516,20 @@ export function CaseStudyBuilder({
                                 accentText,
                               )}
                             >
-                              <span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit note label" onInput={(e) => updateBlock(block.id, { title: e.currentTarget.textContent ?? "" })} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{block.title}</span>
+                              <span
+                                contentEditable
+                                suppressContentEditableWarning
+                                role="textbox"
+                                aria-label="Edit note label"
+                                onInput={(e) =>
+                                  updateBlock(block.id, {
+                                    title: e.currentTarget.textContent ?? "",
+                                  })
+                                }
+                                className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40"
+                              >
+                                {block.title}
+                              </span>
                             </p>
                           )}
                           <p className="font-display text-sm italic leading-relaxed opacity-90">
@@ -1026,7 +1542,20 @@ export function CaseStudyBuilder({
                             >
                               “
                             </span>
-                            <span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit note text" onInput={(e) => updateBlock(block.id, { text: e.currentTarget.innerText ?? "" })} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{block.text}</span>
+                            <span
+                              contentEditable
+                              suppressContentEditableWarning
+                              role="textbox"
+                              aria-label="Edit note text"
+                              onInput={(e) =>
+                                updateBlock(block.id, {
+                                  text: e.currentTarget.innerText ?? "",
+                                })
+                              }
+                              className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40"
+                            >
+                              {block.text}
+                            </span>
                           </p>
                         </div>,
                       );
@@ -1056,7 +1585,20 @@ export function CaseStudyBuilder({
                           </div>
                           {block.caption && block.showCaption !== false && (
                             <figcaption className={cn("text-xs", mutedText)}>
-                              <span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit caption" onInput={(e) => updateBlock(block.id, { caption: e.currentTarget.textContent ?? "" })} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{block.caption}</span>
+                              <span
+                                contentEditable
+                                suppressContentEditableWarning
+                                role="textbox"
+                                aria-label="Edit caption"
+                                onInput={(e) =>
+                                  updateBlock(block.id, {
+                                    caption: e.currentTarget.textContent ?? "",
+                                  })
+                                }
+                                className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40"
+                              >
+                                {block.caption}
+                              </span>
                             </figcaption>
                           )}
                         </figure>,
@@ -1097,7 +1639,20 @@ export function CaseStudyBuilder({
                           </div>
                           {block.caption && block.showCaption !== false && (
                             <figcaption className={cn("text-xs", mutedText)}>
-                              <span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit caption" onInput={(e) => updateBlock(block.id, { caption: e.currentTarget.textContent ?? "" })} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{block.caption}</span>
+                              <span
+                                contentEditable
+                                suppressContentEditableWarning
+                                role="textbox"
+                                aria-label="Edit caption"
+                                onInput={(e) =>
+                                  updateBlock(block.id, {
+                                    caption: e.currentTarget.textContent ?? "",
+                                  })
+                                }
+                                className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40"
+                              >
+                                {block.caption}
+                              </span>
                             </figcaption>
                           )}
                         </figure>,
@@ -1114,8 +1669,45 @@ export function CaseStudyBuilder({
                     mutedText,
                   )}
                 >
-                  <span>Prepared by <span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit byline" onInput={(e) => setDoc((prev) => prev ? { ...prev, preparedBy: e.currentTarget.textContent ?? "" } : prev)} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{doc.preparedBy || ownerName}</span></span>
-                  <span className={cn("font-semibold", accentText)} contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit footer project group" onInput={(e) => setDoc((prev) => prev ? { ...prev, projectGroup: e.currentTarget.textContent ?? "" } : prev)}>
+                  <span>
+                    Prepared by{" "}
+                    <span
+                      contentEditable
+                      suppressContentEditableWarning
+                      role="textbox"
+                      aria-label="Edit byline"
+                      onInput={(e) =>
+                        setDoc((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                preparedBy: e.currentTarget.textContent ?? "",
+                              }
+                            : prev,
+                        )
+                      }
+                      className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40"
+                    >
+                      {doc.preparedBy || ownerName}
+                    </span>
+                  </span>
+                  <span
+                    className={cn("font-semibold", accentText)}
+                    contentEditable
+                    suppressContentEditableWarning
+                    role="textbox"
+                    aria-label="Edit footer project group"
+                    onInput={(e) =>
+                      setDoc((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              projectGroup: e.currentTarget.textContent ?? "",
+                            }
+                          : prev,
+                      )
+                    }
+                  >
                     {doc.projectGroup}
                   </span>
                 </div>
