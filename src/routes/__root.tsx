@@ -168,8 +168,13 @@ function RootShell({ children }: { children: ReactNode }) {
   );
 }
 
+type BootstrapState = "loading" | "ready" | "error";
+
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  const [bootstrapState, setBootstrapState] =
+    useState<BootstrapState>("loading");
+  const [bootstrapAttempt, setBootstrapAttempt] = useState(0);
 
   useEffect(() => {
     useUIStore.getState().hydrateFromStorage();
@@ -178,48 +183,102 @@ function RootComponent() {
     let cancelled = false;
     let unsubscribe: (() => void) | undefined;
 
-    void import("@/lib/repository").then(async ({ ledgerRepository }) => {
-      if (cancelled) return;
-      const snapshot = await ledgerRepository.initialize();
-      if (!cancelled) {
+    setBootstrapState("loading");
+    void import("@/lib/repository")
+      .then(async ({ ledgerRepository }) => {
+        if (cancelled) return;
+        const snapshot = await ledgerRepository.initialize();
+        if (cancelled) return;
+
         syncSnapshotToQueryClient(queryClient, snapshot);
-      }
-      if (!cancelled) {
         unsubscribe = ledgerRepository.subscribe((nextSnap) => {
           syncSnapshotToQueryClient(queryClient, nextSnap);
         });
-      }
-    });
+        setBootstrapState("ready");
+      })
+      .catch((error: unknown) => {
+        console.error("RothVan ledger initialization failed", error);
+        if (!cancelled) setBootstrapState("error");
+      });
 
     return () => {
       cancelled = true;
       stopScrollRelief();
       unsubscribe?.();
     };
-  }, [queryClient]);
+  }, [bootstrapAttempt, queryClient]);
+
+  const retryBootstrap = () => {
+    setBootstrapState("loading");
+    setBootstrapAttempt((attempt) => attempt + 1);
+  };
 
   return (
     <QueryClientProvider client={queryClient}>
       <LazyMotion features={loadMotionFeatures}>
         <MotionConfig reducedMotion="user">
           {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-          <AppFrame />
+          <AppFrame
+            bootstrapState={bootstrapState}
+            onRetry={retryBootstrap}
+          />
         </MotionConfig>
       </LazyMotion>
     </QueryClientProvider>
   );
 }
 
-function AppFrame() {
+function AppFrame({
+  bootstrapState,
+  onRetry,
+}: {
+  bootstrapState: BootstrapState;
+  onRetry: () => void;
+}) {
   const path = useRouterState({ select: (r) => r.location.pathname });
-  const [ready, setReady] = useState(false);
-  useEffect(() => setReady(true), []);
-  if (!ready)
+  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => setHydrated(true), []);
+
+  if (!hydrated || bootstrapState === "loading")
     return (
-      <div className="mx-auto min-h-[100dvh] max-w-6xl px-4 py-6">
+      <div
+        className="mx-auto min-h-[100dvh] max-w-6xl px-4 py-6"
+        aria-busy="true"
+        aria-label="Loading RothVan Studio"
+      >
         <SkeletonPage />
       </div>
     );
+
+  if (bootstrapState === "error")
+    return (
+      <main className="flex min-h-[100dvh] items-center justify-center bg-background px-4 py-10">
+        <section
+          className="w-full max-w-md rounded-2xl border border-border bg-card p-6 text-center shadow-sm"
+          role="alert"
+          aria-labelledby="bootstrap-error-title"
+        >
+          <h1
+            id="bootstrap-error-title"
+            className="text-lg font-semibold tracking-tight text-foreground"
+          >
+            Your studio data couldn't be loaded
+          </h1>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">
+            Your saved information has not been changed. Check your connection
+            and try loading the studio again.
+          </p>
+          <button
+            type="button"
+            onClick={onRetry}
+            className="mt-5 inline-flex min-h-10 items-center justify-center rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          >
+            Try again
+          </button>
+        </section>
+      </main>
+    );
+
   return (
     <>
       {path.startsWith("/print") ? (
