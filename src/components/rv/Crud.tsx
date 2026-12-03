@@ -189,7 +189,7 @@ export function EditModal<T extends { id: string }>({
               ) : f.type === "chips" ? (
                 <div className="space-y-2">
                   <div className="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap">
-                    {(f.options ?? []).map((opt) => {
+                    {(f.options ?? []).map((opt, optionIndex) => {
                       const o =
                         typeof opt === "string"
                           ? { value: opt, label: opt }
@@ -199,7 +199,14 @@ export function EditModal<T extends { id: string }>({
                       return (
                         <button
                           key={o.value}
+                          id={optionIndex === 0 ? fieldId : undefined}
                           type="button"
+                          aria-label={o.label}
+                          aria-pressed={active}
+                          aria-invalid={
+                            optionIndex === 0 && invalid ? true : undefined
+                          }
+                          aria-describedby={optionIndex === 0 ? hintId : undefined}
                           onClick={() => set(f.k, o.value)}
                           className={cn(
                             "inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-left text-xs font-medium transition-all",
