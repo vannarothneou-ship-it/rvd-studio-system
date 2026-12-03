@@ -1405,7 +1405,8 @@ function StudioDashboard() {
         subtitle="RothVan Design"
         presentation="drawer"
         side="right"
-        fields={studioExpenseFields()}\n        successMessage="Studio expense saved."
+        fields={studioExpenseFields()}
+        successMessage="Studio expense saved."
         onSave={(v) =>
           setDB((d) => ({
             ...d,
