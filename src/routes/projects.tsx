@@ -387,8 +387,9 @@ function Page() {
     item: ShowcaseWorkItem;
     mediaId?: string;
   } | null>(null);
-  const [caseStudyItem, setCaseStudyItem] =
-    useState<ShowcaseWorkItem | null>(null);
+  const [caseStudyItem, setCaseStudyItem] = useState<ShowcaseWorkItem | null>(
+    null,
+  );
   const [activeDragId, setActiveDragId] = useState<string | null>(null);
   const [inlineEditId, setInlineEditId] = useState<string | null>(null);
 
@@ -2064,9 +2065,12 @@ function Page() {
               <div className="rounded-2xl border border-border bg-muted/40 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <span className="label-mono block">Portfolio case study</span>
+                    <span className="label-mono block">
+                      Portfolio case study
+                    </span>
                     <p className="mt-1 text-xs text-muted-foreground">
-                      Build an editorial case study from this project and its media
+                      Build an editorial case study from this project and its
+                      media
                     </p>
                   </div>
                   <Btn
@@ -2591,7 +2595,8 @@ function BoardCard({
           {project.due ? (
             <>
               <span className="font-num font-semibold">
-                {health.status === "delayed" ? "Overdue" : "Due"} {shortDate(project.due)}
+                {health.status === "delayed" ? "Overdue" : "Due"}{" "}
+                {shortDate(project.due)}
               </span>
               <span className="mx-1 text-border">·</span>
               {health.reason}
