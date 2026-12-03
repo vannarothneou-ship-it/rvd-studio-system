@@ -585,16 +585,6 @@ export function CaseStudyBuilder({
     }
   };
 
-  const focusBlockInEditor = (blockId: string) => {
-    setSelectedBlockId(blockId);
-    setMobilePane("edit");
-    setTimeout(() => {
-      document
-        .getElementById(`cs-editor-block-${blockId}`)
-        ?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    }, 30);
-  };
-
   const imageFiles = media.filter((m) => m.kind === "image");
 
   const themeClass =
@@ -901,29 +891,22 @@ export function CaseStudyBuilder({
                 </div>
 
                 <div className="space-y-5">
-                  {doc.blocks.map((block) => {
+                  {doc.blocks.map((block, index) => {
                     const isSelected = selectedBlockId === block.id;
                     const wrap = (content: ReactNode) => (
-                      <div
-                        key={block.id}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => focusBlockInEditor(block.id)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            focusBlockInEditor(block.id);
-                          }
-                        }}
-                        title="Click to edit this block"
-                        className={cn(
-                          "cursor-pointer rounded-2xl transition-all",
-                          isSelected
-                            ? "ring-2 ring-primary/55 ring-offset-4 ring-offset-transparent"
-                            : "hover:ring-1 hover:ring-current/25 hover:ring-offset-4 hover:ring-offset-transparent",
-                        )}
-                      >
-                        {content}
+                      <div key={block.id} className="group/insert relative">
+                        <CanvasSortableBlock block={block} index={index} selected={isSelected}
+                          onSelect={() => setSelectedBlockId(block.id)}
+                          onDuplicate={() => duplicateBlock(block.id)}
+                          onRemove={() => removeBlock(block.id)}
+                          onToggleCaption={() => toggleBlockCaption(block.id)}
+                          onSwitchLayout={() => switchImageLayout(block.id)}>
+                          {content}
+                        </CanvasSortableBlock>
+                        <div data-export-ignore className="flex justify-center py-1 opacity-0 transition-opacity group-hover/insert:opacity-100">
+                          <button type="button" onClick={() => setInsertAtIndex(insertAtIndex === index + 1 ? null : index + 1)} className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-2.5 py-1 text-[0.65rem] text-muted-foreground hover:border-primary/50"><Plus className="h-3 w-3" /> Insert Block</button>
+                        </div>
+                        {insertAtIndex === index + 1 && <div data-export-ignore className="flex flex-wrap justify-center gap-1.5 py-2">{BLOCK_ADDS.map((entry) => <button key={entry.type} type="button" onClick={() => addBlock(entry.type, index + 1)} className="rounded-md border border-border bg-card px-2 py-1 text-[0.65rem] text-muted-foreground">{entry.type === "header" ? "H1" : entry.type === "subheader" ? "H2" : entry.type === "paragraph" ? "Text" : entry.type === "metrics" ? "Metrics" : entry.type === "image" ? "Image" : entry.type === "gallery" ? "2-Up" : entry.type === "quote" ? "Note" : "Divider"}</button>)}</div>}
                       </div>
                     );
 
