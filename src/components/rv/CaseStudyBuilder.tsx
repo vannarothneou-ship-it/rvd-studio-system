@@ -1496,8 +1496,9 @@ export function CaseStudyBuilder({
         ? "text-[#95a5bd]"
         : "text-[#a9a398]";
 
-  const cardSurface =
-    doc.theme === "paper"
+  const cardSurface = doc.frostedGlass
+    ? "border-white/20 bg-white/10 shadow-lg backdrop-blur-xl"
+    : doc.theme === "paper"
       ? "bg-white border-black/10"
       : doc.theme === "slate"
         ? "bg-[#1b2638] border-white/10"
@@ -2331,7 +2332,8 @@ export function CaseStudyBuilder({
             >
               <div
                 className={cn(
-                  "mx-auto overflow-hidden rounded-2xl border p-6 shadow-xl transition-colors sm:p-10",
+                  "mx-auto overflow-hidden border transition-colors",
+                  doc.shadow === false ? "shadow-none" : "shadow-xl",
                   doc.aspect === "story-9x16"
                     ? "max-w-xs"
                     : doc.aspect === "square-1x1"
@@ -2341,6 +2343,16 @@ export function CaseStudyBuilder({
                         : "max-w-3xl",
                   themeClass,
                 )}
+                style={{
+                  background:
+                    doc.backgroundMode === "gradient"
+                      ? `linear-gradient(135deg, ${doc.gradientStart ?? "#161618"}, ${doc.gradientEnd ?? "#232328"})`
+                      : doc.backgroundColor || undefined,
+                  borderRadius: `${doc.cornerRadius ?? 16}px`,
+                  borderColor: doc.stroke === false ? "transparent" : undefined,
+                  padding: `${doc.pagePadding ?? 6.8}%`,
+                  fontFamily: doc.bodyFont === "serif" ? "Georgia, serif" : undefined,
+                }}
               >
                 <div
                   className={cn(
@@ -2451,7 +2463,10 @@ export function CaseStudyBuilder({
                             block.align === "center" ? "text-center" : ""
                           }
                         >
-                          <h3 className="font-display text-2xl font-bold tracking-tight sm:text-3xl">
+                          <h3
+                            className="font-display text-2xl font-bold tracking-tight sm:text-3xl"
+                            style={{ fontFamily: doc.headingFont === "sans" ? "'Plus Jakarta Sans', Inter, sans-serif" : "Georgia, serif" }}
+                          >
                             <span
                               contentEditable
                               suppressContentEditableWarning
