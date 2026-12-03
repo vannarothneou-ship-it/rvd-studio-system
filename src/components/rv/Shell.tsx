@@ -11,7 +11,6 @@ import {
   Home,
   Layers3,
   Moon,
-  Plus,
   ScanLine,
   Search,
   Settings,
@@ -122,7 +121,6 @@ function ShellInner({ children }: { children: ReactNode }) {
   const togglePrivacyHidden = useUIStore((s) => s.togglePrivacyHidden);
   const theme = useUIStore((s) => s.theme);
   const toggleTheme = useUIStore((s) => s.toggleTheme);
-  const openQuickAdd = useUIStore((s) => s.openQuickAdd);
   const quickAddOpen = useUIStore((s) => s.quickAddOpen);
   const paletteOpen = useUIStore((s) => s.paletteOpen);
   const setPaletteOpen = useUIStore((s) => s.setPaletteOpen);
@@ -494,7 +492,7 @@ function ShellInner({ children }: { children: ReactNode }) {
               <button
                 type="button"
                 onClick={() =>
-                  openScanner(isStudioRoute ? "Studio" : "Personal")
+                  openScanner(scope === "Studio" || (scope === "All" && isStudioRoute) ? "Studio" : "Personal")
                 }
                 aria-label="Scan receipt"
                 className="hidden items-center gap-1.5 rounded-full bg-primary px-3.5 py-2 text-[0.8125rem] font-medium leading-none tracking-[-0.01em] text-primary-foreground shadow-xs hover:bg-[var(--primary-hover,var(--primary))] sm:inline-flex"
