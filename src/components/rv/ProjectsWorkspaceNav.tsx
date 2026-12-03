@@ -66,11 +66,35 @@ export function ProjectsWorkspaceNav({ active }: { active: WorkspaceSection }) {
             </span>
           </>
         );
+        if (item.id === "work-tasks") {
+          return (
+            <Link
+              key={item.id}
+              to="/projects"
+              search={{ view: "tasks" }}
+              aria-current={selected ? "page" : undefined}
+              className={linkClass}
+            >
+              {content}
+            </Link>
+          );
+        }
+        if (item.id === "portfolio") {
+          return (
+            <Link
+              key={item.id}
+              to="/portfolio"
+              aria-current={selected ? "page" : undefined}
+              className={linkClass}
+            >
+              {content}
+            </Link>
+          );
+        }
         return (
           <Link
             key={item.id}
-            to={item.to}
-            search={"search" in item ? item.search : undefined}
+            to="/projects"
             aria-current={selected ? "page" : undefined}
             className={linkClass}
           >
