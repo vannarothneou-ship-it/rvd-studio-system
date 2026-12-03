@@ -3359,6 +3359,9 @@ function estimateDue(inv: Invoice, start: string): string {
 export function saveDocument(db: DB, document: Invoice): DB {
   const rate = safeKhrRate(db.settings.khrRate);
   const inv = { ...document, exchangeRate: document.exchangeRate ?? rate };
+  if (!Number.isFinite(inv.exchangeRate) || (inv.exchangeRate ?? 0) <= 0) {
+    throw new Error("Document exchange rate must be a finite amount greater than zero.");
+  }
   if (inv.clientId && !db.clients.some((client) => client.id === inv.clientId)) {
     throw new Error("Choose an existing client for this document.");
   }
@@ -3564,6 +3567,10 @@ export function recordPayment(db: DB, payment: Payment): DB {
   if (!Number.isFinite(payment.amount) || payment.amount <= 0) {
     throw new Error("Payment amount must be a finite amount greater than zero.");
   }
+  if (payment.exchangeRate !== undefined &&
+      (!Number.isFinite(payment.exchangeRate) || payment.exchangeRate <= 0)) {
+    throw new Error("Payment exchange rate must be greater than zero.");
+  }
   const rate = safeKhrRate(
     payment.exchangeRate ?? inv.exchangeRate ?? db.settings.khrRate,
   );
@@ -3625,6 +3632,10 @@ export function updatePayment(db: DB, updatedPayment: Payment): DB {
   }
   if (!Number.isFinite(updatedPayment.amount) || updatedPayment.amount <= 0) {
     throw new Error("Payment amount must be a finite amount greater than zero.");
+  }
+  if (updatedPayment.exchangeRate !== undefined &&
+      (!Number.isFinite(updatedPayment.exchangeRate) || updatedPayment.exchangeRate <= 0)) {
+    throw new Error("Payment exchange rate must be greater than zero.");
   }
   const rate = safeKhrRate(
     updatedPayment.exchangeRate ??
