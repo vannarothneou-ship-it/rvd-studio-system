@@ -363,6 +363,7 @@ export function CaseStudyBuilder({
   const [resolvedUrls, setResolvedUrls] = useState<Record<string, string>>({});
   const [mobilePane, setMobilePane] = useState<"edit" | "preview">("edit");
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null);
+  const [activePageIndex, setActivePageIndex] = useState(0);
   const [activeDrag, setActiveDrag] = useState<DragPayload | null>(null);
   const [insertAtIndex, setInsertAtIndex] = useState<number | null>(null);
   const [exporting, setExporting] = useState<"png" | "jpeg" | "pdf" | null>(
@@ -386,6 +387,11 @@ export function CaseStudyBuilder({
     const baseMedia = [...item.media];
     setMedia(baseMedia);
     const nextDoc = existingDoc ? { ...existingDoc } : autoBuildCaseStudy(item);
+    nextDoc.pages = nextDoc.pages?.length
+      ? nextDoc.pages
+      : [{ id: uid(), title: "Page 1", blocks: nextDoc.blocks }];
+    nextDoc.blocks = nextDoc.pages[0]!.blocks;
+    setActivePageIndex(0);
     const assetCount = baseMedia.length;
     nextDoc.blocks = nextDoc.blocks.map((block) =>
       block.type === "metrics"
@@ -402,6 +408,19 @@ export function CaseStudyBuilder({
     setDoc(nextDoc);
     setSelectedBlockId(nextDoc.blocks[0]?.id ?? null);
   }, [item, existingDoc]);
+
+  useEffect(() => {
+    if (!doc) return;
+    const currentPages = doc.pages?.length
+      ? doc.pages
+      : [{ id: "page-1", title: "Page 1", blocks: doc.blocks }];
+    const activePage = currentPages[activePageIndex];
+    if (!activePage || activePage.blocks === doc.blocks) return;
+    const nextPages = currentPages.map((page, index) =>
+      index === activePageIndex ? { ...page, blocks: doc.blocks } : page,
+    );
+    setDoc((prev) => (prev ? { ...prev, pages: nextPages } : prev));
+  }, [doc?.blocks, activePageIndex]);
 
   useEffect(() => {
     if (media.length === 0) return;
@@ -440,6 +459,46 @@ export function CaseStudyBuilder({
   }, [item, onClose]);
 
   if (!item || !doc) return null;
+
+  const pages = doc.pages?.length
+    ? doc.pages
+    : [{ id: "page-1", title: "Page 1", blocks: doc.blocks }];
+
+  const selectPage = (index: number) => {
+    const nextPages = pages.map((page, pageIndex) =>
+      pageIndex === activePageIndex ? { ...page, blocks: doc.blocks } : page,
+    );
+    const nextPage = nextPages[index];
+    if (!nextPage) return;
+    setDoc({ ...doc, pages: nextPages, blocks: nextPage.blocks });
+    setActivePageIndex(index);
+    setSelectedBlockId(nextPage.blocks[0]?.id ?? null);
+  };
+
+  const addPage = () => {
+    const nextPage = {
+      id: uid(),
+      title: "Page " + (pages.length + 1),
+      blocks: [
+        {
+          id: uid(),
+          type: "header" as const,
+          title: doc.title || "New page",
+          text: doc.subtitle,
+          align: "left" as const,
+        },
+      ],
+    };
+    const nextPages = [
+      ...pages.map((page, index) =>
+        index === activePageIndex ? { ...page, blocks: doc.blocks } : page,
+      ),
+      nextPage,
+    ];
+    setDoc({ ...doc, pages: nextPages, blocks: nextPage.blocks });
+    setActivePageIndex(nextPages.length - 1);
+    setSelectedBlockId(nextPage.blocks[0]?.id ?? null);
+  };
 
   const buildNewBlock = (type: CaseStudyBlockType): CaseStudyBlock => {
     const imgs = media.filter((m) => m.kind === "image");
@@ -893,7 +952,7 @@ export function CaseStudyBuilder({
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3 sm:px-5">
           <div className="min-w-0">
             <p className="font-num text-[0.7rem] font-semibold uppercase tracking-wider text-primary">
-              Drag &amp; Drop Case Study Builder · {doc.projectGroup}
+              Drag &amp; Drop Case Study Builder · {doc.projectGroup} · Page {activePageIndex + 1}/{pages.length}
             </p>
             <h2 className="truncate font-display text-base font-bold sm:text-lg">
               {doc.title || item.title}
@@ -996,6 +1055,33 @@ export function CaseStudyBuilder({
               )}
             >
               <div className="space-y-4">
+                <section className="space-y-2 rounded-2xl border border-border/70 bg-muted/25 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="label-mono">Pages · {pages.length}</p>
+                    <Btn type="button" onClick={addPage} className="h-8 px-2.5 text-xs">
+                      <Plus className="h-3.5 w-3.5" />
+                      Add page
+                    </Btn>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {pages.map((page, index) => (
+                      <button
+                        key={page.id}
+                        type="button"
+                        onClick={() => selectPage(index)}
+                        aria-pressed={activePageIndex === index}
+                        className={cn(
+                          "min-h-8 rounded-lg border px-2.5 text-xs font-medium tabular-nums transition-colors",
+                          activePageIndex === index
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "border-border bg-background text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {page.title}
+                      </button>
+                    ))}
+                  </div>
+                </section>
                 <div className="space-y-2">
                   <p className="label-mono">Page Setup</p>
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/70 bg-muted/35 p-3">
