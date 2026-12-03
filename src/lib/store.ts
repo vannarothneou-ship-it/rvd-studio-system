@@ -31,6 +31,7 @@ import {
   formatCompactMinorMoney,
   formatMinorMoney,
   fromMinorUnits,
+  normalizeMajorAmount,
   sumMinor,
   toMinorUnits,
 } from "./money";
@@ -1219,6 +1220,72 @@ export function invoiceView(inv: Invoice, db: DB) {
     paymentStatusLabel,
     totalUSD: isInvoice(inv) ? toUSD(t.total, inv.currency, r) : 0,
     balanceUSD: isInvoice(inv) ? toUSD(balance, inv.currency, r) : 0,
+  };
+}
+
+/**
+ * The single write boundary for Studio and Personal expenses.
+ * Legacy imports are normalized separately; new writes are always valid.
+ */
+export function saveExpense(db: DB, expense: Expense): DB {
+  if (!expense.id?.trim()) throw new Error("Expense ID is required.");
+  const existing = db.expenses.find((item) => item.id === expense.id);
+  if (!Number.isFinite(expense.amount) || expense.amount <= 0) {
+    throw new Error("Expense amount must be finite and greater than zero.");
+  }
+  if (expense.currency !== "USD" && expense.currency !== "KHR") {
+    throw new Error("Expense currency must be USD or KHR.");
+  }
+  if (expense.exchangeRate !== undefined &&
+      (!Number.isFinite(expense.exchangeRate) || expense.exchangeRate <= 0)) {
+    throw new Error("Expense exchange rate must be greater than zero.");
+  }
+  if (!expense.date || sanitizeIsoDate(expense.date, "") === "") {
+    throw new Error("Expense date must be a valid calendar date.");
+  }
+  const account: Account = expense.account === "Personal" ? "Personal" : "Studio";
+  const allowedCategories = expenseCategoriesFor(account);
+  if (!allowedCategories.includes(expense.category as never)) {
+    throw new Error("Choose a valid expense category for this account.");
+  }
+  if (expense.projectId) {
+    if (account !== "Studio") {
+      throw new Error("Personal expenses cannot be linked to Studio projects.");
+    }
+    if (!db.projects.some((project) => project.id === expense.projectId)) {
+      throw new Error("The selected project no longer exists.");
+    }
+  }
+  const normalizedAmount = normalizeMajorAmount(expense.amount, expense.currency);
+  if (!Number.isSafeInteger(toMinorUnits(normalizedAmount, expense.currency))) {
+    throw new Error("Expense amount is outside the supported range.");
+  }
+  const rate = safeKhrRate(
+    expense.exchangeRate ?? existing?.exchangeRate ?? db.settings.khrRate,
+  );
+  const preserveRate = Boolean(
+    existing &&
+    existing.currency === expense.currency &&
+    existing.amount === normalizedAmount &&
+    expense.exchangeRate === undefined,
+  );
+  const clean = stampFxSnapshot(
+    {
+      ...expense,
+      date: sanitizeIsoDate(expense.date, ""),
+      amount: normalizedAmount,
+      account,
+      projectId: expense.projectId || "",
+      category: expense.category.trim(),
+    },
+    rate,
+    preserveRate,
+  );
+  return {
+    ...db,
+    expenses: existing
+      ? db.expenses.map((item) => item.id === clean.id ? clean : item)
+      : [clean, ...db.expenses],
   };
 }
 
@@ -3285,6 +3352,23 @@ export function saveDocument(db: DB, document: Invoice): DB {
   // Run strict amount, quantity and discount checks before any workflow mutation.
   invoiceTotals(inv);
   const kind = documentKind(inv);
+  const previous = db.invoices.find((item) => item.id === inv.id);
+  if (previous && documentKind(previous) !== kind) {
+    throw new Error("A document's type cannot be changed after creation. Convert it instead.");
+  }
+  if (previous?.sent && !inv.sent) {
+    throw new Error("A sent document cannot be reverted to Draft.");
+  }
+  if (previous && kind === "Quotation") {
+    const priorResponse = previous.response ?? "Pending";
+    const nextResponse = inv.response ?? "Pending";
+    if (priorResponse !== "Pending" && nextResponse !== priorResponse) {
+      throw new Error("An accepted or declined quotation response is final.");
+    }
+    if (nextResponse !== "Pending" && !inv.sent) {
+      throw new Error("A quotation must be sent before it can be accepted or declined.");
+    }
+  }
   const totalUSD = toUSD(
     invoiceTotals(inv).total,
     inv.currency,
