@@ -1,8 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { Suspense, lazy, useMemo, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { PageHeader, SlidingTabs } from "@/components/rv/ui";
-import { ProjectsWorkspaceNav } from "@/components/rv/ProjectsWorkspaceNav";
 import { SkeletonCard } from "@/components/rv/Skeletons";
 import {
   useDB,
@@ -25,15 +24,20 @@ const LazyPortfolioGallerySection = lazy(() =>
     default: m.PortfolioGallerySection,
   })),
 );
+const LazyPortfolioStudio = lazy(() =>
+  import("@/components/rv/portfolio-studio/PortfolioStudio").then((m) => ({
+    default: m.PortfolioStudio,
+  })),
+);
 const LazyCaseStudyBuilder = lazy(() =>
   import("@/components/rv/CaseStudyBuilder").then((m) => ({
     default: m.CaseStudyBuilder,
   })),
 );
 
-type PortfolioView = "summary" | "gallery";
+type PortfolioView = "summary" | "gallery" | "studio";
 function isPortfolioView(value: unknown): value is PortfolioView {
-  return value === "summary" || value === "gallery";
+  return value === "summary" || value === "gallery" || value === "studio";
 }
 
 export const Route = createFileRoute("/portfolio")({
@@ -48,7 +52,7 @@ export const Route = createFileRoute("/portfolio")({
       {
         name: "description",
         content:
-          "Curate RothVan Design work, portfolio highlights and case studies.",
+          "Curate RothVan Design work, portfolio highlights, visual deck builder and case studies.",
       },
     ],
   }),
@@ -72,6 +76,11 @@ function PortfolioPage() {
         : output.items.filter((item) => item.projectGroup === projectFilter),
     [output.items, projectFilter],
   );
+
+  const searchView = search["view"];
+  useEffect(() => {
+    setView(searchView ?? "summary");
+  }, [searchView]);
 
   const changeView = (next: PortfolioView) => {
     setView(next);
@@ -151,12 +160,11 @@ function PortfolioPage() {
             options={[
               { id: "summary", label: "Summary" },
               { id: "gallery", label: "Gallery" },
+              { id: "studio", label: "Deck Studio" },
             ]}
           />
         }
       />
-
-      <ProjectsWorkspaceNav active="portfolio" />
 
       {view === "summary" ? (
         <Suspense fallback={<SkeletonCard lines={5} className="h-[340px]" />}>
@@ -203,7 +211,7 @@ function PortfolioPage() {
             onOpenCaseStudy={setCaseStudyItem}
           />
         </Suspense>
-      ) : (
+      ) : view === "gallery" ? (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-3 py-2.5">
             <p className="text-xs text-muted-foreground">
@@ -236,6 +244,10 @@ function PortfolioPage() {
             />
           </Suspense>
         </div>
+      ) : (
+        <Suspense fallback={<SkeletonCard lines={6} className="h-[520px]" />}>
+          <LazyPortfolioStudio />
+        </Suspense>
       )}
 
       {caseStudyItem && (

@@ -1,8 +1,8 @@
 import { Link } from "@tanstack/react-router";
-import { BriefcaseBusiness, FolderKanban, Images } from "lucide-react";
+import { BriefcaseBusiness, FolderKanban } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-type WorkspaceSection = "client-projects" | "work-tasks" | "portfolio";
+type WorkspaceSection = "client-projects" | "work-tasks";
 
 const links = [
   {
@@ -20,20 +20,13 @@ const links = [
     search: { view: "tasks" as const },
     icon: BriefcaseBusiness,
   },
-  {
-    id: "portfolio" as const,
-    label: "Portfolio",
-    description: "Selected work, gallery & case studies",
-    to: "/portfolio" as const,
-    icon: Images,
-  },
 ];
 
 export function ProjectsWorkspaceNav({ active }: { active: WorkspaceSection }) {
   return (
     <nav
       aria-label="Projects workspace"
-      className="mb-5 grid grid-cols-1 gap-2 rounded-2xl border border-border/80 bg-card/55 p-2 sm:grid-cols-3"
+      className="mb-5 grid grid-cols-1 gap-2 rounded-2xl border border-border/80 bg-card/55 p-2 sm:grid-cols-2"
     >
       {links.map((item) => {
         const Icon = item.icon;
@@ -72,18 +65,6 @@ export function ProjectsWorkspaceNav({ active }: { active: WorkspaceSection }) {
               key={item.id}
               to="/projects"
               search={{ view: "tasks" }}
-              aria-current={selected ? "page" : undefined}
-              className={linkClass}
-            >
-              {content}
-            </Link>
-          );
-        }
-        if (item.id === "portfolio") {
-          return (
-            <Link
-              key={item.id}
-              to="/portfolio"
               aria-current={selected ? "page" : undefined}
               className={linkClass}
             >

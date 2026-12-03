@@ -701,6 +701,7 @@ export interface CaseStudyDoc {
   blocks: CaseStudyBlock[];
   pages?: CaseStudyPage[];
   showFooter?: boolean;
+  studioSnapshot?: unknown;
   updatedAt: string;
 }
 

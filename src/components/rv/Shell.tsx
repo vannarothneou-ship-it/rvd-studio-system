@@ -314,7 +314,9 @@ function ShellInner({ children }: { children: ReactNode }) {
     }
   };
 
-  const isWideWorkspace = /^\/invoices\/[^/]+$/.test(path);
+  const isWideWorkspace =
+    /^\/invoices\/[^/]+$/.test(path) ||
+    (path.startsWith("/portfolio") && routeSearch?.["view"] === "studio");
 
   return (
     <div

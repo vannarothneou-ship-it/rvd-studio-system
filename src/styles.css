@@ -1258,3 +1258,398 @@ a:focus-visible,
   outline: 2px solid var(--accent-blue);
   outline-offset: 2px;
 }
+
+/* ---- Portfolio Studio Scoped Canvas Styles ---- */
+@layer components {
+  .rv-pf-sc {
+    position: relative;
+    overflow: visible;
+    border-radius: 6px;
+    box-shadow: 0 12px 40px rgb(0 0 0 / 28%);
+  }
+  .rv-pf-page {
+    position: relative;
+    overflow: hidden;
+    color: var(--fg);
+    transform-origin: 0 0;
+  }
+  .rv-pf-page.edit {
+    overflow: visible;
+  }
+  .rv-pf-blk {
+    position: absolute;
+    padding: var(--gp);
+  }
+  .rv-pf-page.edit .rv-pf-blk {
+    touch-action: none;
+    cursor: grab;
+    user-select: none;
+  }
+  .rv-pf-page.edit .rv-pf-blk:hover {
+    outline: 1px dashed #8a7cff;
+    outline-offset: -1px;
+  }
+  .rv-pf-blk.sel {
+    outline: 2px solid #0099ff !important;
+    outline-offset: -1px;
+    z-index: 3;
+  }
+  .rv-pf-in {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    border-radius: var(--r);
+    background-color: var(--fc);
+    border: var(--bd);
+    box-shadow: var(--sd);
+    background-size: cover;
+    background-position: center;
+    overflow: hidden;
+  }
+  .rv-pf-in.is-empty {
+    background-color: var(--phbg, rgba(255, 255, 255, 0.04));
+    border: 1.5px dashed var(--phbd, rgba(255, 255, 255, 0.22));
+    box-shadow: none;
+  }
+  .rv-pf-in.is-empty-hidden {
+    background-color: transparent;
+    border: none;
+    box-shadow: none;
+  }
+  .rv-pf-in.ct {
+    background-size: contain;
+    background-repeat: no-repeat;
+  }
+  .rv-pf-ph {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 16px;
+    color: var(--mu);
+    font-size: 16px;
+    cursor: pointer;
+  }
+  .rv-pf-t {
+    font-size: 22px;
+    line-height: 1.45;
+    outline: none;
+    white-space: pre-wrap;
+    color: var(--mu);
+  }
+  .rv-pf-page.edit .rv-pf-t {
+    user-select: text;
+    cursor: text;
+  }
+  .rv-pf-blk.eb .rv-pf-t {
+    font-size: calc(18px * var(--ts, 1));
+  }
+  .rv-pf-blk.h .rv-pf-t,
+  .rv-pf-blk.h .m {
+    font-size: calc(60px * var(--ts, 1));
+    line-height: 1.02;
+    font-weight: var(--hw, 600);
+    letter-spacing: var(--ht, -2px);
+    color: var(--fg);
+    font-family: var(--hf);
+  }
+  .rv-pf-blk.h .m {
+    color: var(--mu);
+  }
+  .rv-pf-blk.p .rv-pf-t {
+    font-size: calc(21px * var(--ts, 1));
+    line-height: var(--tlh, 1.45);
+  }
+  .rv-pf-blk.li .rv-pf-t {
+    color: var(--fg);
+    font-weight: 500;
+    font-size: calc(23px * var(--ts, 1));
+    line-height: var(--tlh, 1.35);
+  }
+  .rv-pf-bd {
+    width: 26px;
+    min-width: 26px;
+    height: 26px;
+    padding: 0 4px;
+    border-radius: 50%;
+    background: var(--nc, var(--mu));
+    color: #ffffff;
+    font-size: 13px;
+    font-weight: 500;
+    display: grid;
+    place-items: center;
+    margin-bottom: 8px;
+    flex: none;
+    outline: none;
+  }
+  .rv-pf-page.n-outline .rv-pf-bd {
+    background: none;
+    border: 1.5px solid var(--nc, var(--mu));
+    color: var(--nc, var(--mu));
+  }
+  .rv-pf-page.n-plain .rv-pf-bd {
+    background: none;
+    color: var(--nc, var(--mu));
+    width: auto;
+    height: auto;
+    font-size: 15px;
+    letter-spacing: 0.1em;
+    border-radius: 0;
+    justify-content: start;
+  }
+  .rv-pf-blk.stat .rv-pf-t {
+    font-family: var(--hf);
+    font-size: calc(84px * var(--ts, 1));
+    font-weight: 600;
+    line-height: 1;
+    color: var(--fg);
+    letter-spacing: -0.03em;
+  }
+  .rv-pf-blk.stat .rv-pf-t.m {
+    font-size: calc(20px * var(--ts, 1));
+    margin-top: 8px;
+    color: var(--mu);
+  }
+  .rv-pf-blk.tag .rv-pf-card {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1.5px solid var(--mu);
+    border-radius: 999px;
+    padding: 0 18px;
+    background: none;
+    box-shadow: none;
+  }
+  .rv-pf-blk.tag .rv-pf-t {
+    color: var(--fg);
+    font-size: calc(18px * var(--ts, 1));
+  }
+  .rv-pf-page.P .rv-pf-blk .rv-pf-t {
+    font-size: calc(18px * var(--ts, 1));
+  }
+  .rv-pf-page.P .rv-pf-blk.h .rv-pf-t,
+  .rv-pf-page.P .rv-pf-blk.h .m {
+    font-size: calc(46px * var(--ts, 1));
+  }
+  .rv-pf-page.P .rv-pf-blk.eb .rv-pf-t {
+    font-size: calc(15px * var(--ts, 1));
+  }
+  .rv-pf-page.P .rv-pf-blk.li {
+    display: flex;
+    gap: 12px;
+  }
+  .rv-pf-page.P .rv-pf-blk.li .rv-pf-bd {
+    margin: 2px 0 0;
+  }
+  .rv-pf-page.P .rv-pf-blk.li .rv-pf-t {
+    font-size: calc(19px * var(--ts, 1));
+    color: var(--fg);
+  }
+  .rv-pf-page.P .rv-pf-blk.stat .rv-pf-t {
+    font-size: calc(64px * var(--ts, 1));
+  }
+  .rv-pf-page.P .rv-pf-blk.stat .rv-pf-t.m {
+    font-size: calc(18px * var(--ts, 1));
+  }
+  .rv-pf-page.P .rv-pf-blk.tag .rv-pf-t {
+    font-size: calc(15px * var(--ts, 1));
+  }
+  .rv-pf-card {
+    height: 100%;
+  }
+  .rv-pf-tw {
+    flex: 1;
+  }
+  .rv-pf-page.pan .rv-pf-card {
+    background: var(--fc);
+    border: var(--bd);
+    border-radius: var(--r);
+    box-shadow: var(--sd);
+    padding: var(--cp, 14px) calc(var(--cp, 14px) * 1.4);
+    overflow: hidden;
+  }
+  .rv-pf-page.pan .rv-pf-blk.eb .rv-pf-card {
+    background: none;
+    border: 0;
+    box-shadow: none;
+    padding: 0;
+    overflow: visible;
+  }
+  .rv-pf-page.pan .rv-pf-blk.li .rv-pf-card {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+  }
+  .rv-pf-page.pan .rv-pf-blk.li .rv-pf-bd {
+    margin: 0;
+  }
+  .rv-pf-pn {
+    position: absolute;
+    font-size: 13px;
+    color: var(--mu);
+    opacity: 0.7;
+  }
+  .rv-pf-ft {
+    position: absolute;
+    display: flex;
+    justify-content: space-between;
+    font-size: 13px;
+    letter-spacing: 0.06em;
+    color: var(--mu);
+    opacity: 0.85;
+    padding-right: 44px;
+  }
+  .rv-pf-sg {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 1;
+    background-image:
+      linear-gradient(to right, rgba(124, 108, 255, 0.3) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(124, 108, 255, 0.3) 1px, transparent 1px);
+  }
+  .rv-pf-gh {
+    position: absolute;
+    border: 2px dashed #0099ff;
+    background: rgba(0, 153, 255, 0.18);
+    border-radius: var(--r);
+    z-index: 2;
+    pointer-events: none;
+  }
+  .rv-pf-gh.bad {
+    border-color: #ff4d4d;
+    background: rgba(255, 77, 77, 0.22);
+  }
+  .rv-pf-gd {
+    position: absolute;
+    background: #ff3fa4;
+    z-index: 6;
+    pointer-events: none;
+  }
+  .rv-pf-blk.tgt {
+    outline: 2px solid #ff3fa4 !important;
+  }
+  .rv-pf-blk.drag {
+    opacity: 0.85;
+    z-index: 10;
+    cursor: grabbing;
+  }
+  .rv-pf-blk.cropm .rv-pf-in {
+    outline: 2px dashed #0099ff;
+    outline-offset: -3px;
+  }
+  .rv-pf-hd {
+    position: absolute;
+    width: 10px;
+    height: 10px;
+    background: #ffffff;
+    border: 2px solid #0099ff;
+    border-radius: 3px;
+    display: none;
+    z-index: 4;
+    pointer-events: none;
+    transform: translate(-50%, -50%);
+  }
+  .rv-pf-blk.sel .rv-pf-hd {
+    display: block;
+  }
+  .rv-pf-hd.nw {
+    left: var(--gp);
+    top: var(--gp);
+  }
+  .rv-pf-hd.n {
+    left: 50%;
+    top: var(--gp);
+  }
+  .rv-pf-hd.ne {
+    left: auto;
+    right: var(--gp);
+    top: var(--gp);
+    transform: translate(50%, -50%);
+  }
+  .rv-pf-hd.e {
+    left: auto;
+    right: var(--gp);
+    top: 50%;
+    transform: translate(50%, -50%);
+  }
+  .rv-pf-hd.se {
+    left: auto;
+    right: var(--gp);
+    bottom: var(--gp);
+    transform: translate(50%, 50%);
+  }
+  .rv-pf-hd.s {
+    left: 50%;
+    bottom: var(--gp);
+    transform: translate(-50%, 50%);
+  }
+  .rv-pf-hd.sw {
+    left: var(--gp);
+    bottom: var(--gp);
+    transform: translate(-50%, 50%);
+  }
+  .rv-pf-hd.w {
+    left: var(--gp);
+    top: 50%;
+  }
+  .rv-pf-tbx {
+    position: absolute;
+    top: -38px;
+    left: 6px;
+    display: none;
+    gap: 2px;
+    z-index: 5;
+    background: rgba(21, 21, 31, 0.94);
+    padding: 4px;
+    border-radius: 10px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+    align-items: center;
+    white-space: nowrap;
+  }
+  .rv-pf-tbx.bt {
+    top: auto;
+    bottom: -40px;
+  }
+  .rv-pf-blk.sel .rv-pf-tbx,
+  .rv-pf-blk:hover .rv-pf-tbx {
+    display: flex;
+  }
+  .rv-pf-tbx .rv-pf-tg2 {
+    display: flex;
+    gap: 2px;
+    align-items: center;
+    margin-right: 4px;
+    padding-right: 4px;
+    border-right: 1px solid rgba(255, 255, 255, 0.2);
+  }
+  .rv-pf-tbx button {
+    display: grid;
+    place-items: center;
+    padding: 5px 7px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: #ffffff;
+    cursor: pointer;
+  }
+  .rv-pf-tbx button:hover {
+    background: rgba(255, 255, 255, 0.14);
+  }
+  .rv-pf-tbx button.on {
+    background: #0099ff;
+    color: #ffffff;
+  }
+  .rv-pf-tbx > button:last-child:hover {
+    background: #c0392b;
+  }
+  .rv-pf-tbx input[type="color"] {
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+  }
+}
+
