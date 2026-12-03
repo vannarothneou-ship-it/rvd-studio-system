@@ -79,7 +79,7 @@ The repository contains multiple design and audit documents with different level
 | P0 | Preserve data model, route behavior, and business logic | Visual refinement must not compromise the ledger |
 | P1 | Standardize radius, spacing, surface, and shadow tokens | Creates a coherent baseline across all routes |
 | P1 | Remove gradient-led content surfaces | Makes real data and typography the focal point |
-| P2 | Simplify Today to priorities, next event, and a compact snapshot | Reduces competing dashboard modules |
+| P2 | Continue simplifying Today around priorities, next event, and a compact snapshot | Reduces competing dashboard modules |
 | P2 | Consolidate duplicated Money / Studio financial summaries | Gives each destination a clear job |
 | P2 | Normalize page headers, section headers, filters, and form feedback | Reduces inconsistent interaction patterns |
 | P3 | Extract oversized routes along task boundaries | Improves maintainability without changing data structures |
@@ -102,6 +102,13 @@ The repository contains multiple design and audit documents with different level
 - Set the token spacing base to 4px, with an 8px preferred section rhythm.
 - Updated token documentation to describe the Editorial Studio OS direction.
 
+### Today dashboard hierarchy
+
+- Replaced the personal-balance gradient hero with a neutral Studio Overview panel.
+- Promoted four operational signals: active projects, open receivables, completed work, and upcoming items over the next three days.
+- Kept the existing privacy toggle and quick actions for receipt scanning, expense, income, and invoice creation.
+- Left Personal Money detail in its dedicated workspace card to reduce repeated balance emphasis.
+
 ### Design documentation
 
 - Replaced the short design note with a practical interface-system specification covering typography, color, spacing, shape, components, responsive behavior, motion, and accessibility.
@@ -113,14 +120,14 @@ The repository contains multiple design and audit documents with different level
 |---|---|---|
 | Default panel radius | 20px base radius | 14px base radius |
 | Shared surface elevation | Inset highlight + broad shadow | Subtle 1px shadow |
-| Balance spotlights | Multi-hue gradients and glow | Restrained solid tints |
+| Balance spotlights | Personal balance dominated the top of Today | Studio operations lead; Personal Money remains in its own workspace |
 | Radius guidance | Several oversized radii | Compact 4–20px scale |
 | Spacing guidance | 5px token base | 4px base / 8px section rhythm |
 | Design documentation | Short notes plus separate recommendations | Consolidated implementation-ready system |
 
 ## 6. Functionality and technical safeguards
 
-This branch changes global visual tokens and design documentation only. It does not intentionally change:
+This branch changes shared visual tokens, design documentation, and the Today dashboard's presentation hierarchy. It does not intentionally change:
 
 - Routes or route definitions
 - Database schemas or migrations
@@ -150,4 +157,4 @@ The deployed URL could not be opened in the available browser inspection environ
 
 **Status: Foundation refinement implemented; full product sign-off pending.**
 
-The first refinement reduces decorative noise and makes the shared visual language more disciplined without replacing the application or touching its business logic. The next meaningful design pass should focus on the Today information hierarchy and the duplicated financial surfaces, followed by real browser QA and task-based extraction of the largest route modules.
+The refinement now reduces decorative noise at the system level and gives Today a clearer studio-first entry point without replacing the application or touching its business logic. The next meaningful pass should consolidate duplicated financial surfaces, then complete real browser QA and task-based extraction of the largest route modules.
