@@ -1492,6 +1492,8 @@ describe("Phase 2 financial integrity guardrails", () => {
     expect(() => saveExpense(db, expense({ amount: 0 }))).toThrow(/greater than zero/i);
     expect(() => saveExpense(db, expense({ amount: -1 }))).toThrow(/greater than zero/i);
     expect(() => saveExpense(db, expense({ amount: Number.NaN }))).toThrow(/greater than zero/i);
+    expect(() => saveExpense(db, expense({ amount: 1e308 }))).toThrow(/supported range/i);
+    expect(() => saveExpense(db, expense({ account: "Other" as Expense["account"] }))).toThrow(/account/i);
     expect(() => saveExpense(db, expense({ currency: "EUR" as unknown as Expense["currency"] }))).toThrow(/currency/i);
     expect(() => saveExpense(db, expense({ date: "2026-02-30" }))).toThrow(/date/i);
     expect(() => saveExpense(db, expense({ exchangeRate: -1 }))).toThrow(/exchange rate/i);
@@ -1557,4 +1559,28 @@ describe("Phase 2 financial integrity guardrails", () => {
     const existing = saved.invoices.find((item) => item.id === quotation.id)!;
     expect(() => saveDocument(saved, { ...existing, kind: "Invoice" })).toThrow(/type cannot be changed/i);
   });
+  it("rejects invalid document and payment FX snapshots", () => {
+    const db = getDB();
+    expect(() => saveDocument(db, inv({
+      id: "phase2-invalid-doc-fx",
+      exchangeRate: Number.NaN,
+    }))).toThrow(/exchange rate/i);
+    const invoice = saveDocument(db, inv({
+      id: "phase2-invalid-payment-fx",
+      sent: true,
+      exchangeRate: 4100,
+    }));
+    const target = invoice.invoices.find((item) => item.id === "phase2-invalid-payment-fx")!;
+    expect(() => recordPayment(invoice, {
+      id: "phase2-invalid-fx-payment",
+      invoiceId: target.id,
+      date: "2026-12-03",
+      amount: 1,
+      currency: "USD",
+      exchangeRate: -1,
+      method: "Cash",
+      reference: "",
+    })).toThrow(/exchange rate/i);
+  });
+
 });
