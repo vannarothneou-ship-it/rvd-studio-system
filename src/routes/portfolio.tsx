@@ -259,7 +259,8 @@ function PortfolioPage() {
       )}
 
       {caseStudyItem && (
-        <Suspense fallback={null}>
+        <WorkflowComponentBoundary name="portfolio_case_study">
+          <Suspense fallback={null}>
           <LazyCaseStudyBuilder
             item={caseStudyItem}
             existingDoc={
@@ -271,7 +272,8 @@ function PortfolioPage() {
             onClose={() => setCaseStudyItem(null)}
             onSave={persistCaseStudy}
           />
-        </Suspense>
+          </Suspense>
+        </WorkflowComponentBoundary>
       )}
     </>
   );
