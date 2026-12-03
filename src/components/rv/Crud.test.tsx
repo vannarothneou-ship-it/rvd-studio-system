@@ -115,26 +115,26 @@ describe("EditModal interaction feedback", () => {
   it(
     "shows a pending state and blocks repeat submits while saving",
     async () => {
-    let finish: (() => void) | undefined;
-    const onSave = vi.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          finish = resolve;
-        }),
-    );
-    const { onClose } = renderEditor(onSave);
-    fireEvent.change(screen.getByRole("textbox", { name: /Business name/ }), {
-      target: { value: "Acme Studio" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-
-    const pending = screen.getByRole("button", { name: "Saving…" });
-    expect(pending).toBeDisabled();
-    fireEvent.click(pending);
-    expect(onSave).toHaveBeenCalledTimes(1);
-
-    finish?.();
-    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+      let finish: (() => void) | undefined;
+      const onSave = vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            finish = resolve;
+          }),
+      );
+      const { onClose } = renderEditor(onSave);
+      fireEvent.change(screen.getByRole("textbox", { name: /Business name/ }), {
+        target: { value: "Acme Studio" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  
+      const pending = screen.getByRole("button", { name: "Saving…" });
+      expect(pending).toBeDisabled();
+      fireEvent.click(pending);
+      expect(onSave).toHaveBeenCalledTimes(1);
+  
+      finish?.();
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
       expect(toast.success).toHaveBeenCalledWith("Client saved.");
     },
   );
@@ -142,18 +142,18 @@ describe("EditModal interaction feedback", () => {
   it(
     "keeps the editor open when the save handler rejects validation",
     async () => {
-    const onSave = vi.fn(() => false);
-    const { onClose } = renderEditor(onSave);
-    fireEvent.change(screen.getByRole("textbox", { name: /Business name/ }), {
-      target: { value: "Acme Studio" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-
-    await waitFor(() =>
-      expect(
-        screen.getByRole("dialog", { name: "Client" }),
-      ).toBeInTheDocument(),
-    );
+      const onSave = vi.fn(() => false);
+      const { onClose } = renderEditor(onSave);
+      fireEvent.change(screen.getByRole("textbox", { name: /Business name/ }), {
+        target: { value: "Acme Studio" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  
+      await waitFor(() =>
+        expect(
+          screen.getByRole("dialog", { name: "Client" }),
+        ).toBeInTheDocument(),
+      );
       expect(onClose).not.toHaveBeenCalled();
     },
   );
