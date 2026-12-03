@@ -58,9 +58,7 @@ export function TodayFocusCard({
     if (globalScope === "Studio") {
       return queue.filter((item) => item.scope === "Studio");
     }
-    return queue.filter(
-      (item) => item.scope === "Personal" || item.scope === "Life",
-    );
+    return queue.filter((item) => item.scope === "Life");
   }, [queue, globalScope]);
   const visible = expanded ? filtered : filtered.slice(0, 5);
 
