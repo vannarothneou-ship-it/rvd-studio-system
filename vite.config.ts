@@ -93,10 +93,10 @@ function devApiRoutesPlugin(): Plugin {
 
 // Vercel sets VERCEL during its build. Override the preset so Nitro emits
 // the Vercel Build Output API instead of the config wrapper default target.
-const isVercel = Boolean(process.env.VERCEL);
+const isVercel = Boolean(process.env["VERCEL"]);
 
 export default defineConfig({
-  nitro: isVercel ? { preset: "vercel" } : undefined,
+  ...(isVercel ? { nitro: { preset: "vercel" } } : {}),
   plugins: [devApiRoutesPlugin()],
   vite: {
     server: {
