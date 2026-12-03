@@ -1493,7 +1493,7 @@ describe("Phase 2 financial integrity guardrails", () => {
     expect(() => saveExpense(db, expense({ amount: -1 }))).toThrow(/greater than zero/i);
     expect(() => saveExpense(db, expense({ amount: Number.NaN }))).toThrow(/greater than zero/i);
     expect(() => saveExpense(db, expense({ amount: 1e308 }))).toThrow(/supported range/i);
-    expect(() => saveExpense(db, expense({ account: "Other" as unknown as Expense["account"] }))).toThrow(/account/i);
+    expect(() => saveExpense(db, expense({ account: "Other" as unknown as NonNullable<Expense["account"]> }))).toThrow(/account/i);
     expect(() => saveExpense(db, expense({ currency: "EUR" as unknown as Expense["currency"] }))).toThrow(/currency/i);
     expect(() => saveExpense(db, expense({ date: "2026-02-30" }))).toThrow(/date/i);
     expect(() => saveExpense(db, expense({ exchangeRate: -1 }))).toThrow(/exchange rate/i);
@@ -1511,7 +1511,6 @@ describe("Phase 2 financial integrity guardrails", () => {
     const first = saveExpense(db, expense({ exchangeRate: 4000 }));
     const edited = saveExpense(first, expense({
       amount: 12.345,
-      exchangeRate: undefined,
       description: "Edited description",
     }));
     expect(edited.expenses.filter((item) => item.id === "phase2-expense")).toHaveLength(1);
