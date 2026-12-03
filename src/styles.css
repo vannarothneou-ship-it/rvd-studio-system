@@ -150,6 +150,7 @@
   --calendar-filter-idle-border: oklch(0.4 0 0);
   --calendar-filter-idle-text: oklch(0.9 0 0);
   --calendar-work-text: oklch(0.96 0.01 255);
+  --calendar-work-surface: oklch(0.2 0 0);
   --calendar-studio-bg: oklch(0.31 0.035 260);
   --calendar-studio-border: oklch(0.58 0.07 260);
   --calendar-studio-text: oklch(0.95 0.01 260);
@@ -225,6 +226,7 @@
   --calendar-filter-idle-border: oklch(0.86 0.02 255);
   --calendar-filter-idle-text: oklch(0.25 0.02 255);
   --calendar-work-text: oklch(0.16 0.015 255);
+  --calendar-work-surface: oklch(0.99 0.005 255);
   --calendar-studio-bg: oklch(0.95 0.02 260);
   --calendar-studio-border: oklch(0.77 0.055 260);
   --calendar-studio-text: oklch(0.24 0.03 260);
