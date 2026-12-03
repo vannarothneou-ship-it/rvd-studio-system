@@ -149,6 +149,38 @@ function drawImageContained(
   ctx.drawImage(img, dx, dy, dw, dh);
 }
 
+function drawImageCrop(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  x: number,
+  y: number,
+  boxW: number,
+  boxH: number,
+  options: {
+    fit?: "contain" | "cover";
+    zoom?: number;
+    panX?: number;
+    panY?: number;
+    flipX?: boolean;
+  },
+) {
+  const fitScale = options.fit === "cover"
+    ? Math.max(boxW / img.width, boxH / img.height)
+    : Math.min(boxW / img.width, boxH / img.height);
+  const scale = fitScale * Math.max(1, Math.min(2, options.zoom ?? 1));
+  const drawW = img.width * scale;
+  const drawH = img.height * scale;
+  const dx = x + (boxW - drawW) * (0.5 + (options.panX ?? 0) / 100);
+  const dy = y + (boxH - drawH) * (0.5 + (options.panY ?? 0) / 100);
+  ctx.save();
+  if (options.flipX) {
+    ctx.translate(x * 2 + boxW, 0);
+    ctx.scale(-1, 1);
+  }
+  ctx.drawImage(img, dx, dy, drawW, drawH);
+  ctx.restore();
+}
+
 /**
  * Pure TypeScript PDF 1.4 generator packing JPEG page images with exact xref offsets.
  * Zero external dependencies and safely testable in Node.
@@ -596,15 +628,23 @@ export async function renderCaseStudyMasterCanvas(
 
       if (img) {
         ctx.save();
-        drawRoundedRect(ctx, padX + 12, cy + 12, innerW - 24, boxH - 24, 14);
+        const radius = Math.max(0, Math.min(32, block.imageRadius ?? 12));
+        drawRoundedRect(ctx, padX + 12, cy + 12, innerW - 24, boxH - 24, radius);
         ctx.clip();
-        drawImageContained(
+        drawImageCrop(
           ctx,
           img,
           padX + 12,
           cy + 12,
           innerW - 24,
           boxH - 24,
+          {
+            fit: block.imageFit ?? "contain",
+            zoom: block.imageZoom ?? 1,
+            panX: block.imageX ?? 0,
+            panY: block.imageY ?? 0,
+            flipX: block.imageFlipX ?? false,
+          },
         );
         ctx.restore();
       } else {
