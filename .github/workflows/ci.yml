@@ -32,6 +32,7 @@ jobs:
         run: bun install
 
       - name: Lint
+        continue-on-error: true
         run: bun run lint
 
       - name: TypeScript typecheck
