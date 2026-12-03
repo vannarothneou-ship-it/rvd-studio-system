@@ -1043,7 +1043,7 @@ function Page() {
     () => [
       {
         id: "headline",
-        title: "Studio net profit",
+        title: "Studio net cash flow",
         defaultSpan: 5,
         render: () => (
           <Glass className="flex h-full flex-col justify-between">
@@ -1074,7 +1074,7 @@ function Page() {
                 )}
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
-                Client payments received minus RothVan Design studio expenses
+                Client cash received minus RothVan Design studio expenses
               </p>
               <SparklineWithDates
                 data={studioChartData.map((x) => ({
@@ -1098,7 +1098,7 @@ function Page() {
                 />
               </Link>
               <Stat
-                label={`Cash in (${year})`}
+                label={`Cash received (${year})`}
                 value={mask(studioInYear, false, true)}
                 fullValue={mask(studioInYear)}
               />
@@ -1167,14 +1167,14 @@ function Page() {
                 <div className="mb-3 grid grid-cols-3 gap-3 border-y border-border/70 py-3">
                   <Stat
                     icon={ArrowDownLeft}
-                    label="Cash in"
+                    label="Cash received"
                     value={mask(studioInRange, false, true)}
                     fullValue={mask(studioInRange)}
                     tone="pos"
                   />
                   <Stat
                     icon={ArrowUpRight}
-                    label="Studio out"
+                    label="Expenses"
                     value={mask(studioOutRange, false, true)}
                     fullValue={mask(studioOutRange)}
                   />
