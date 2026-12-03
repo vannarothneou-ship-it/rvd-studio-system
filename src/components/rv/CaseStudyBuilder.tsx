@@ -400,6 +400,7 @@ export function CaseStudyBuilder({
   const [historyRevision, setHistoryRevision] = useState(0);
   const [previewMode, setPreviewMode] = useState(false);
   const [savedTemplates, setSavedTemplates] = useState<SavedCaseStudyTemplate[]>([]);
+  const [layoutSearch, setLayoutSearch] = useState("");
   const jsonInputRef = useRef<HTMLInputElement | null>(null);
   const [activeDrag, setActiveDrag] = useState<DragPayload | null>(null);
   const [insertAtIndex, setInsertAtIndex] = useState<number | null>(null);
@@ -1513,6 +1514,72 @@ export function CaseStudyBuilder({
                     ))}
                   </div>
                 </div>
+
+                <section className="space-y-3 rounded-2xl border border-border/70 bg-muted/25 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="label-mono">Layouts</p>
+                    <Btn type="button" onClick={buildPortfolioKit} className="h-8 px-2.5 text-xs">
+                      <Sparkles className="h-3.5 w-3.5" />
+                      Build portfolio kit
+                    </Btn>
+                  </div>
+                  <input
+                    value={layoutSearch}
+                    onChange={(event) => setLayoutSearch(event.target.value)}
+                    placeholder="Search layouts"
+                    aria-label="Search layout templates"
+                    className="field h-9 w-full text-xs"
+                  />
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {LAYOUT_TEMPLATES.filter((template) =>
+                      template.label.toLowerCase().includes(layoutSearch.toLowerCase()),
+                    ).map((template) => (
+                      <button
+                        key={template.id}
+                        type="button"
+                        onClick={() => applyLayoutTemplate(template.types)}
+                        className="min-h-9 rounded-lg border border-border bg-background px-2 text-left text-xs font-medium text-foreground transition-colors hover:border-primary/50 hover:bg-accent"
+                      >
+                        {template.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center justify-between gap-2 border-t border-border/70 pt-2">
+                    <span className="label-mono">Saved templates · {savedTemplates.length}</span>
+                    <button
+                      type="button"
+                      onClick={saveCurrentTemplate}
+                      className="text-xs font-semibold text-primary hover:underline"
+                    >
+                      Save current
+                    </button>
+                  </div>
+                  {savedTemplates.length > 0 ? (
+                    <div className="space-y-1.5">
+                      {savedTemplates.map((template) => (
+                        <div key={template.id} className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => applySavedTemplate(template)}
+                            className="min-h-8 min-w-0 flex-1 truncate rounded-lg border border-border bg-background px-2.5 text-left text-xs text-foreground hover:border-primary/50"
+                          >
+                            {template.name}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => removeSavedTemplate(template.id)}
+                            aria-label={"Delete " + template.name}
+                            className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">Save a page layout to reuse it in future case studies on this device.</p>
+                  )}
+                </section>
 
                 <div className="space-y-2">
                   <p className="label-mono">
