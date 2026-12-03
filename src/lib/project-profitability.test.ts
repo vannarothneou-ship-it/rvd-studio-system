@@ -70,7 +70,7 @@ describe("project profitability", () => {
   it("uses accepted unconverted quotations and avoids double-counting converted quotes", () => {
     const db = fixture();
     db.invoices.push(
-      { ...db.invoices[0]!, id: "quote-accepted", no: "QT-1", kind: "Quotation", sent: true, response: "Accepted", sourceId: undefined,
+      { ...db.invoices[0]!, id: "quote-accepted", no: "QT-1", kind: "Quotation", sent: true, response: "Accepted",
         currency: "KHR", exchangeRate: 4000, items: [{ ...db.invoices[0]!.items[0]!, price: 80000 }] },
       { ...db.invoices[0]!, id: "quote-converted", no: "QT-2", kind: "Quotation", sent: true, response: "Accepted" },
       { ...db.invoices[0]!, id: "invoice-from-quote", no: "INV-2", sourceId: "quote-converted" },
