@@ -13,6 +13,7 @@ import {
   ChevronDown,
   ChevronUp,
   Columns3,
+  FileText,
   List,
   Plus,
   Search,
@@ -26,6 +27,7 @@ import {
   SlidingTabs,
   Stat,
 } from "@/components/rv/ui";
+import { EmptyState } from "@/components/rv/Skeletons";
 import { StaggerItem } from "@/components/rv/MotionPrimitives";
 import { SwipeRow } from "@/components/rv/SwipeRow";
 import { VirtualList } from "@/components/rv/VirtualList";
@@ -390,7 +392,34 @@ function Invoices() {
                 />
               </div>
             </div>
-            {rows.length === 0 ? (
+            {db.invoices.length === 0 ? (
+              <EmptyState
+                icon={FileText}
+                title="No documents yet"
+                description="Start with a quotation: once the client accepts it, convert it to an invoice in one tap, then record payments as they arrive."
+                action={
+                  <>
+                    <Link
+                      to="/invoices/$id"
+                      params={{ id: "new" }}
+                      search={{ kind: "Quotation" }}
+                    >
+                      <Btn variant="gold">
+                        <Plus className="h-4 w-4" />
+                        New quotation
+                      </Btn>
+                    </Link>
+                    <Link
+                      to="/invoices/$id"
+                      params={{ id: "new" }}
+                      search={{ kind: "Invoice" }}
+                    >
+                      <Btn variant="ghost">New invoice</Btn>
+                    </Link>
+                  </>
+                }
+              />
+            ) : rows.length === 0 ? (
               <Empty>
                 <span>No documents match the current filters.</span>
                 {(f !== "All" ||
