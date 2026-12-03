@@ -1,6 +1,9 @@
 name: Dashboard verification
 
 on:
+  push:
+    branches:
+      - "feat/dashboard-navigation-scope-refine"
   pull_request:
     paths:
       - "src/components/rv/Shell.tsx"
