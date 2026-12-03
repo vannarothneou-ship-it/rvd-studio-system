@@ -737,7 +737,7 @@ export function CaseStudyBuilder({
           onDragCancel={() => setActiveDrag(null)}
         >
           <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-12">
-            {/* Left Pane: Settings + File Dropzone + Drag Palette + Sortable Stack */}
+            {/* Left Dock: Page Setup, Asset Tray and Block Palette */}
             <div
               data-export-ignore
               className={cn(
@@ -746,27 +746,6 @@ export function CaseStudyBuilder({
               )}
             >
               <div className="space-y-4">
-                <div className="grid grid-cols-2 gap-2.5">
-                  <F label="Case Study Title" className="col-span-2">
-                    <input
-                      className="field text-base font-semibold sm:text-xs"
-                      value={doc.title}
-                      onChange={(e) =>
-                        setDoc({ ...doc, title: e.target.value })
-                      }
-                    />
-                  </F>
-                  <F label="Subtitle / Client & Scope" className="col-span-2">
-                    <input
-                      className="field text-base sm:text-xs"
-                      value={doc.subtitle}
-                      onChange={(e) =>
-                        setDoc({ ...doc, subtitle: e.target.value })
-                      }
-                    />
-                  </F>
-                </div>
-
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/70 bg-muted/35 p-3">
                   <div className="space-y-1.5">
                     <span className="label-mono block">Theme</span>
