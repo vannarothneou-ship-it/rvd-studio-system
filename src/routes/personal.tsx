@@ -2256,7 +2256,7 @@ function PersonalPage() {
                           };
                           setDB((d) => ({
                             ...d,
-                            expenses: upsert(d.expenses, copy),
+                            expenses: saveExpense(d, copy).expenses,
                           }));
                           showUndoToast(
                             "Duplicated studio expense",
