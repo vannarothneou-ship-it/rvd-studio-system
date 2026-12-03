@@ -209,7 +209,6 @@ describe("RothVanRepository over Dexie", () => {
     expect(computeBackupStatus(twoDaysAgo).needsBackupNudge).toBe(false);
   });
 
-
   it("preserves concurrent note writes by applying each update to the latest snapshot", async () => {
     await repo.initialize();
 
