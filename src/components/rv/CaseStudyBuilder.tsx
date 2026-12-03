@@ -34,7 +34,7 @@ import {
 import { Btn, SlidingTabs, Portal } from "@/components/rv/ui";
 import { DesignMediaUploader } from "@/components/rv/DesignMediaTools";
 import { downloadCaseStudy } from "@/lib/case-study-export";
-import { loadMediaBlob } from "@/lib/media-store";
+import { deleteMediaBlob, loadMediaBlob } from "@/lib/media-store";
 import {
   autoBuildCaseStudy,
   uid,
@@ -479,6 +479,12 @@ export function CaseStudyBuilder({
     }
   };
 
+  const removeAsset = (assetId: string) => {
+    const nextMedia = media.filter((asset) => asset.id !== assetId);
+    handleMediaChange(nextMedia);
+    void deleteMediaBlob(assetId);
+  };
+
   const handleAutoArrange = () => {
     const rebuilt = autoBuildCaseStudy({ ...item, media }, doc);
     const assetCount = media.length;
@@ -825,6 +831,7 @@ export function CaseStudyBuilder({
                     compact
                     media={media}
                     onChange={handleMediaChange}
+                    hideMediaList
                   />
                 </div>
 
@@ -848,8 +855,8 @@ export function CaseStudyBuilder({
 
                 <div className="space-y-2">
                   <p className="label-mono">Asset Tray · {imageFiles.length} images / {media.filter((m) => m.kind === "pdf").length} PDFs</p>
-                  {imageFiles.length === 0 ? <p className="rounded-lg border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">Uploaded images appear here. Drag onto the canvas or click to append.</p> : <div className="grid grid-cols-2 gap-2">{imageFiles.map((asset) => <DraggableAssetChip key={asset.id} blockId="asset-tray" media={asset} resolvedUrl={resolvedUrls[asset.id]} selected={false} onClick={() => addAssetBlock(asset)} />)}</div>}
-                  {media.filter((m) => m.kind !== "image").map((asset) => <div key={asset.id} className="truncate rounded-md border border-border px-2 py-1.5 text-xs text-muted-foreground">{asset.name}</div>)}
+                  {imageFiles.length === 0 && media.filter((m) => m.kind !== "image").length === 0 ? <p className="rounded-lg border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">Uploaded images appear here. Drag onto the canvas or click to append.</p> : <div className="grid grid-cols-2 gap-2">{imageFiles.map((asset) => <div key={asset.id} className="flex min-w-0 items-center gap-1"><div className="min-w-0 flex-1"><DraggableAssetChip blockId="asset-tray" media={asset} resolvedUrl={resolvedUrls[asset.id]} selected={false} onClick={() => addAssetBlock(asset)} /></div><button type="button" data-export-ignore onClick={() => removeAsset(asset.id)} aria-label={`Remove ${asset.name}`} className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive"><Trash2 className="h-3 w-3" /></button></div>)}</div>}
+                  {media.filter((m) => m.kind !== "image").map((asset) => <div key={asset.id} className="flex items-center gap-2 rounded-md border border-border px-2 py-1.5 text-xs text-muted-foreground"><span className="min-w-0 flex-1 truncate">{asset.name}</span><button type="button" data-export-ignore onClick={() => removeAsset(asset.id)} aria-label={`Remove ${asset.name}`} className="grid h-6 w-6 shrink-0 place-items-center rounded-md hover:bg-destructive/10 hover:text-destructive"><Trash2 className="h-3 w-3" /></button></div>)}
                 </div>
                 <div className="space-y-2">
                   <p className="label-mono">Quick Block Palette</p>
