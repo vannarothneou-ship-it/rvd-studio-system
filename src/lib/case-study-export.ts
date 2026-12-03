@@ -539,9 +539,11 @@ export async function renderCaseStudyMasterCanvas(
       drawRoundedRect(ctx, padX, cy - 22, tagW, 42, cornerRadius);
       ctx.fillStyle = palette.card;
       ctx.fill();
-      ctx.strokeStyle = palette.border;
-      ctx.lineWidth = 1;
-      ctx.stroke();
+      if (doc.stroke !== false) {
+        ctx.strokeStyle = palette.border;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
       ctx.fillStyle = palette.accent;
       ctx.fillText(label, padX + 18, cy + 5);
       cy += 62;
@@ -639,7 +641,7 @@ export async function renderCaseStudyMasterCanvas(
       ctx.font = `italic 22px ${headingFamily}`;
       const lines = wrapLines(ctx, block.text || "", innerW - 56);
       const boxH = 42 + lines.length * 32;
-      drawRoundedRect(ctx, padX, cy, innerW, boxH, 18);
+      drawRoundedRect(ctx, padX, cy, innerW, boxH, cornerRadius);
       ctx.fillStyle = palette.bgSoft;
       ctx.fill();
       ctx.fillStyle = palette.accent;
@@ -671,12 +673,21 @@ export async function renderCaseStudyMasterCanvas(
             ),
           )
         : 220;
-      drawRoundedRect(ctx, padX, cy, innerW, boxH, 20);
+      if (doc.shadow !== false) {
+        ctx.shadowColor = "rgba(0,0,0,0.18)";
+        ctx.shadowBlur = 20;
+        ctx.shadowOffsetY = 8;
+      }
+      drawRoundedRect(ctx, padX, cy, innerW, boxH, cornerRadius);
       ctx.fillStyle = palette.bgSoft;
       ctx.fill();
-      ctx.strokeStyle = palette.border;
-      ctx.lineWidth = 1;
-      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.shadowOffsetY = 0;
+      if (doc.stroke !== false) {
+        ctx.strokeStyle = palette.border;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
 
       if (img) {
         ctx.save();
@@ -771,6 +782,7 @@ export async function renderCaseStudyMasterCanvas(
       }
       cy += 16;
     }
+    cy += blockGap;
   }
 
   if (doc.showFooter !== false) {
