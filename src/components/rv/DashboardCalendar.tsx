@@ -2754,7 +2754,7 @@ export function DashboardCalendarCard({
             selectedAgenda.work.length === 0 &&
             selectedAgenda.studio.length === 0 ? (
               <p className="py-3 text-center text-xs text-muted-foreground">
-                Free day. tap + Add or + Alert to schedule.
+                Free day. Tap + Add or + Alert to schedule.
               </p>
             ) : (
               <div className="space-y-1.5">
@@ -4451,7 +4451,7 @@ export function DashboardCalendarCard({
                 });
                 downloadIcsFile(`rothvan-schedule-${todayStr}.ics`, ics);
                 toast.success(
-                  "Downloaded .ics file. open it in iPhone Calendar.",
+                  "Downloaded .ics file. Open it in iPhone Calendar.",
                 );
               }}
             >
