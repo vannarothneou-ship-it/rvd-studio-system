@@ -78,8 +78,7 @@ export function ProjectsWorkspaceNav({ active }: { active: WorkspaceSection }) {
             </span>
           </>
         );
-        return (
-          {item.id === "client-projects" ? (
+        return item.id === "client-projects" ? (
             <Link
               to="/projects"
               aria-current={selected ? "page" : undefined}
@@ -96,8 +95,7 @@ export function ProjectsWorkspaceNav({ active }: { active: WorkspaceSection }) {
             >
               {content}
             </Link>
-          )}
-        );
+          );
       })}
     </nav>
   );
