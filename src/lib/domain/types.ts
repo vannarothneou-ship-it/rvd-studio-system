@@ -678,6 +678,8 @@ export interface CaseStudyBlock {
   imageY?: number;
   imageFlipX?: boolean;
   imageRadius?: number;
+  imageWidth?: number;
+  imageHeight?: number;
   align?: "left" | "center";
 }
 
