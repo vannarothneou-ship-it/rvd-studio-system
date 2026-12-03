@@ -397,7 +397,7 @@ export function TodayFocusCard({
                             (t) => t.id === item.taskId,
                           );
                           if (task && onOpenWorkTask) onOpenWorkTask(task);
-                          else navigate({ to: "/work", search: {} });
+                          else navigate({ to: "/work", search: { view: undefined } });
                         }}
                         className="block w-full truncate text-left text-xs font-semibold text-foreground hover:text-accent-blue sm:text-sm"
                       >
