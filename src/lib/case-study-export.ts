@@ -791,7 +791,7 @@ export async function renderCaseStudyMasterCanvas(
     );
     ctx.textAlign = "right";
     ctx.fillStyle = palette.accent;
-    ctx.fillText(doc.projectGroup || "RothVan Studio", W - padX, fy);
+    ctx.fillText([doc.studioName || doc.projectGroup || "RothVan Studio", doc.studioWebsite].filter(Boolean).join(" · "), W - padX, fy);
     ctx.textAlign = "left";
   }
 
