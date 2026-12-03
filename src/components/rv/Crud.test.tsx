@@ -11,7 +11,7 @@ vi.mock("sonner", () => ({
   }),
 }));
 
-type ClientDraft = { id: string; name: string };
+type ClientDraft = { id: string; name: string | number | null };
 type SaveHandler = (
   value: ClientDraft,
 ) => void | boolean | Promise<void | boolean>;
@@ -76,6 +76,24 @@ describe("EditModal interaction feedback", () => {
     expect(
       screen.getByRole("heading", { name: "Contact details" }),
     ).toBeInTheDocument();
+  });
+
+  it("does not treat an emptied required number as zero", () => {
+    const onSave = vi.fn();
+    renderEditor(onSave, vi.fn(), [
+      { k: "name", label: "Amount", type: "number", required: true },
+    ]);
+
+    fireEvent.change(screen.getByRole("spinbutton", { name: /Amount/ }), {
+      target: { value: "" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(onSave).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith("Amount is required");
+    expect(
+      screen.getByRole("spinbutton", { name: /Amount/ }),
+    ).toHaveAttribute("aria-invalid", "true");
   });
 
   it("requires a business name and focuses the invalid field", () => {
