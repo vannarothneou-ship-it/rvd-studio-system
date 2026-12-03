@@ -433,7 +433,10 @@ export function CaseStudyBuilder({
       return;
     }
     if (previousDocRef.current && previousDocRef.current !== doc) {
-      historyRef.current = [...historyRef.current, previousDocRef.current].slice(-40);
+      historyRef.current = [
+        ...historyRef.current,
+        previousDocRef.current,
+      ].slice(-40);
       redoRef.current = [];
     }
     previousDocRef.current = doc;
