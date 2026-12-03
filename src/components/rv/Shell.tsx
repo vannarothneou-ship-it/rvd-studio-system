@@ -545,66 +545,6 @@ function ShellInner({ children }: { children: ReactNode }) {
                 : "page-enter",
           )}
         >
-          {isProjectsWorkspace && (
-            <nav
-              aria-label="Projects workspace"
-              className="no-print mb-4 flex flex-wrap items-center gap-2 border-b border-border/70 pb-3"
-            >
-              <Link
-                to="/projects"
-                aria-current={
-                  path.startsWith("/projects") &&
-                  routeSearch["view"] !== "tasks"
-                    ? "page"
-                    : undefined
-                }
-                className={cn(
-                  "inline-flex min-h-9 items-center rounded-full px-3.5 text-xs font-medium transition-colors",
-                  path.startsWith("/projects") &&
-                    routeSearch["view"] !== "tasks"
-                    ? "bg-foreground text-background"
-                    : "text-muted-foreground hover:bg-surface-2 hover:text-foreground",
-                )}
-              >
-                Client Projects
-              </Link>
-              <Link
-                to="/projects"
-                search={{ view: "tasks" }}
-                aria-current={
-                  path.startsWith("/projects") &&
-                  routeSearch["view"] === "tasks"
-                    ? "page"
-                    : undefined
-                }
-                className={cn(
-                  "inline-flex min-h-9 items-center rounded-full px-3.5 text-xs font-medium transition-colors",
-                  path.startsWith("/projects") &&
-                    typeof window !== "undefined" &&
-                    new URLSearchParams(window.location.search).get("view") ===
-                      "tasks"
-                    ? "bg-foreground text-background"
-                    : "text-muted-foreground hover:bg-surface-2 hover:text-foreground",
-                )}
-              >
-                Work Tasks
-              </Link>
-              <Link
-                to="/portfolio"
-                aria-current={
-                  path.startsWith("/portfolio") ? "page" : undefined
-                }
-                className={cn(
-                  "inline-flex min-h-9 items-center rounded-full px-3.5 text-xs font-medium transition-colors",
-                  path.startsWith("/portfolio")
-                    ? "bg-foreground text-background"
-                    : "text-muted-foreground hover:bg-surface-2 hover:text-foreground",
-                )}
-              >
-                Portfolio
-              </Link>
-            </nav>
-          )}
           {persistStatus.lastError && (
             <div
               role="alert"
