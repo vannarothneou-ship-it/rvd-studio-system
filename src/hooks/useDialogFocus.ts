@@ -1,11 +1,11 @@
-import { useEffect, type RefObject } from "react";
+import { useEffect } from "react";
 
 /**
  * Give a portalled dialog initial focus, trap keyboard focus inside it, and
  * return focus to the element that opened it when the dialog closes.
  */
 export function useDialogFocus(
-  ref: RefObject<HTMLElement | null>,
+  ref: { readonly current: HTMLElement | null },
   open: boolean,
 ) {
   useEffect(() => {
