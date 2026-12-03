@@ -63,7 +63,7 @@ const LazyNotificationManager = lazy(() =>
 
 const SIDEBAR_GROUPS = [
   {
-    label: "Daily",
+    label: "Workspace",
     items: [
       { to: "/", label: "Today", icon: Home },
       { to: "/calendar", label: "Calendar", icon: CalendarDays },
@@ -75,20 +75,18 @@ const SIDEBAR_GROUPS = [
     label: "Studio",
     items: [
       { to: "/studio", label: "Overview", icon: Briefcase },
+      { to: "/invoices", label: "Invoices & Quotes", icon: FileText },
+      { to: "/finance", label: "Studio Money", icon: Wallet },
       { to: "/clients", label: "Clients", icon: Users },
       { to: "/services", label: "Services", icon: Wrench },
-      { to: "/invoices", label: "Invoices & docs", icon: FileText },
-      { to: "/finance", label: "Studio money", icon: Wallet },
-      { to: "/work", label: "Creative work", icon: Layers3 },
+      { to: "/work", label: "Work & Portfolio", icon: Layers3 },
     ],
   },
-  {
-    label: "Tools",
-    items: [
-      { to: "/more", label: "More tools", icon: Grid2x2 },
-      { to: "/settings", label: "Settings", icon: Settings },
-    ],
-  },
+] as const;
+
+const SIDEBAR_FOOTER_ITEMS = [
+  { to: "/more", label: "More tools", icon: Grid2x2 },
+  { to: "/settings", label: "Settings", icon: Settings },
 ] as const;
 
 const MOBILE_TABS = [
@@ -99,10 +97,10 @@ const MOBILE_TABS = [
   { to: "/more", label: "More", icon: Grid2x2 },
 ] as const;
 
-const SCOPE_OPTIONS: { id: GlobalScope; short: string; label: string }[] = [
-  { id: "All", short: "All", label: "All" },
-  { id: "Personal", short: "Per", label: "Personal" },
-  { id: "Studio", short: "Stu", label: "Studio" },
+const SCOPE_OPTIONS: { id: GlobalScope; label: string }[] = [
+  { id: "All", label: "All" },
+  { id: "Personal", label: "Personal" },
+  { id: "Studio", label: "Studio" },
 ];
 
 export function Shell({ children }: { children: ReactNode }) {
@@ -306,7 +304,7 @@ function ShellInner({ children }: { children: ReactNode }) {
     <div
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
-      className="min-h-[100dvh] pb-[calc(6.25rem+env(safe-area-inset-bottom))] sm:flex sm:pb-0"
+      className="min-h-[100dvh] pb-0 sm:flex sm:pb-0"
     >
       {/* Desktop workspace navigation */}
       <aside
@@ -328,15 +326,6 @@ function ShellInner({ children }: { children: ReactNode }) {
             </p>
           </div>
         </Link>
-
-        <button
-          type="button"
-          onClick={() => openQuickAdd("expense")}
-          className="mb-6 inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-full bg-primary px-4 text-[0.875rem] font-medium leading-none tracking-[-0.01em] text-primary-foreground transition-colors hover:bg-[var(--primary-hover,var(--primary))] active:scale-[0.98]"
-        >
-          <Plus className="h-4 w-4" />
-          <span>Quick Add</span>
-        </button>
 
         <div className="no-scrollbar flex-1 space-y-6 overflow-y-auto pr-0.5">
           {SIDEBAR_GROUPS.map((group) => (
@@ -376,7 +365,28 @@ function ShellInner({ children }: { children: ReactNode }) {
           ))}
         </div>
 
-        <div className="mt-3 border-t border-[var(--hairline-soft)] pt-3">
+        <div className="mt-3 space-y-3 border-t border-[var(--hairline-soft)] pt-3">
+          <ul className="space-y-0.5">
+            {SIDEBAR_FOOTER_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const on = isActive(item.to);
+              return (
+                <li key={item.to}>
+                  <Link
+                    to={item.to}
+                    aria-current={on ? "page" : undefined}
+                    className={cn(
+                      "ios-tap flex min-h-[38px] items-center gap-2.5 rounded-[10px] border px-2.5 text-[0.84rem] font-medium tracking-[-0.01em] transition-colors",
+                      on ? "border-border/80 bg-surface-2 text-foreground" : "border-transparent text-muted-foreground hover:bg-card hover:text-foreground",
+                    )}
+                  >
+                    <Icon className={cn("h-4 w-4 shrink-0", on ? "text-accent-blue" : "text-current")} />
+                    <span className="truncate">{item.label}</span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
           <PWAInstallButton />
         </div>
       </aside>
@@ -410,7 +420,7 @@ function ShellInner({ children }: { children: ReactNode }) {
             <div
               role="group"
               aria-label="Global scope filter"
-              className="inline-flex shrink-0 items-center gap-3"
+              className="inline-flex shrink-0 items-center gap-1 min-[375px]:gap-2"
             >
               {SCOPE_OPTIONS.map((opt) => {
                 const active = scope === opt.id;
@@ -421,14 +431,13 @@ function ShellInner({ children }: { children: ReactNode }) {
                     onClick={() => setScope(opt.id)}
                     aria-pressed={active}
                     className={cn(
-                      "min-h-[36px] border-b-2 px-1 py-2 text-xs font-medium transition-colors sm:min-h-[34px] sm:text-sm",
+                      "min-h-[36px] shrink-0 whitespace-nowrap border-b-2 px-1.5 py-2 text-[0.68rem] font-medium transition-colors min-[375px]:px-2 sm:min-h-[34px] sm:px-1 sm:text-sm",
                       active
                         ? "border-foreground text-foreground"
                         : "border-transparent text-muted-foreground hover:text-foreground",
                     )}
                   >
-                    <span className="sm:hidden">{opt.short}</span>
-                    <span className="hidden sm:inline">{opt.label}</span>
+                    <span className="whitespace-nowrap">{opt.label}</span>
                   </button>
                 );
               })}
@@ -500,7 +509,7 @@ function ShellInner({ children }: { children: ReactNode }) {
         <main
           key={path}
           className={cn(
-            "mx-auto w-full flex-1 px-3 pt-2.5 sm:px-5 sm:py-5",
+            "mx-auto w-full min-w-0 flex-1 px-3 pt-2.5 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-5 sm:py-5 sm:pb-8",
             isWideWorkspace ? "max-w-[1680px]" : "max-w-6xl",
             swipeDir > 0
               ? "page-enter-next"
@@ -548,16 +557,6 @@ function ShellInner({ children }: { children: ReactNode }) {
         </main>
       </div>
 
-      {/* Thumb-zone Quick Add FAB (Mobile) */}
-      <button
-        type="button"
-        onClick={() => openQuickAdd("expense")}
-        aria-label="Quick Add"
-        className="no-print fixed right-4 bottom-[calc(4.9rem+env(safe-area-inset-bottom))] z-40 grid h-13 w-13 place-items-center rounded-full bg-primary text-primary-foreground shadow-[0_12px_30px_-6px_rgb(0_0_0/75%)] transition-transform duration-150 hover:bg-[var(--primary-hover,var(--primary))] active:scale-92 sm:hidden"
-      >
-        <Plus className="h-6 w-6" strokeWidth={2.4} />
-      </button>
-
       {/* Mobile 5-Tab Bottom Bar */}
       <nav
         aria-label="Mobile navigation"
@@ -573,9 +572,10 @@ function ShellInner({ children }: { children: ReactNode }) {
                 to={tab.to}
                 aria-label={tab.label}
                 aria-current={on ? "page" : undefined}
+                title={tab.label}
                 onClick={handleBottomTabClick(tab.to)}
                 className={cn(
-                  "ios-tap relative flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-2xl transition-colors",
+                  "ios-tap relative flex min-h-[48px] shrink-0 items-center justify-center rounded-2xl transition-colors",
                   on
                     ? "bg-surface-2 text-foreground shadow-[inset_0_0.5px_0_oklch(1_0_0/10%)]"
                     : "text-muted-foreground hover:text-foreground",
@@ -586,11 +586,9 @@ function ShellInner({ children }: { children: ReactNode }) {
                     "h-5 w-5 shrink-0 transition-transform duration-150",
                     on && "scale-105 text-accent-blue",
                   )}
-                  strokeWidth={on ? 2.25 : 1.85}
+                  strokeWidth={on ? 2.25 : 1.75}
                 />
-                <span className="text-[0.62rem] font-medium tracking-tight">
-                  {tab.label}
-                </span>
+                {on ? <span aria-hidden="true" className="absolute bottom-1 h-1 w-1 rounded-full bg-accent-blue" /> : null}
               </Link>
             );
           })}
