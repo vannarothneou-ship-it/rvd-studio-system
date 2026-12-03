@@ -1,7 +1,7 @@
 From cdd02d3d3176f2babc5baef67db79bca13f78e9c Mon Sep 17 00:00:00 2001
 From: Claude <claude@example.com>
 Date: Thu, 3 Dec 2026 02:14:26 +0000
-Subject: [PATCH] UX: accessible dialogs, unsaved-changes guard, client
+Subject: [PATCH 1/2] UX: accessible dialogs, unsaved-changes guard, client
  search/empty states, print fixes
 
 ---
@@ -768,6 +768,220 @@ index 3dfc087..a5b27bc 100644
    }
  }
  
+-- 
+2.43.0
+
+
+From d92b20cca54e7dcd3c2d92bff5d64d630696ffbe Mon Sep 17 00:00:00 2001
+From: Claude <claude@example.com>
+Date: Thu, 3 Dec 2026 02:26:17 +0000
+Subject: [PATCH 2/2] UX: invoice list search/no-match state, filter
+ aria-pressed, unsaved-draft leave guard
+
+---
+ src/components/rv/ui.tsx    |  1 +
+ src/routes/invoices.$id.tsx | 39 ++++++++++++++++++++++++---
+ src/routes/invoices.tsx     | 54 ++++++++++++++++++++++++++-----------
+ 3 files changed, 76 insertions(+), 18 deletions(-)
+
+diff --git a/src/components/rv/ui.tsx b/src/components/rv/ui.tsx
+index c7d9b2a..ffdad1c 100644
+--- a/src/components/rv/ui.tsx
++++ b/src/components/rv/ui.tsx
+@@ -153,6 +153,7 @@ export function SlidingTabs<T extends string>({
+             showTip={hideLabel}
+             onClick={() => onChange(opt.id)}
+             aria-label={opt.label}
++            aria-pressed={active}
+             title={hideLabel ? undefined : opt.label}
+             className={cn(
+               "relative inline-flex min-h-[36px] shrink-0 items-center justify-center whitespace-nowrap rounded-full font-medium tracking-[-0.01em] transition-colors duration-150 active:scale-[0.97] sm:min-h-0",
+diff --git a/src/routes/invoices.$id.tsx b/src/routes/invoices.$id.tsx
+index f6f8c3a..b206223 100644
+--- a/src/routes/invoices.$id.tsx
++++ b/src/routes/invoices.$id.tsx
+@@ -1,4 +1,9 @@
+-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
++import {
++  createFileRoute,
++  Link,
++  useBlocker,
++  useNavigate,
++} from "@tanstack/react-router";
+ import { useEffect, useMemo, useRef, useState } from "react";
+ import { toast } from "sonner";
+ import {
+@@ -116,6 +121,7 @@ import {
+   lineTotal,
+ } from "@/lib/store";
+ import { showUndoToast } from "@/lib/undo";
++import { ConfirmDialog } from "@/components/rv/ConfirmDialog";
+ import { cn } from "@/lib/utils";
+ 
+ export const Route = createFileRoute("/invoices/$id")({
+@@ -300,6 +306,22 @@ function Editor() {
+     window.addEventListener("beforeunload", warn);
+     return () => window.removeEventListener("beforeunload", warn);
+   }, [dirty]);
++  // Guard in-app navigation (Back, sidebar, browser back) as well as tab close.
++  // Flows that save or delete first set `skipLeaveGuardRef` so they never prompt.
++  const dirtyRef = useRef(dirty);
++  dirtyRef.current = dirty;
++  const skipLeaveGuardRef = useRef(false);
++  const allowLeave = () => {
++    skipLeaveGuardRef.current = true;
++    window.setTimeout(() => {
++      skipLeaveGuardRef.current = false;
++    }, 800);
++  };
++  const leaveBlocker = useBlocker({
++    shouldBlockFn: () => dirtyRef.current && !skipLeaveGuardRef.current,
++    enableBeforeUnload: false,
++    withResolver: true,
++  });
+   const up = (p: Partial<Invoice>) => setDraft((d) => ({ ...d, ...p }));
+   const upItem = (iid: string, p: Partial<Item>) =>
+     setDraft((d) => ({
+@@ -329,8 +351,8 @@ function Editor() {
+     }
+     const saved = getDB().invoices.find((i) => i.id === inv.id) ?? inv;
+     setDraft(saved);
+-    if (isNew)
+-      nav({ to: "/invoices/$id", params: { id: inv.id }, replace: true });
++    if (isNew) allowLeave();
++    nav({ to: "/invoices/$id", params: { id: inv.id }, replace: true });
+     return saved;
+   };
+ 
+@@ -703,6 +725,7 @@ function Editor() {
+       },
+       { variant: "success" },
+     );
++    allowLeave();
+     nav({ to: "/invoices" });
+   };
+ 
+@@ -2969,6 +2992,16 @@ function Editor() {
+         onClose={() => setNewClient(false)}
+         onCreated={(cid) => up({ clientId: cid, projectId: "" })}
+       />
++      <ConfirmDialog
++        open={leaveBlocker.status === "blocked"}
++        title="Leave without saving?"
++        description="This document has unsaved changes that will be lost if you leave."
++        confirmLabel="Leave"
++        cancelLabel="Stay and keep editing"
++        destructive
++        onCancel={() => leaveBlocker.reset?.()}
++        onConfirm={() => leaveBlocker.proceed?.()}
++      />
+     </>
+   );
+ }
+diff --git a/src/routes/invoices.tsx b/src/routes/invoices.tsx
+index 7e4a878..9762560 100644
+--- a/src/routes/invoices.tsx
++++ b/src/routes/invoices.tsx
+@@ -17,10 +17,10 @@ import {
+   List,
+   Plus,
+   Search,
++  X,
+ } from "lucide-react";
+ import {
+   Btn,
+-  Empty,
+   Glass,
+   PageHeader,
+   Pill,
+@@ -344,16 +344,37 @@ function Invoices() {
+           <Glass delay={120}>
+             <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center">
+               <div className="relative flex-1">
+-                <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
++                <Search
++                  aria-hidden="true"
++                  className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground"
++                />
+                 <input
+-                  className="field pl-9"
++                  type="search"
++                  aria-label="Search documents by number or client"
++                  className="field pl-9 pr-10 [&::-webkit-search-cancel-button]:hidden"
+                   placeholder="Search number or client"
+                   value={q}
+                   onChange={(e) => {
+                     setQ(e.target.value);
+                     setShowAll(false);
+                   }}
++                  onKeyDown={(e) => {
++                    if (e.key === "Escape" && q) {
++                      e.stopPropagation();
++                      setQ("");
++                    }
++                  }}
+                 />
++                {q ? (
++                  <button
++                    type="button"
++                    aria-label="Clear search"
++                    onClick={() => setQ("")}
++                    className="absolute right-1 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-full text-muted-foreground hover:text-foreground"
++                  >
++                    <X className="h-4 w-4" />
++                  </button>
++                ) : null}
+               </div>
+               <div className="flex flex-wrap items-center justify-end gap-2">
+                 <SlidingTabs
+@@ -392,6 +413,11 @@ function Invoices() {
+                 />
+               </div>
+             </div>
++            <p className="sr-only" role="status" aria-live="polite">
++              {q.trim() || f !== "All"
++                ? `${rows.length} ${rows.length === 1 ? "document" : "documents"} shown`
++                : ""}
++            </p>
+             {db.invoices.length === 0 ? (
+               <EmptyState
+                 icon={FileText}
+@@ -420,25 +446,23 @@ function Invoices() {
+                 }
+               />
+             ) : rows.length === 0 ? (
+-              <Empty>
+-                <span>No documents match the current filters.</span>
+-                {(f !== "All" ||
+-                  kind !== "All documents" ||
+-                  q.trim() !== "") && (
+-                  <button
+-                    type="button"
++              <EmptyState
++                icon={Search}
++                title="No documents match"
++                description="Nothing fits the current search and filters."
++                action={
++                  <Btn
+                     onClick={() => {
+                       setQ("");
+                       setF("All");
+                       setKind("All documents");
+                       setShowAll(false);
+                     }}
+-                    className="ml-2 font-medium text-primary underline-offset-2 hover:underline"
+                   >
+-                    Clear filters
+-                  </button>
+-                )}
+-              </Empty>
++                    Clear search &amp; filters
++                  </Btn>
++                }
++              />
+             ) : viewMode === "board" ? (
+               <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+                 {(
 -- 
 2.43.0
 
