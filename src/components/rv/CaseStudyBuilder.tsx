@@ -25,11 +25,14 @@ import {
   Heading2,
   Image as ImageIcon,
   LayoutGrid,
+  List,
   Minus,
   Plus,
   Quote,
   Redo2,
   Sparkles,
+  Tag,
+  TrendingUp,
   Undo2,
   Trash2,
   Type,
@@ -64,6 +67,10 @@ const BLOCK_ADDS: {
   { type: "image", label: "Image", icon: ImageIcon },
   { type: "gallery", label: "2-Up", icon: LayoutGrid },
   { type: "quote", label: "Note", icon: Quote },
+  { type: "eyebrow", label: "Eyebrow", icon: Type },
+  { type: "list", label: "List", icon: List },
+  { type: "tag", label: "Tag", icon: Tag },
+  { type: "stat", label: "Stat", icon: TrendingUp },
   { type: "divider", label: "Divider", icon: Minus },
 ];
 
@@ -607,6 +614,23 @@ export function CaseStudyBuilder({
         type,
         text: "Describe the creative objective, typographic system, and rollout deliverables.",
       };
+    }
+    if (type === "eyebrow") {
+      return { id: uid(), type, text: "Brand direction" };
+    }
+    if (type === "list") {
+      return {
+        id: uid(),
+        type,
+        text: "Primary logo\nClear space\nTypography system",
+        listStyle: "circle",
+      };
+    }
+    if (type === "tag") {
+      return { id: uid(), type, text: "Brand identity" };
+    }
+    if (type === "stat") {
+      return { id: uid(), type, title: "Campaign reach", text: "250K+" };
     }
     if (type === "divider") {
       return { id: uid(), type };
