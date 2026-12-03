@@ -999,7 +999,7 @@ export function CaseStudyBuilder({
       );
     }
     const nextBlocks = [...blocks, ...added];
-    setDoc({ ...doc, blocks: nextBlocks });
+    setDoc((prev) => (prev ? { ...prev, blocks: nextBlocks } : prev));
     setSelectedBlockId(added[0]?.id ?? nextBlocks[0]?.id ?? null);
     toast.success("Unused images placed into the current page");
   };
@@ -1883,6 +1883,51 @@ export function CaseStudyBuilder({
                       this device.
                     </p>
                   )}
+                </section>
+
+                <section className="space-y-3 rounded-2xl border border-border/70 bg-muted/25 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="label-mono">Smart</p>
+                    <button
+                      type="button"
+                      onClick={() => fillUnusedImageGaps()}
+                      className="text-xs font-semibold text-primary hover:underline"
+                    >
+                      Fill gaps now
+                    </button>
+                  </div>
+                  {([
+                    ["autoAdaptLayout", "Auto-adapt layout"],
+                    ["autoFitText", "Auto-fit text"],
+                    ["autoPlaceImages", "Auto-place new images"],
+                    ["autoFillGaps", "Auto-fill gaps on upload"],
+                  ] as const).map(([key, label]) => (
+                    <label key={key} className="flex min-h-8 items-center justify-between gap-3 text-xs">
+                      <span className="text-foreground">{label}</span>
+                      <input
+                        type="checkbox"
+                        checked={doc.smartOptions?.[key] !== false && (key !== "autoFillGaps" || doc.smartOptions?.autoFillGaps === true)}
+                        onChange={(event) =>
+                          setDoc((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  smartOptions: {
+                                    autoAdaptLayout: true,
+                                    autoFitText: true,
+                                    autoPlaceImages: true,
+                                    autoFillGaps: false,
+                                    ...prev.smartOptions,
+                                    [key]: event.target.checked,
+                                  },
+                                }
+                              : prev,
+                          )
+                        }
+                        className="h-4 w-4 accent-primary"
+                      />
+                    </label>
+                  ))}
                 </section>
 
                 <div className="space-y-2">
