@@ -1453,6 +1453,54 @@ export function CaseStudyBuilder({
           typeof parsed.showFooter === "boolean"
             ? parsed.showFooter
             : (doc.showFooter ?? true),
+        studioName:
+          typeof parsed.studioName === "string"
+            ? parsed.studioName
+            : (doc.studioName ?? "RothVan Design"),
+        studioWebsite:
+          typeof parsed.studioWebsite === "string"
+            ? parsed.studioWebsite
+            : (doc.studioWebsite ?? ""),
+        pdfTitle: typeof parsed.pdfTitle === "string" ? parsed.pdfTitle : (doc.pdfTitle ?? doc.title),
+        pdfAuthor:
+          typeof parsed.pdfAuthor === "string"
+            ? parsed.pdfAuthor
+            : (doc.pdfAuthor ?? doc.preparedBy ?? ownerName),
+        pdfSubject:
+          typeof parsed.pdfSubject === "string"
+            ? parsed.pdfSubject
+            : (doc.pdfSubject ?? doc.projectGroup),
+        backgroundMode:
+          parsed.backgroundMode === "gradient" || parsed.backgroundMode === "solid"
+            ? parsed.backgroundMode
+            : (doc.backgroundMode ?? "solid"),
+        backgroundColor:
+          typeof parsed.backgroundColor === "string"
+            ? parsed.backgroundColor
+            : doc.backgroundColor,
+        gradientStart:
+          typeof parsed.gradientStart === "string"
+            ? parsed.gradientStart
+            : doc.gradientStart,
+        gradientEnd:
+          typeof parsed.gradientEnd === "string"
+            ? parsed.gradientEnd
+            : doc.gradientEnd,
+        headingFont:
+          parsed.headingFont === "sans" || parsed.headingFont === "serif"
+            ? parsed.headingFont
+            : (doc.headingFont ?? "serif"),
+        bodyFont:
+          parsed.bodyFont === "serif" || parsed.bodyFont === "sans"
+            ? parsed.bodyFont
+            : (doc.bodyFont ?? "sans"),
+        pagePadding: typeof parsed.pagePadding === "number" ? parsed.pagePadding : (doc.pagePadding ?? 6.8),
+        blockGap: typeof parsed.blockGap === "number" ? parsed.blockGap : (doc.blockGap ?? 18),
+        cornerRadius: typeof parsed.cornerRadius === "number" ? parsed.cornerRadius : (doc.cornerRadius ?? 16),
+        stroke: typeof parsed.stroke === "boolean" ? parsed.stroke : (doc.stroke ?? true),
+        shadow: typeof parsed.shadow === "boolean" ? parsed.shadow : (doc.shadow ?? true),
+        frostedGlass: typeof parsed.frostedGlass === "boolean" ? parsed.frostedGlass : (doc.frostedGlass ?? false),
+        smartOptions: parsed.smartOptions ?? doc.smartOptions,
         blocks: importedPages[0]!.blocks,
         pages: importedPages,
         id: doc.id,
