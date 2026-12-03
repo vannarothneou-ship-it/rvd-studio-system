@@ -75,7 +75,9 @@ export function ProjectsWorkspaceNav({ active }: { active: WorkspaceSection }) {
               <Icon className="h-4 w-4" />
             </span>
             <span className="min-w-0">
-              <span className="block truncate text-sm font-semibold">{item.label}</span>
+              <span className="block truncate text-sm font-semibold">
+                {item.label}
+              </span>
               <span className="mt-0.5 hidden truncate text-[0.68rem] text-muted-foreground sm:block">
                 {item.description}
               </span>
