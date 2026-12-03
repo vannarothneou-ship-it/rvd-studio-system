@@ -31,7 +31,7 @@ import {
   Type,
   X,
 } from "lucide-react";
-import { Btn, F, SlidingTabs, Portal } from "@/components/rv/ui";
+import { Btn, SlidingTabs, Portal } from "@/components/rv/ui";
 import { DesignMediaUploader } from "@/components/rv/DesignMediaTools";
 import { downloadCaseStudy } from "@/lib/case-study-export";
 import { loadMediaBlob } from "@/lib/media-store";
