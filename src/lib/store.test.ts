@@ -64,6 +64,7 @@ import {
   revenueByPillar,
   saveCaseStudy,
   saveDocument,
+  saveExpense,
   serviceItem,
   setCategoryLimit,
   setDB,
@@ -1451,5 +1452,109 @@ describe("Phase 1 FX immutability, financial separation, migration & persistence
     } finally {
       registerSeedModule(seedMod);
     }
+  });
+});
+
+
+describe("Phase 2 financial integrity guardrails", () => {
+  const expense = (patch: Partial<Expense> = {}): Expense => ({
+    id: "phase2-expense",
+    date: "2026-12-03",
+    projectId: "",
+    category: "Software and subscriptions",
+    vendor: "Vendor",
+    description: "Subscription",
+    amount: 12.345,
+    currency: "USD",
+    receipt: "",
+    account: "Studio",
+    ...patch,
+  });
+
+  it("normalizes and stamps new USD and KHR expenses at their currency precision", () => {
+    const db = getDB();
+    const usd = saveExpense(db, expense());
+    expect(usd.expenses[0]?.amount).toBe(12.35);
+    expect(usd.expenses[0]?.usdAmount).toBe(12.35);
+    const khr = saveExpense(db, expense({
+      id: "phase2-khr",
+      amount: 4100.6,
+      currency: "KHR",
+      category: "Transport",
+    }));
+    expect(khr.expenses[0]?.amount).toBe(4101);
+    expect(khr.expenses[0]?.exchangeRate).toBeGreaterThan(0);
+    expect(khr.expenses[0]?.usdAmount).toBe(1);
+  });
+
+  it("rejects invalid amount, currency, date, FX, category and dangling project references", () => {
+    const db = getDB();
+    expect(() => saveExpense(db, expense({ amount: 0 }))).toThrow(/greater than zero/i);
+    expect(() => saveExpense(db, expense({ amount: -1 }))).toThrow(/greater than zero/i);
+    expect(() => saveExpense(db, expense({ amount: Number.NaN }))).toThrow(/greater than zero/i);
+    expect(() => saveExpense(db, expense({ currency: "EUR" as Expense["currency"] }))).toThrow(/currency/i);
+    expect(() => saveExpense(db, expense({ date: "2026-02-30" }))).toThrow(/date/i);
+    expect(() => saveExpense(db, expense({ exchangeRate: -1 }))).toThrow(/exchange rate/i);
+    expect(() => saveExpense(db, expense({ category: "Food" }))).toThrow(/category/i);
+    expect(() => saveExpense(db, expense({ projectId: "missing-project" }))).toThrow(/project/i);
+    expect(() => saveExpense(db, expense({
+      account: "Personal",
+      category: "Food",
+      projectId: "existing-project",
+    }))).toThrow(/Personal expenses/i);
+  });
+
+  it("updates an existing expense without duplicating its ID and preserves historical FX when unchanged", () => {
+    const db = getDB();
+    const first = saveExpense(db, expense({ exchangeRate: 4000 }));
+    const edited = saveExpense(first, expense({
+      amount: 12.345,
+      exchangeRate: undefined,
+      description: "Edited description",
+    }));
+    expect(edited.expenses.filter((item) => item.id === "phase2-expense")).toHaveLength(1);
+    expect(edited.expenses.find((item) => item.id === "phase2-expense")?.exchangeRate).toBe(4000);
+  });
+
+  it("keeps invoice paid status exact to the currency's minor unit", () => {
+    const document = inv({ currency: "USD" });
+    expect(invoiceStatus(document, 99.99)).toBe("Partial");
+    expect(invoiceStatus(document, 100)).toBe("Paid");
+  });
+
+  it("requires quotations to be sent before a response and prevents terminal response reversal", () => {
+    const db = getDB();
+    const draftAccepted = inv({
+      id: "phase2-draft-accepted",
+      kind: "Quotation",
+      sent: false,
+      response: "Accepted",
+    });
+    expect(() => saveDocument(db, draftAccepted)).toThrow(/must be sent/i);
+
+    const pending = inv({
+      id: "phase2-terminal-quote",
+      kind: "Quotation",
+      sent: true,
+      response: "Pending",
+    });
+    const accepted = saveDocument(db, { ...pending, response: "Accepted" });
+    const acceptedQuote = accepted.invoices.find((item) => item.id === pending.id)!;
+    expect(() => saveDocument(accepted, {
+      ...acceptedQuote,
+      response: "Declined",
+    })).toThrow(/response is final/i);
+    expect(() => saveDocument(accepted, {
+      ...acceptedQuote,
+      sent: false,
+    })).toThrow(/reverted to Draft/i);
+  });
+
+  it("does not permit changing a document kind in place", () => {
+    const db = getDB();
+    const quotation = inv({ id: "phase2-kind", kind: "Quotation" });
+    const saved = saveDocument(db, quotation);
+    const existing = saved.invoices.find((item) => item.id === quotation.id)!;
+    expect(() => saveDocument(saved, { ...existing, kind: "Invoice" })).toThrow(/type cannot be changed/i);
   });
 });
