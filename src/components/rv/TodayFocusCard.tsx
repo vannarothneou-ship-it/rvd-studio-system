@@ -55,8 +55,12 @@ export function TodayFocusCard({
 
   const filtered = useMemo(() => {
     if (globalScope === "All") return queue;
-    if (globalScope === "Studio") return queue.filter((item) => item.scope === "Studio");
-    return queue.filter((item) => item.scope === "Personal" || item.scope === "Life");
+    if (globalScope === "Studio") {
+      return queue.filter((item) => item.scope === "Studio");
+    }
+    return queue.filter(
+      (item) => item.scope === "Personal" || item.scope === "Life",
+    );
   }, [queue, globalScope]);
   const visible = expanded ? filtered : filtered.slice(0, 5);
 
@@ -309,17 +313,20 @@ export function TodayFocusCard({
               </span>
             </div>
             <p className="mt-1 text-xs text-muted-foreground">
-              {globalScope === "All" ? "Studio, personal and work priorities" : globalScope === "Studio" ? "Studio priorities and follow-ups" : "Personal priorities and reminders"}
+              {globalScope === "All"
+                ? "Studio, personal and work priorities"
+                : globalScope === "Studio"
+                  ? "Studio priorities and follow-ups"
+                  : "Personal priorities and reminders"}
             </p>
           </div>
         </div>
-
-
       </div>
 
       {visible.length === 0 ? (
         <p className="py-5 text-center text-xs text-muted-foreground">
-          No pending items in {globalScope === "All" ? "your workspace" : globalScope}.
+          No pending items in{" "}
+          {globalScope === "All" ? "your workspace" : globalScope}.
         </p>
       ) : (
         <ul className="divide-y divide-border/60 rounded-2xl border border-white/10 bg-card/85 px-3 sm:px-4">
@@ -338,7 +345,8 @@ export function TodayFocusCard({
                         : Briefcase;
 
             const isOverdue =
-              (item.kind === "invoice" && Boolean(item.dueDate && item.dueDate < today())) ||
+              (item.kind === "invoice" &&
+                Boolean(item.dueDate && item.dueDate < today())) ||
               (item.kind === "quote" && item.overdue);
             const urgencyClass =
               item.urgency === "critical"
@@ -413,10 +421,21 @@ export function TodayFocusCard({
                       </Link>
                     )}
                     <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-[0.7rem] text-muted-foreground">
-                      <span className={cn("font-num shrink-0 font-semibold tabular-nums", urgencyClass)}>
-                        {hideBalances && item.metric.includes("$") ? "••••" : item.metric}
+                      <span
+                        className={cn(
+                          "font-num shrink-0 font-semibold tabular-nums",
+                          urgencyClass,
+                        )}
+                      >
+                        {hideBalances && item.metric.includes("$")
+                          ? "••••"
+                          : item.metric}
                       </span>
-                      {isOverdue ? <span className="shrink-0 rounded border border-destructive/30 bg-destructive/10 px-1.5 py-0.5 text-[0.62rem] font-semibold uppercase tracking-wide text-destructive">Overdue</span> : null}
+                      {isOverdue ? (
+                        <span className="shrink-0 rounded border border-destructive/30 bg-destructive/10 px-1.5 py-0.5 text-[0.62rem] font-semibold uppercase tracking-wide text-destructive">
+                          Overdue
+                        </span>
+                      ) : null}
                       <span className="min-w-0">{item.subtitle}</span>
                     </p>
                   </div>
