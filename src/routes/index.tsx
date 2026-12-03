@@ -1019,10 +1019,10 @@ function CommandDashboard() {
                         <Briefcase className="h-4 w-4 shrink-0 text-muted-foreground" />
                         <div className="min-w-0">
                           <h2 className="truncate font-display text-lg font-semibold leading-tight tracking-[-0.025em]">
-                            Studio
+                            Studio Money
                           </h2>
                           <p className="text-xs text-muted-foreground">
-                            Clients, invoices &amp; projects
+                            Income, expenses &amp; receivables
                           </p>
                         </div>
                       </div>
