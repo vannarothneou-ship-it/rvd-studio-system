@@ -36,11 +36,13 @@ export function DesignMediaUploader({
   onChange,
   onPreview,
   compact = false,
+  hideMediaList = false,
 }: {
   media: DesignMedia[];
   onChange: (next: DesignMedia[]) => void;
   onPreview?: (mediaItem: DesignMedia) => void;
   compact?: boolean;
+  hideMediaList?: boolean;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const mediaRef = useRef(media);
@@ -194,7 +196,7 @@ export function DesignMediaUploader({
         </p>
       </div>
 
-      {media.length > 0 && (
+      {media.length > 0 && !hideMediaList && (
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
           {media.map((m) => (
             <div
