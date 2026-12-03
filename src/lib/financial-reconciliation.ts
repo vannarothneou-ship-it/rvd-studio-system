@@ -196,9 +196,11 @@ export function reconcileFinancialLedger(
     const mirror = mirrors[0];
     if (mirror && (
       mirror.invoiceId !== payment.invoiceId ||
+      mirror.projectId !== invoiceById.get(payment.invoiceId)?.projectId ||
       mirror.date !== payment.date ||
       mirror.currency !== payment.currency ||
-      toMinorUnits(mirror.amount, mirror.currency) !== toMinorUnits(payment.amount, payment.currency)
+      toMinorUnits(mirror.amount, mirror.currency) !== toMinorUnits(payment.amount, payment.currency) ||
+      (mirror.exchangeRate ?? 1) !== (payment.exchangeRate ?? 1)
     )) {
       add("payment-mirror-mismatch", "error", "payment", payment.id, "Linked Studio Income does not match its payment's invoice, date, currency, or amount.");
     }
