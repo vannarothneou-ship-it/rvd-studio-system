@@ -232,7 +232,6 @@ export function CaseStudyBuilder({
   const [mobilePane, setMobilePane] = useState<"edit" | "preview">("edit");
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null);
   const [activeDrag, setActiveDrag] = useState<DragPayload | null>(null);
-  const [overSlotId, setOverSlotId] = useState<string | null>(null);
   const [exporting, setExporting] = useState<"png" | "jpeg" | "pdf" | null>(
     null,
   );
@@ -385,12 +384,19 @@ export function CaseStudyBuilder({
   };
 
   const removeBlock = (blockId: string) => {
-    setDoc((prev) =>
-      prev
-        ? { ...prev, blocks: prev.blocks.filter((b) => b.id !== blockId) }
-        : prev,
-    );
+    setDoc((prev) => prev ? { ...prev, blocks: prev.blocks.filter((b) => b.id !== blockId) } : prev);
   };
+  const duplicateBlock = (blockId: string) => setDoc((prev) => {
+    if (!prev) return prev;
+    const index = prev.blocks.findIndex((block) => block.id === blockId);
+    if (index < 0) return prev;
+    const source = prev.blocks[index]!;
+    const copy: CaseStudyBlock = { ...source, id: uid(), ...(source.mediaIds ? { mediaIds: [...source.mediaIds] } : {}), ...(source.stats ? { stats: source.stats.map((stat) => ({ ...stat })) } : {}) };
+    return { ...prev, blocks: insertCaseStudyBlockAt(prev.blocks, copy, index + 1) };
+  });
+  const toggleBlockCaption = (blockId: string) => setDoc((prev) => prev ? { ...prev, blocks: prev.blocks.map((block) => block.id === blockId ? { ...block, showCaption: block.showCaption === false } : block) } : prev);
+  const switchImageLayout = (blockId: string) => setDoc((prev) => prev ? { ...prev, blocks: prev.blocks.map((block) => block.id !== blockId ? block : block.type === "image" ? { ...block, type: "gallery", mediaIds: (block.mediaIds ?? []).slice(0, 2) } : block.type === "gallery" ? { ...block, type: "image", mediaIds: (block.mediaIds ?? []).slice(0, 1) } : block) } : prev);
+  const [insertAtIndex, setInsertAtIndex] = useState<number | null>(null);
 
   const addBlock = (type: CaseStudyBlockType, atIndex?: number) => {
     const fresh = buildNewBlock(type);
@@ -405,6 +411,13 @@ export function CaseStudyBuilder({
           }
         : prev,
     );
+    setSelectedBlockId(fresh.id);
+    setInsertAtIndex(null);
+  };
+
+  const addAssetBlock = (asset: DesignMedia) => {
+    const fresh: CaseStudyBlock = { id: uid(), type: "image", mediaIds: [asset.id], caption: asset.name.replace(/\\.[^.]+$/, "") };
+    setDoc((prev) => prev ? { ...prev, blocks: [...prev.blocks, fresh] } : prev);
     setSelectedBlockId(fresh.id);
   };
 
@@ -471,10 +484,6 @@ export function CaseStudyBuilder({
     if (payload) setActiveDrag(payload);
   };
 
-  const handleDragOver = (event: DragOverEvent) => {
-    setOverSlotId(event.over ? String(event.over.id) : null);
-  };
-
   const handleDragEnd = (event: DragEndEvent) => {
     const payload = event.active.data.current as DragPayload | undefined;
     const overData = event.over?.data.current as
@@ -487,8 +496,6 @@ export function CaseStudyBuilder({
       | undefined;
 
     setActiveDrag(null);
-    setOverSlotId(null);
-
     if (!payload || !overData) return;
 
     if (payload.kind === "block") {
@@ -718,12 +725,8 @@ export function CaseStudyBuilder({
           sensors={sensors}
           collisionDetection={closestCenter}
           onDragStart={handleDragStart}
-          onDragOver={handleDragOver}
           onDragEnd={handleDragEnd}
-          onDragCancel={() => {
-            setActiveDrag(null);
-            setOverSlotId(null);
-          }}
+          onDragCancel={() => setActiveDrag(null)}
         >
           <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-12">
             {/* Left Pane: Settings + File Dropzone + Drag Palette + Sortable Stack */}
