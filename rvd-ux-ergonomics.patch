@@ -1,0 +1,987 @@
+From cdd02d3d3176f2babc5baef67db79bca13f78e9c Mon Sep 17 00:00:00 2001
+From: Claude <claude@example.com>
+Date: Thu, 3 Dec 2026 02:14:26 +0000
+Subject: [PATCH 1/2] UX: accessible dialogs, unsaved-changes guard, client
+ search/empty states, print fixes
+
+---
+ src/components/rv/ConfirmDialog.tsx | 91 +++++++++++++++++++++++++++
+ src/components/rv/Crud.test.tsx     | 97 ++++++++++++++++++++++++++++
+ src/components/rv/Crud.tsx          | 88 +++++++++++++++++++++-----
+ src/components/rv/ui.tsx            | 21 ++++++-
+ src/hooks/useDialogFocus.ts         | 51 +++++++++++++++
+ src/routes/clients.tsx              | 98 ++++++++++++++++++++++-------
+ src/routes/studio.tsx               | 24 +++++--
+ src/styles.css                      | 24 +++++++
+ 8 files changed, 449 insertions(+), 45 deletions(-)
+ create mode 100644 src/components/rv/ConfirmDialog.tsx
+ create mode 100644 src/components/rv/Crud.test.tsx
+ create mode 100644 src/hooks/useDialogFocus.ts
+
+diff --git a/src/components/rv/ConfirmDialog.tsx b/src/components/rv/ConfirmDialog.tsx
+new file mode 100644
+index 0000000..215470d
+--- /dev/null
++++ b/src/components/rv/ConfirmDialog.tsx
+@@ -0,0 +1,91 @@
++import { useEffect, useId, useRef, type ReactNode } from "react";
++import { Btn, Portal } from "@/components/rv/ui";
++import { useDialogFocus } from "@/hooks/useDialogFocus";
++
++/**
++ * Small accessible confirmation dialog for actions that cannot be undone from
++ * a toast (discarding unsaved edits, deleting layout tabs, etc.).
++ *
++ * Reversible deletes in this app already use `showUndoToast`; prefer that.
++ * Escape is handled in the capture phase so it only dismisses this dialog and
++ * not the modal/drawer underneath it.
++ */
++export function ConfirmDialog({
++  open,
++  title,
++  description,
++  confirmLabel = "Confirm",
++  cancelLabel = "Cancel",
++  destructive = false,
++  onConfirm,
++  onCancel,
++}: {
++  open: boolean;
++  title: string;
++  description?: ReactNode;
++  confirmLabel?: string;
++  cancelLabel?: string;
++  destructive?: boolean;
++  onConfirm: () => void;
++  onCancel: () => void;
++}) {
++  const ref = useRef<HTMLDivElement>(null);
++  const titleId = useId();
++  const descId = useId();
++  useDialogFocus(ref, open);
++
++  useEffect(() => {
++    if (!open) return;
++    const onKey = (e: KeyboardEvent) => {
++      if (e.key !== "Escape") return;
++      e.stopPropagation();
++      onCancel();
++    };
++    window.addEventListener("keydown", onKey, true);
++    return () => window.removeEventListener("keydown", onKey, true);
++  }, [open, onCancel]);
++
++  if (!open) return null;
++  return (
++    <Portal>
++      <div
++        className="no-print fixed inset-0 z-[60] flex items-end justify-center bg-black/65 p-0 sm:items-center sm:p-4"
++        onClick={onCancel}
++      >
++        <div
++          ref={ref}
++          role="alertdialog"
++          aria-modal="true"
++          aria-labelledby={titleId}
++          aria-describedby={description ? descId : undefined}
++          onClick={(e) => e.stopPropagation()}
++          className="w-full rounded-t-2xl border border-border bg-popover p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl outline-none sm:max-w-sm sm:rounded-2xl"
++        >
++          <h2 id={titleId} className="font-display text-lg font-semibold">
++            {title}
++          </h2>
++          {description ? (
++            <p
++              id={descId}
++              className="mt-1.5 text-sm leading-relaxed text-muted-foreground"
++            >
++              {description}
++            </p>
++          ) : null}
++          <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
++            <Btn type="button" onClick={onCancel}>
++              {cancelLabel}
++            </Btn>
++            <Btn
++              type="button"
++              variant={destructive ? "danger" : "gold"}
++              onClick={onConfirm}
++            >
++              {confirmLabel}
++            </Btn>
++          </div>
++        </div>
++      </div>
++    </Portal>
++  );
++}
+diff --git a/src/components/rv/Crud.test.tsx b/src/components/rv/Crud.test.tsx
+new file mode 100644
+index 0000000..2908454
+--- /dev/null
++++ b/src/components/rv/Crud.test.tsx
+@@ -0,0 +1,97 @@
++import { describe, expect, it, vi, beforeEach } from "vitest";
++import { fireEvent, render, screen } from "@testing-library/react";
++import { toast } from "sonner";
++import { EditModal, type Field } from "@/components/rv/Crud";
++
++vi.mock("sonner", () => ({
++  toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }),
++}));
++
++type Row = { id: string; name: string };
++const fields: Field<Row>[] = [{ k: "name", label: "Name", required: true }];
++
++function setup(item: Row = { id: "1", name: "Acme" }) {
++  const onSave = vi.fn();
++  const onClose = vi.fn();
++  render(
++    <EditModal
++      item={item}
++      fields={fields}
++      title="Client"
++      onSave={onSave}
++      onClose={onClose}
++    />,
++  );
++  return { onSave, onClose };
++}
++
++describe("EditModal ergonomics", () => {
++  beforeEach(() => vi.clearAllMocks());
++
++  it("exposes dialog semantics labelled by its title", () => {
++    setup();
++    const dialog = screen.getByRole("dialog", { name: "Client" });
++    expect(dialog).toHaveAttribute("aria-modal", "true");
++  });
++
++  it("closes immediately when nothing was changed", () => {
++    const { onClose } = setup();
++    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
++    expect(onClose).toHaveBeenCalledTimes(1);
++    expect(screen.queryByRole("alertdialog")).toBeNull();
++  });
++
++  it("asks before discarding typed changes", () => {
++    const { onClose } = setup();
++    fireEvent.change(screen.getByLabelText(/Name/), {
++      target: { value: "Acme Co" },
++    });
++    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
++    expect(onClose).not.toHaveBeenCalled();
++    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
++
++    fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
++    expect(screen.queryByRole("alertdialog")).toBeNull();
++    expect(onClose).not.toHaveBeenCalled();
++
++    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
++    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
++    expect(onClose).toHaveBeenCalledTimes(1);
++  });
++
++  it("Escape dismisses only the confirm dialog, not the form underneath", () => {
++    const { onClose } = setup();
++    fireEvent.change(screen.getByLabelText(/Name/), {
++      target: { value: "Changed" },
++    });
++    fireEvent.keyDown(window, { key: "Escape" });
++    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
++    fireEvent.keyDown(window, { key: "Escape" });
++    expect(screen.queryByRole("alertdialog")).toBeNull();
++    expect(onClose).not.toHaveBeenCalled();
++    expect(screen.getByRole("dialog", { name: "Client" })).toBeInTheDocument();
++  });
++
++  it("blocks saving when a required field is empty", () => {
++    const { onSave, onClose } = setup({ id: "2", name: "  " });
++    fireEvent.click(screen.getByRole("button", { name: "Save" }));
++    expect(onSave).not.toHaveBeenCalled();
++    expect(onClose).not.toHaveBeenCalled();
++    expect(toast.error).toHaveBeenCalledWith("Name is required");
++    expect(screen.getByLabelText(/Name/)).toHaveAttribute(
++      "aria-invalid",
++      "true",
++    );
++  });
++
++  it("saves, confirms with a toast and closes", () => {
++    const { onSave, onClose } = setup();
++    fireEvent.change(screen.getByLabelText(/Name/), {
++      target: { value: "Acme Co" },
++    });
++    fireEvent.click(screen.getByRole("button", { name: "Save" }));
++    expect(onSave).toHaveBeenCalledWith({ id: "1", name: "Acme Co" });
++    expect(toast.success).toHaveBeenCalledWith("Saved");
++    expect(onClose).toHaveBeenCalledTimes(1);
++  });
++});
+diff --git a/src/components/rv/Crud.tsx b/src/components/rv/Crud.tsx
+index 167e8c4..eeca9fe 100644
+--- a/src/components/rv/Crud.tsx
++++ b/src/components/rv/Crud.tsx
+@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
+ import { Upload, type LucideIcon } from "lucide-react";
+ import { toast } from "sonner";
+ import { Btn, F, Modal, Sel, SlideDrawer } from "@/components/rv/ui";
++import { ConfirmDialog } from "@/components/rv/ConfirmDialog";
+ import { fileToDataUrl } from "@/lib/store";
+ import { cn } from "@/lib/utils";
+ 
+@@ -17,6 +18,8 @@ export type Field<T> = {
+   allowCustom?: boolean;
+   customPlaceholder?: string;
+   wide?: boolean;
++  /** Blocks Save while empty and marks the field as required. */
++  required?: boolean;
+ };
+ 
+ export function EditModal<T extends { id: string }>({
+@@ -45,11 +48,22 @@ export function EditModal<T extends { id: string }>({
+   footerExtra?: (v: T, patch: (p: Partial<T>) => void) => ReactNode;
+ }) {
+   const [v, setV] = useState<T | null>(item);
++  const [confirmDiscard, setConfirmDiscard] = useState(false);
++  const [invalid, setInvalid] = useState<string | null>(null);
+   useEffect(() => {
+     setV(item);
++    setConfirmDiscard(false);
++    setInvalid(null);
+   }, [item]);
+ 
+   if (!item || !v) return null;
++  // Compare against the opened item so Cancel / Esc / backdrop taps never
++  // silently throw away typed changes.
++  const dirty = JSON.stringify(v) !== JSON.stringify(item);
++  const requestClose = () => {
++    if (dirty) setConfirmDiscard(true);
++    else onClose();
++  };
+   const resolvedFields = typeof fields === "function" ? fields(v) : fields;
+   const set = (k: string, x: unknown) => {
+     const rawNext = { ...v, [k]: x } as T;
+@@ -59,9 +73,24 @@ export function EditModal<T extends { id: string }>({
+   const formContent = (
+     <form
+       className="grid grid-cols-2 gap-3"
++      noValidate
+       onSubmit={(e) => {
+         e.preventDefault();
++        const missing = resolvedFields.find((f) => {
++          if (!f.required) return false;
++          const x = (v as Record<string, unknown>)[f.k];
++          return x == null || String(x).trim() === "";
++        });
++        if (missing) {
++          setInvalid(missing.k);
++          toast.error(`${missing.label} is required`);
++          document
++            .getElementById(`edit-field-${missing.k}`)
++            ?.focus({ preventScroll: false });
++          return;
++        }
+         onSave(v);
++        toast.success("Saved");
+         onClose();
+       }}
+     >
+@@ -70,7 +99,7 @@ export function EditModal<T extends { id: string }>({
+         return (
+           <F
+             key={f.k}
+-            label={f.label}
++            label={f.required ? `${f.label} *` : f.label}
+             className={
+               f.wide || f.type === "textarea" || f.type === "chips"
+                 ? "col-span-2"
+@@ -185,9 +214,16 @@ export function EditModal<T extends { id: string }>({
+               />
+             ) : (
+               <input
+-                className="field"
++                id={`edit-field-${f.k}`}
++                className={cn(
++                  "field",
++                  invalid === f.k &&
++                    "border-destructive ring-1 ring-destructive",
++                )}
+                 type={f.type ?? "text"}
+                 step="any"
++                required={f.required}
++                aria-invalid={invalid === f.k ? true : undefined}
+                 value={String(val ?? "")}
+                 onChange={(e) =>
+                   set(
+@@ -225,7 +261,7 @@ export function EditModal<T extends { id: string }>({
+           <span />
+         )}
+         <div className="flex gap-2">
+-          <Btn type="button" onClick={onClose}>
++          <Btn type="button" onClick={requestClose}>
+             Cancel
+           </Btn>
+           <Btn type="submit" variant="gold">
+@@ -236,24 +272,46 @@ export function EditModal<T extends { id: string }>({
+     </form>
+   );
+ 
++  const discardDialog = (
++    <ConfirmDialog
++      open={confirmDiscard}
++      title="Discard unsaved changes?"
++      description="What you typed in this form hasn't been saved yet."
++      confirmLabel="Discard"
++      cancelLabel="Keep editing"
++      destructive
++      onCancel={() => setConfirmDiscard(false)}
++      onConfirm={() => {
++        setConfirmDiscard(false);
++        onClose();
++      }}
++    />
++  );
++
+   if (presentation === "drawer") {
+     return (
+-      <SlideDrawer
+-        open
+-        title={title}
+-        subtitle={subtitle}
+-        side={side}
+-        onClose={onClose}
+-      >
+-        {formContent}
+-      </SlideDrawer>
++      <>
++        <SlideDrawer
++          open
++          title={title}
++          subtitle={subtitle}
++          side={side}
++          onClose={requestClose}
++        >
++          {formContent}
++        </SlideDrawer>
++        {discardDialog}
++      </>
+     );
+   }
+ 
+   return (
+-    <Modal open title={title} onClose={onClose}>
+-      {formContent}
+-    </Modal>
++    <>
++      <Modal open title={title} onClose={requestClose}>
++        {formContent}
++      </Modal>
++      {discardDialog}
++    </>
+   );
+ }
+ 
+diff --git a/src/components/rv/ui.tsx b/src/components/rv/ui.tsx
+index 30ddcf5..c7d9b2a 100644
+--- a/src/components/rv/ui.tsx
++++ b/src/components/rv/ui.tsx
+@@ -18,6 +18,7 @@ import {
+ } from "lucide-react";
+ import { MOTION_DURATIONS, MOTION_SPRINGS } from "@/lib/design-tokens";
+ import { cn } from "@/lib/utils";
++import { useDialogFocus } from "@/hooks/useDialogFocus";
+ 
+ export interface SlidingTabOption<T extends string> {
+   id: T;
+@@ -322,6 +323,9 @@ export function Modal({
+   children: ReactNode;
+   wide?: boolean;
+ }) {
++  const panelRef = useRef<HTMLDivElement>(null);
++  const titleId = useId();
++  useDialogFocus(panelRef, open);
+   useEffect(() => {
+     if (!open) return;
+     const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+@@ -335,17 +339,25 @@ export function Modal({
+       onClick={onClose}
+     >
+       <div
++        ref={panelRef}
++        role="dialog"
++        aria-modal="true"
++        aria-labelledby={titleId}
+         onClick={(e) => e.stopPropagation()}
+         className={cn(
+-          "max-h-[92dvh] w-full overflow-y-auto rounded-t-2xl border border-border bg-popover p-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl animate-in slide-in-from-bottom-8 sm:rounded-2xl sm:p-6",
++          "max-h-[92dvh] w-full overflow-y-auto rounded-t-2xl border border-border bg-popover p-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl outline-none animate-in slide-in-from-bottom-8 sm:rounded-2xl sm:p-6",
+           wide ? "sm:max-w-3xl" : "sm:max-w-lg",
+         )}
+       >
+         <div className="mb-4 flex items-center justify-between gap-2 border-b border-border pb-3">
+-          <h2 className="font-display text-lg font-semibold tracking-[-0.03em] sm:text-xl">
++          <h2
++            id={titleId}
++            className="font-display text-lg font-semibold tracking-[-0.03em] sm:text-xl"
++          >
+             {title}
+           </h2>
+           <button
++            type="button"
+             onClick={onClose}
+             className="grid h-11 w-11 place-items-center rounded-full bg-card text-muted-foreground hover:bg-surface-2 hover:text-foreground sm:h-9 sm:w-9"
+             aria-label="Close"
+@@ -480,6 +492,8 @@ export function SlideDrawer({
+   children: ReactNode;
+ }) {
+   const reduced = useReducedMotion();
++  const asideRef = useRef<HTMLElement>(null);
++  useDialogFocus(asideRef, open);
+ 
+   useEffect(() => {
+     if (!open) return;
+@@ -514,12 +528,13 @@ export function SlideDrawer({
+               className="fixed inset-0 bg-black/65 backdrop-blur-[2px]"
+             />
+             <m.aside
++              ref={asideRef}
+               initial={reduced ? false : { opacity: 0, x: xOffset }}
+               animate={{ opacity: 1, x: 0 }}
+               exit={reduced ? { opacity: 0 } : { opacity: 0, x: xOffset }}
+               transition={reduced ? { duration: 0.01 } : MOTION_SPRINGS.sheet}
+               className={cn(
+-                "relative z-10 mt-[env(safe-area-inset-top)] flex h-[calc(100dvh-env(safe-area-inset-top)-0.75rem)] w-full flex-col rounded-t-2xl border-t border-border bg-popover shadow-2xl sm:mt-0 sm:h-full sm:max-h-none sm:rounded-none sm:border-t-0 sm:pt-[env(safe-area-inset-top)]",
++                "relative z-10 mt-[env(safe-area-inset-top)] flex outline-none h-[calc(100dvh-env(safe-area-inset-top)-0.75rem)] w-full flex-col rounded-t-2xl border-t border-border bg-popover shadow-2xl sm:mt-0 sm:h-full sm:max-h-none sm:rounded-none sm:border-t-0 sm:pt-[env(safe-area-inset-top)]",
+                 widthClass,
+                 side === "left"
+                   ? "sm:border-r sm:border-border"
+diff --git a/src/hooks/useDialogFocus.ts b/src/hooks/useDialogFocus.ts
+new file mode 100644
+index 0000000..f7b3424
+--- /dev/null
++++ b/src/hooks/useDialogFocus.ts
+@@ -0,0 +1,51 @@
++import { useEffect, type RefObject } from "react";
++
++const FOCUSABLE =
++  'a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
++
++/**
++ * Basic dialog focus management for keyboard users:
++ * - moves focus into the dialog when it opens (onto the container itself, so
++ *   mobile keyboards are not summoned unexpectedly),
++ * - keeps Tab / Shift+Tab cycling inside the dialog,
++ * - returns focus to the element that opened it when it closes.
++ */
++export function useDialogFocus(
++  ref: RefObject<HTMLElement | null>,
++  active: boolean,
++) {
++  useEffect(() => {
++    if (!active) return;
++    const el = ref.current;
++    if (!el) return;
++    const opener = document.activeElement as HTMLElement | null;
++    if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
++    el.focus({ preventScroll: true });
++
++    const onKey = (e: KeyboardEvent) => {
++      if (e.key !== "Tab") return;
++      const nodes = Array.from(el.querySelectorAll<HTMLElement>(FOCUSABLE));
++      if (nodes.length === 0) {
++        e.preventDefault();
++        return;
++      }
++      const first = nodes[0]!;
++      const last = nodes[nodes.length - 1]!;
++      const current = document.activeElement;
++      if (e.shiftKey && (current === first || current === el)) {
++        e.preventDefault();
++        last.focus();
++      } else if (!e.shiftKey && current === last) {
++        e.preventDefault();
++        first.focus();
++      }
++    };
++    el.addEventListener("keydown", onKey);
++    return () => {
++      el.removeEventListener("keydown", onKey);
++      if (opener && document.contains(opener)) {
++        opener.focus({ preventScroll: true });
++      }
++    };
++  }, [ref, active]);
++}
+diff --git a/src/routes/clients.tsx b/src/routes/clients.tsx
+index fe01cc8..3d54c9b 100644
+--- a/src/routes/clients.tsx
++++ b/src/routes/clients.tsx
+@@ -9,10 +9,11 @@ import {
+   List,
+   Plus,
+   Search,
++  Users,
++  X,
+ } from "lucide-react";
+ import {
+   Btn,
+-  Empty,
+   Glass,
+   PageHeader,
+   Pill,
+@@ -20,6 +21,7 @@ import {
+   Stat,
+ } from "@/components/rv/ui";
+ import { EditModal, nextCode, upsert, type Field } from "@/components/rv/Crud";
++import { EmptyState } from "@/components/rv/Skeletons";
+ import {
+   EditLayoutButton,
+   EditableBentoGrid,
+@@ -74,7 +76,7 @@ const fields: Field<Client>[] = [
+     type: "image",
+     wide: true,
+   },
+-  { k: "name", label: "Business name", wide: true },
++  { k: "name", label: "Business name", wide: true, required: true },
+   { k: "contact", label: "Contact person" },
+   { k: "position", label: "Position / job title" },
+   { k: "industry", label: "Industry" },
+@@ -155,23 +157,26 @@ function Page() {
+     [db],
+   );
+ 
+-  const blank = (): Client => ({
+-    id: uid(),
+-    code: nextCode(
+-      "RVD-",
+-      db.clients.map((c) => c.code),
+-    ),
+-    name: "",
+-    type: "SME",
+-    industry: "",
+-    contact: "",
+-    email: "",
+-    telegram: "",
+-    phone: "",
+-    source: "Referral",
+-    status: "Lead",
+-    notes: "",
+-  });
++  const blank = useCallback(
++    (): Client => ({
++      id: uid(),
++      code: nextCode(
++        "RVD-",
++        db.clients.map((c) => c.code),
++      ),
++      name: "",
++      type: "SME",
++      industry: "",
++      contact: "",
++      email: "",
++      telegram: "",
++      phone: "",
++      source: "Referral",
++      status: "Lead",
++      notes: "",
++    }),
++    [db.clients],
++  );
+ 
+   const widgets = useMemo<BentoWidgetDef[]>(
+     () => [
+@@ -224,16 +229,37 @@ function Page() {
+           <Glass delay={180}>
+             <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+               <div className="relative flex-1">
+-                <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
++                <Search
++                  aria-hidden="true"
++                  className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground"
++                />
+                 <input
+-                  className="field pl-9"
+-                  placeholder="Search clients"
++                  type="search"
++                  aria-label="Search clients"
++                  className="field pl-9 pr-10 [&::-webkit-search-cancel-button]:hidden"
++                  placeholder="Search name, contact, code, phone…"
+                   value={q}
+                   onChange={(e) => {
+                     setQ(e.target.value);
+                     setShowAll(false);
+                   }}
++                  onKeyDown={(e) => {
++                    if (e.key === "Escape" && q) {
++                      e.stopPropagation();
++                      setQ("");
++                    }
++                  }}
+                 />
++                {q ? (
++                  <button
++                    type="button"
++                    aria-label="Clear search"
++                    onClick={() => setQ("")}
++                    className="absolute right-1 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-full text-muted-foreground hover:text-foreground"
++                  >
++                    <X className="h-4 w-4" />
++                  </button>
++                ) : null}
+               </div>
+               <SlidingTabs
+                 size="xs"
+@@ -246,8 +272,32 @@ function Page() {
+                 ]}
+               />
+             </div>
++            <p className="sr-only" role="status" aria-live="polite">
++              {debouncedQ
++                ? `${rows.length} ${rows.length === 1 ? "client matches" : "clients match"} your search`
++                : ""}
++            </p>
+             {rows.length === 0 ? (
+-              <Empty>No clients yet.</Empty>
++              db.clients.length === 0 ? (
++                <EmptyState
++                  icon={Users}
++                  title="No clients yet"
++                  description="Add your first client to start quotations, invoices and projects."
++                  action={
++                    <Btn variant="gold" onClick={() => setEdit(blank())}>
++                      <Plus className="h-4 w-4" />
++                      New client
++                    </Btn>
++                  }
++                />
++              ) : (
++                <EmptyState
++                  icon={Search}
++                  title={`No clients match “${q.trim()}”`}
++                  description="Check the spelling, or try a code, phone number or contact name."
++                  action={<Btn onClick={() => setQ("")}>Clear search</Btn>}
++                />
++              )
+             ) : (
+               <>
+                 {viewMode === "grid" ? (
+@@ -493,6 +543,8 @@ function Page() {
+     [
+       db,
+       q,
++      debouncedQ,
++      blank,
+       viewMode,
+       rows,
+       visibleRows,
+diff --git a/src/routes/studio.tsx b/src/routes/studio.tsx
+index 8531a31..03b6bb6 100644
+--- a/src/routes/studio.tsx
++++ b/src/routes/studio.tsx
+@@ -23,6 +23,7 @@ import {
+   SlidingTabs,
+   Stat,
+ } from "@/components/rv/ui";
++import { ConfirmDialog } from "@/components/rv/ConfirmDialog";
+ import { EditModal, upsert, type Field } from "@/components/rv/Crud";
+ import {
+   AnimatedNumber,
+@@ -234,6 +235,10 @@ function StudioDashboard() {
+     "invoicesSummary",
+   ]);
+   const { tabs, addTab, removeTab } = useDashboardTabs();
++  const [tabToDelete, setTabToDelete] = useState<{
++    id: string;
++    label: string;
++  } | null>(null);
+ 
+   const s = useMemo(() => cashFlowSeries(db, range), [db, range]);
+   const rangeMeta =
+@@ -1354,10 +1359,7 @@ function StudioDashboard() {
+               <button
+                 type="button"
+                 aria-label={`Delete tab ${tab.label}`}
+-                onClick={() => {
+-                  removeTab(tab.id);
+-                  if (activeTab === tab.id) setActiveTab("overview");
+-                }}
++                onClick={() => setTabToDelete({ id: tab.id, label: tab.label })}
+                 className={cn(
+                   "mr-1.5 rounded-full p-1 transition-colors",
+                   activeTab === tab.id
+@@ -1623,6 +1625,20 @@ function StudioDashboard() {
+           </div>
+         </form>
+       </SlideDrawer>
++      <ConfirmDialog
++        open={tabToDelete !== null}
++        title={`Delete tab “${tabToDelete?.label ?? ""}”?`}
++        description="This removes the custom tab and its widget layout. Your clients, projects and money records are not affected."
++        confirmLabel="Delete tab"
++        destructive
++        onCancel={() => setTabToDelete(null)}
++        onConfirm={() => {
++          if (!tabToDelete) return;
++          removeTab(tabToDelete.id);
++          if (activeTab === tabToDelete.id) setActiveTab("overview");
++          setTabToDelete(null);
++        }}
++      />
+     </>
+   );
+ }
+diff --git a/src/styles.css b/src/styles.css
+index 3dfc087..a5b27bc 100644
+--- a/src/styles.css
++++ b/src/styles.css
+@@ -838,8 +838,32 @@
+   .paper {
+     box-shadow: none !important;
+     margin: 0 !important;
++    /* 1mm under A4 height: avoids a blank trailing page from sub-pixel overflow */
++    min-height: 296mm;
+     page-break-after: always;
+     break-after: page;
++    -webkit-print-color-adjust: exact;
++    print-color-adjust: exact;
++  }
++  /* No empty page after the last sheet */
++  .paper:last-child {
++    page-break-after: auto;
++    break-after: auto;
++  }
++  /* Repeat table headers on every page and never split a line item */
++  .paper thead {
++    display: table-header-group;
++  }
++  .paper tr,
++  .paper .avoid-break,
++  .paper img {
++    break-inside: avoid;
++    page-break-inside: avoid;
++  }
++  /* Toasts, PWA prompts and other fixed overlays must never reach paper */
++  [data-sonner-toaster],
++  [data-sonner-toast] {
++    display: none !important;
+   }
+ }
+ 
+-- 
+2.43.0
+
+
+From d92b20cca54e7dcd3c2d92bff5d64d630696ffbe Mon Sep 17 00:00:00 2001
+From: Claude <claude@example.com>
+Date: Thu, 3 Dec 2026 02:26:17 +0000
+Subject: [PATCH 2/2] UX: invoice list search/no-match state, filter
+ aria-pressed, unsaved-draft leave guard
+
+---
+ src/components/rv/ui.tsx    |  1 +
+ src/routes/invoices.$id.tsx | 39 ++++++++++++++++++++++++---
+ src/routes/invoices.tsx     | 54 ++++++++++++++++++++++++++-----------
+ 3 files changed, 76 insertions(+), 18 deletions(-)
+
+diff --git a/src/components/rv/ui.tsx b/src/components/rv/ui.tsx
+index c7d9b2a..ffdad1c 100644
+--- a/src/components/rv/ui.tsx
++++ b/src/components/rv/ui.tsx
+@@ -153,6 +153,7 @@ export function SlidingTabs<T extends string>({
+             showTip={hideLabel}
+             onClick={() => onChange(opt.id)}
+             aria-label={opt.label}
++            aria-pressed={active}
+             title={hideLabel ? undefined : opt.label}
+             className={cn(
+               "relative inline-flex min-h-[36px] shrink-0 items-center justify-center whitespace-nowrap rounded-full font-medium tracking-[-0.01em] transition-colors duration-150 active:scale-[0.97] sm:min-h-0",
+diff --git a/src/routes/invoices.$id.tsx b/src/routes/invoices.$id.tsx
+index f6f8c3a..b206223 100644
+--- a/src/routes/invoices.$id.tsx
++++ b/src/routes/invoices.$id.tsx
+@@ -1,4 +1,9 @@
+-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
++import {
++  createFileRoute,
++  Link,
++  useBlocker,
++  useNavigate,
++} from "@tanstack/react-router";
+ import { useEffect, useMemo, useRef, useState } from "react";
+ import { toast } from "sonner";
+ import {
+@@ -116,6 +121,7 @@ import {
+   lineTotal,
+ } from "@/lib/store";
+ import { showUndoToast } from "@/lib/undo";
++import { ConfirmDialog } from "@/components/rv/ConfirmDialog";
+ import { cn } from "@/lib/utils";
+ 
+ export const Route = createFileRoute("/invoices/$id")({
+@@ -300,6 +306,22 @@ function Editor() {
+     window.addEventListener("beforeunload", warn);
+     return () => window.removeEventListener("beforeunload", warn);
+   }, [dirty]);
++  // Guard in-app navigation (Back, sidebar, browser back) as well as tab close.
++  // Flows that save or delete first set `skipLeaveGuardRef` so they never prompt.
++  const dirtyRef = useRef(dirty);
++  dirtyRef.current = dirty;
++  const skipLeaveGuardRef = useRef(false);
++  const allowLeave = () => {
++    skipLeaveGuardRef.current = true;
++    window.setTimeout(() => {
++      skipLeaveGuardRef.current = false;
++    }, 800);
++  };
++  const leaveBlocker = useBlocker({
++    shouldBlockFn: () => dirtyRef.current && !skipLeaveGuardRef.current,
++    enableBeforeUnload: false,
++    withResolver: true,
++  });
+   const up = (p: Partial<Invoice>) => setDraft((d) => ({ ...d, ...p }));
+   const upItem = (iid: string, p: Partial<Item>) =>
+     setDraft((d) => ({
+@@ -329,8 +351,8 @@ function Editor() {
+     }
+     const saved = getDB().invoices.find((i) => i.id === inv.id) ?? inv;
+     setDraft(saved);
+-    if (isNew)
+-      nav({ to: "/invoices/$id", params: { id: inv.id }, replace: true });
++    if (isNew) allowLeave();
++    nav({ to: "/invoices/$id", params: { id: inv.id }, replace: true });
+     return saved;
+   };
+ 
+@@ -703,6 +725,7 @@ function Editor() {
+       },
+       { variant: "success" },
+     );
++    allowLeave();
+     nav({ to: "/invoices" });
+   };
+ 
+@@ -2969,6 +2992,16 @@ function Editor() {
+         onClose={() => setNewClient(false)}
+         onCreated={(cid) => up({ clientId: cid, projectId: "" })}
+       />
++      <ConfirmDialog
++        open={leaveBlocker.status === "blocked"}
++        title="Leave without saving?"
++        description="This document has unsaved changes that will be lost if you leave."
++        confirmLabel="Leave"
++        cancelLabel="Stay and keep editing"
++        destructive
++        onCancel={() => leaveBlocker.reset?.()}
++        onConfirm={() => leaveBlocker.proceed?.()}
++      />
+     </>
+   );
+ }
+diff --git a/src/routes/invoices.tsx b/src/routes/invoices.tsx
+index 7e4a878..9762560 100644
+--- a/src/routes/invoices.tsx
++++ b/src/routes/invoices.tsx
+@@ -17,10 +17,10 @@ import {
+   List,
+   Plus,
+   Search,
++  X,
+ } from "lucide-react";
+ import {
+   Btn,
+-  Empty,
+   Glass,
+   PageHeader,
+   Pill,
+@@ -344,16 +344,37 @@ function Invoices() {
+           <Glass delay={120}>
+             <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center">
+               <div className="relative flex-1">
+-                <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
++                <Search
++                  aria-hidden="true"
++                  className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground"
++                />
+                 <input
+-                  className="field pl-9"
++                  type="search"
++                  aria-label="Search documents by number or client"
++                  className="field pl-9 pr-10 [&::-webkit-search-cancel-button]:hidden"
+                   placeholder="Search number or client"
+                   value={q}
+                   onChange={(e) => {
+                     setQ(e.target.value);
+                     setShowAll(false);
+                   }}
++                  onKeyDown={(e) => {
++                    if (e.key === "Escape" && q) {
++                      e.stopPropagation();
++                      setQ("");
++                    }
++                  }}
+                 />
++                {q ? (
++                  <button
++                    type="button"
++                    aria-label="Clear search"
++                    onClick={() => setQ("")}
++                    className="absolute right-1 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-full text-muted-foreground hover:text-foreground"
++                  >
++                    <X className="h-4 w-4" />
++                  </button>
++                ) : null}
+               </div>
+               <div className="flex flex-wrap items-center justify-end gap-2">
+                 <SlidingTabs
+@@ -392,6 +413,11 @@ function Invoices() {
+                 />
+               </div>
+             </div>
++            <p className="sr-only" role="status" aria-live="polite">
++              {q.trim() || f !== "All"
++                ? `${rows.length} ${rows.length === 1 ? "document" : "documents"} shown`
++                : ""}
++            </p>
+             {db.invoices.length === 0 ? (
+               <EmptyState
+                 icon={FileText}
+@@ -420,25 +446,23 @@ function Invoices() {
+                 }
+               />
+             ) : rows.length === 0 ? (
+-              <Empty>
+-                <span>No documents match the current filters.</span>
+-                {(f !== "All" ||
+-                  kind !== "All documents" ||
+-                  q.trim() !== "") && (
+-                  <button
+-                    type="button"
++              <EmptyState
++                icon={Search}
++                title="No documents match"
++                description="Nothing fits the current search and filters."
++                action={
++                  <Btn
+                     onClick={() => {
+                       setQ("");
+                       setF("All");
+                       setKind("All documents");
+                       setShowAll(false);
+                     }}
+-                    className="ml-2 font-medium text-primary underline-offset-2 hover:underline"
+                   >
+-                    Clear filters
+-                  </button>
+-                )}
+-              </Empty>
++                    Clear search &amp; filters
++                  </Btn>
++                }
++              />
+             ) : viewMode === "board" ? (
+               <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+                 {(
+-- 
+2.43.0
+
