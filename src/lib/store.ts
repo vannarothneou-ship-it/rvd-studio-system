@@ -1277,6 +1277,9 @@ export function saveExpense(db: DB, expense: Expense): DB {
     throw new Error("Expense amount is outside the supported range.");
   }
   const normalizedAmount = normalizeMajorAmount(expense.amount, expense.currency);
+  if (normalizedAmount <= 0) {
+    throw new Error("Expense amount must be at least one minor currency unit.");
+  }
   if (!Number.isSafeInteger(toMinorUnits(normalizedAmount, expense.currency))) {
     throw new Error("Expense amount is outside the supported range.");
   }
