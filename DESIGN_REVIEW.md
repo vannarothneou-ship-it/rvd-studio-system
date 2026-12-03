@@ -9,6 +9,7 @@
 RothVan should feel like a focused creative-studio operating system: editorial, calm, precise, and dependable. The product should communicate the quality of a professional design studio—not the visual language of a generic AI dashboard.
 
 The strongest direction is **Editorial Studio OS**:
+
 - A warm, restrained workspace with clear typographic hierarchy and generous whitespace.
 - One primary accent color used for actions and selected states, not every panel.
 - Financial data presented with accounting clarity and consistent number alignment.
@@ -94,15 +95,15 @@ These are design targets for implementation, not claims that the current app alr
 
 ## 3. Information architecture
 
-| Destination | Primary question | Content |
-|---|---|---|
-| Today | What needs my attention now? | Priority tasks, next events, overdue items, compact money snapshot, quick add |
-| Calendar | What is happening and when? | Unified personal, studio, and work schedule |
-| Money | What came in, what went out, and what is due? | Personal / Studio / All scope, accounts, transactions, invoices, budgets, reports |
-| Projects | What is the status of my design work? | Active projects, milestones, deliverables, project files, client context |
-| Studio | Who do I work with and what do I sell? | Clients, services, quotations, agreements, invoices, delivery notes |
-| Work | What do I need to track for external/full-time work? | Work tasks and portfolio/case studies, clearly separated from studio client work |
-| More | Where are the supporting tools? | Notes, reminders, settings, backup, integrations |
+| Destination | Primary question                                     | Content                                                                           |
+| ----------- | ---------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Today       | What needs my attention now?                         | Priority tasks, next events, overdue items, compact money snapshot, quick add     |
+| Calendar    | What is happening and when?                          | Unified personal, studio, and work schedule                                       |
+| Money       | What came in, what went out, and what is due?        | Personal / Studio / All scope, accounts, transactions, invoices, budgets, reports |
+| Projects    | What is the status of my design work?                | Active projects, milestones, deliverables, project files, client context          |
+| Studio      | Who do I work with and what do I sell?               | Clients, services, quotations, agreements, invoices, delivery notes               |
+| Work        | What do I need to track for external/full-time work? | Work tasks and portfolio/case studies, clearly separated from studio client work  |
+| More        | Where are the supporting tools?                      | Notes, reminders, settings, backup, integrations                                  |
 
 Avoid duplicating the same financial KPI or calendar widget on several pages. A shared data component may appear in more than one context only when its purpose and density are adapted to that context.
 
@@ -120,33 +121,39 @@ Avoid duplicating the same financial KPI or calendar widget on several pages. A 
 ## 5. Implementation order
 
 ### P0 — Correctness before polish
+
 - Fix and test the ledger mutation issue documented in this branch: the updater was applied once in `onMutate` and again in `mutationFn`, which can duplicate non-idempotent changes.
 - Confirm persistence, rollback behavior, and concurrent mutation behavior.
 - Collect the actual user-visible error message, route, browser/device, and reproduction steps before claiming other runtime errors are resolved.
 
 ### P1 — Design foundations
+
 - Create shared tokens for canvas, text, borders, accent, status, spacing, radii, type, and elevation.
 - Normalize shared primitives: page header, section header, button hierarchy, field, filter, table/list row, drawer, empty state, and status.
 - Keep light/dark themes and Khmer fallback consistent.
 
 ### P2 — Rebuild Today
+
 - Lead with one “Needs attention” list and next event.
 - Keep a compact money snapshot with a direct link to Money.
 - Reduce or remove duplicated charts and Bento widgets from the first viewport.
 - Keep quick-add actions to the few most common tasks; place secondary actions in the command palette.
 
 ### P3 — Unify domain workflows
+
 - Money: one route, scope switch, consistent ledger and reports.
 - Projects: strong list/board views with mobile cards and clear project detail.
 - Studio: client → project → service → quote → agreement → invoice → payment → delivery.
 - Calendar: one source of schedule truth across contexts.
 
 ### P4 — AI integration
+
 - Use plain language, contextual actions, evidence, and a visible approval boundary.
 - Keep deterministic finance calculations outside the language model.
 - Test ambiguous inputs, missing data, duplicate requests, and failed writes.
 
 ### P5 — Quality gate
+
 - Run lint, TypeScript, unit tests, production build, and route smoke tests.
 - Test 320px, 390px, tablet, and desktop layouts; keyboard-only navigation; reduced motion; light/dark; English/Khmer.
 - Verify real workflows with persisted data and a fresh reload.

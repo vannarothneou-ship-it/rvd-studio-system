@@ -63,7 +63,7 @@ Click counts were originally measured from Home (`/`) during Phase 0. Verdicts: 
 | `localStorage`  | `rothvan-studio-pre-restore`                                                              | Snapshot saved automatically right before backup import so user can roll back                                                                                                                                                                                                         | `src/lib/store.ts`, `src/routes/settings.tsx`           |
 | `localStorage`  | `rv-theme`                                                                                | `"light"` / `"dark"` UI theme preference                                                                                                                                                                                                                                              | `src/components/rv/Shell.tsx`                           |
 | `localStorage`  | `rv-hide-bal`                                                                             | Balance privacy blur toggle (`"1"` / `"0"`) — **only read on `/`!**                                                                                                                                                                                                                   | `src/routes/index.tsx`                                  |
-| `localStorage`  | `rv-cal-holidays-v1`                                                                      | KH holiday / ថ្ងៃសីល / popular day toggle flags                                                                                                                                                                                                                                         | `DashboardCalendar.tsx` **AND** `WorkTasksCalendar.tsx` |
+| `localStorage`  | `rv-cal-holidays-v1`                                                                      | KH holiday / ថ្ងៃសីល / popular day toggle flags                                                                                                                                                                                                                                       | `DashboardCalendar.tsx` **AND** `WorkTasksCalendar.tsx` |
 | `localStorage`  | `rv-project-boards-v1`                                                                    | Custom Kanban board columns/visibility                                                                                                                                                                                                                                                | `src/routes/projects.tsx`                               |
 | `localStorage`  | `rv-bento-layouts-v1`, `rv-bento-autofill-v1`, `rv-bento-learned-v1`, `rv-custom-tabs-v1` | Widget grid spans, autofill flags, learned choices, custom Studio tabs                                                                                                                                                                                                                | `src/components/rv/BentoGrid.tsx`                       |
 | `IndexedDB`     | `rv-design-media-v1` (`blobs` objectStore)                                                | Large base64/dataURL design images, attachments, and PDFs referenced by `DesignMedia.id` in `projects`, `workTasks`, `reminders`                                                                                                                                                      | `src/lib/media-store.ts`                                |
@@ -149,10 +149,10 @@ Measured from production build output (`.output/public/assets/` before and verif
 5. **Removed dead code/assets:** Deleted unused `src/hooks/use-mobile.tsx` (`0` imports), duplicate root `favicon.ico` (canonical icon is `public/favicon.ico`), and outdated root `roadmap.md`.
 6. **Documentation & Env Config:** Updated `.env.example` (`GEMINI_API_KEY`, `APP_URL`, optional `SCAN_API_TOKEN`) and rewrote `README.md` with accurate setup, env vars, scripts, Vercel deploy instructions, and folder map.
 
-
 ---
 
 ## 7. Phase 9 — Independent Architecture Review & Super-App Direction
+
 **Review date:** 2026-11-29  
 **Review basis:** Repository source, README, package manifest, latest commit, existing audit, and GitHub commit status. This is a source review, not a full live-device QA sign-off.
 
@@ -209,16 +209,16 @@ Do not run Supabase and Firebase as competing primary databases. Choose one cano
 
 ### 7.5 Useful integrations — prioritized
 
-| Integration | Purpose | Priority |
-|---|---|---|
-| Supabase Auth + PostgreSQL + RLS | User identity, relational cloud database and secure data access | P0 |
-| Supabase Storage | Shared documents, receipts, logos and design attachments | P0 |
-| Google Gemini API | Existing OCR and AI assistant; structured extraction and tool calling | P0 |
-| Google Calendar API | Optional two-way calendar/event synchronization | P1 |
-| Google Drive API | Optional user-controlled archive/backup of deliverables and documents | P1 |
-| Telegram Bot API | Existing reminder delivery; secure it before enabling broadly | P1 |
-| Bakong KHQR / payment verification | Optional payment status reconciliation, only with approved merchant/API access and server-side verification | P2 |
-| Email provider (Resend or equivalent) | Invoice, quotation and reminder email delivery with delivery logs | P2 |
+| Integration                           | Purpose                                                                                                     | Priority |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------- | -------- |
+| Supabase Auth + PostgreSQL + RLS      | User identity, relational cloud database and secure data access                                             | P0       |
+| Supabase Storage                      | Shared documents, receipts, logos and design attachments                                                    | P0       |
+| Google Gemini API                     | Existing OCR and AI assistant; structured extraction and tool calling                                       | P0       |
+| Google Calendar API                   | Optional two-way calendar/event synchronization                                                             | P1       |
+| Google Drive API                      | Optional user-controlled archive/backup of deliverables and documents                                       | P1       |
+| Telegram Bot API                      | Existing reminder delivery; secure it before enabling broadly                                               | P1       |
+| Bakong KHQR / payment verification    | Optional payment status reconciliation, only with approved merchant/API access and server-side verification | P2       |
+| Email provider (Resend or equivalent) | Invoice, quotation and reminder email delivery with delivery logs                                           | P2       |
 
 Keep the current ICS subscription as a low-friction calendar export even if Google Calendar integration is later added. Do not add integrations without a concrete workflow, permission model, error handling and test plan.
 
@@ -227,6 +227,7 @@ Keep the current ICS subscription as a low-friction calendar export even if Goog
 Design for a professional creative-agency operating system, not a generic admin template.
 
 **Primary navigation**
+
 - Today
 - Calendar
 - Money
@@ -234,6 +235,7 @@ Design for a professional creative-agency operating system, not a generic admin 
 - More
 
 **Global controls**
+
 - Global search / command palette
 - Universal quick-add
 - Personal / Studio scope switch
@@ -242,6 +244,7 @@ Design for a professional creative-agency operating system, not a generic admin 
 - Sync status and profile/settings
 
 **Workflow principles**
+
 - One primary action per screen.
 - Keep the most frequent task within one or two meaningful actions.
 - Preserve context when opening a drawer or detail editor.
@@ -272,6 +275,7 @@ Design for a professional creative-agency operating system, not a generic admin 
 Do not call a phase complete because the screen looks finished.
 
 For each workflow, test:
+
 - Create, read, update, delete/archive and undo.
 - Validation, empty, loading, success, failure and retry states.
 - Persistence after reload and browser restart.
@@ -283,6 +287,7 @@ For each workflow, test:
 - API authorization, invalid input, quota, timeout and secret exposure.
 
 Critical workflows to cover:
+
 1. Create client → create project → add service → quotation → agreement → invoice → partial/full payment → delivery note.
 2. Add personal/studio income and expenses → transfer → budgets → financial dashboard → monthly report.
 3. Create task → assign project → set deadline → calendar → completion.
@@ -355,6 +360,7 @@ Acceptance: a record created on one authenticated device becomes available on an
 ### PHASE 2 — ONE CONNECTED BUSINESS DATA MODEL
 
 Define clear relationships:
+
 - Client → Projects → Tasks
 - Client → Quotations → Agreements → Invoices → Payments
 - Project → Services → Deliverables → Files
@@ -372,6 +378,7 @@ Build a single assistant interface accessible from all modules.
 The assistant must understand the current page, selected record, current workspace scope, authenticated user permissions and relevant database context.
 
 Provide typed tools grouped into:
+
 - Read: search clients, projects, documents, transactions, payments, tasks, calendar and reports.
 - Prepare: draft quotations, invoices, messages, project plans and reports.
 - Propose: create or update supported records as validated proposals.
@@ -379,6 +386,7 @@ Provide typed tools grouped into:
 - Verify: read the saved record back and report the actual outcome.
 
 AI safety requirements:
+
 - Use Zod schemas for all inputs and outputs.
 - Never trust model-generated IDs or authorization claims.
 - Resolve relationships through the database.
@@ -395,6 +403,7 @@ Use Gemini structured output and function calling. Keep model configuration cent
 ### PHASE 4 — UX/UI REDESIGN
 
 Adopt a consistent design system:
+
 - Professional, calm, premium creative-agency visual language.
 - Consistent typography, spacing, color, elevation, borders, iconography and component states.
 - Responsive layouts for mobile, tablet and desktop.
@@ -406,6 +415,7 @@ Adopt a consistent design system:
 - Accessible focus, keyboard navigation, contrast and touch targets.
 
 Reduce clicks by:
+
 - Making common actions directly available from the relevant list/card.
 - Reusing current client/project context when creating related records.
 - Prefilling safe defaults.
@@ -418,6 +428,7 @@ Do not hide essential actions in excessive menus or sacrifice clarity for fewer 
 ### PHASE 5 — MOTION AND INTERACTION
 
 Use the existing Motion library consistently:
+
 - Short, purposeful page transitions.
 - Smooth drawer, modal and tab transitions.
 - Subtle hover, pressed, focus and selection feedback.
@@ -456,6 +467,7 @@ Target: fast perceived interaction, stable layouts and measurable improvements�
 ### PHASE 8 — FULL QA AND RELEASE
 
 Build automated tests for:
+
 - All CRUD workflows.
 - Finance arithmetic, FX snapshots, KHR integer precision and account transfers.
 - Document conversion and partial payments.
@@ -469,6 +481,7 @@ Build automated tests for:
 - API security, malformed input, quotas and error handling.
 
 Run:
+
 ```bash
 bun install
 bun run lint
@@ -482,6 +495,7 @@ Fix failures before proceeding. Test critical workflows on real mobile browsers 
 ### REQUIRED DELIVERY REPORT
 
 At the end of every phase, report:
+
 1. What changed.
 2. Files changed.
 3. Features completed.
@@ -504,7 +518,6 @@ A user should be able to manage a client, project, quotation, invoice, payment, 
 The AI should understand the connected business data, but the database remains the source of truth.
 
 Prioritize correctness, simplicity, security, responsiveness and measurable performance over visual novelty or feature count.
-
 
 ---
 
@@ -529,13 +542,15 @@ Supabase is the canonical cloud source of truth. Dexie remains the offline-first
 “Auto” means the assistant may execute only explicitly allowlisted, low-risk, reversible actions after server-side validation. It does not mean unrestricted authority over the business.
 
 **May execute automatically after validation:**
+
 - Create a draft task, note, reminder or calendar item.
-- Categorize a transaction as a *suggestion* without changing a reconciled ledger record.
+- Categorize a transaction as a _suggestion_ without changing a reconciled ledger record.
 - Prepare a draft quotation, invoice, email or report without sending or issuing it.
 - Update non-financial descriptive metadata such as a task title or project note.
 - Mark an assistant-created reminder complete, where reversible.
 
 **Must ask for explicit owner confirmation before execution:**
+
 - Create, edit, void or delete a posted financial transaction.
 - Record or reconcile a payment, change account balances, perform a transfer or alter an FX rate.
 - Issue, send, approve or materially change an invoice, quotation, agreement or other external document.
@@ -545,6 +560,7 @@ Supabase is the canonical cloud source of truth. Dexie remains the offline-first
 - Perform any action with uncertain target, amount, recipient, date, currency or material consequence.
 
 **Always enforced:**
+
 1. Tool permissions are enforced by the server, never by prompt instructions alone.
 2. The model cannot grant itself permissions or supply trusted owner IDs.
 3. Every tool has a strict Zod input schema, allowlisted operation and bounded scope.
@@ -559,6 +575,7 @@ Supabase is the canonical cloud source of truth. Dexie remains the offline-first
 ### 9.3 Refined delivery sequence
 
 **P0 — Stabilize and protect existing data**
+
 - Inventory all routes, entities, local persistence paths and integrations.
 - Fix swallowed persistence errors and make save failures visible.
 - Add/verify backups and a tested restore procedure before schema migration.
@@ -566,6 +583,7 @@ Supabase is the canonical cloud source of truth. Dexie remains the offline-first
 - Capture baseline lint, typecheck, test, build and production performance results.
 
 **P1 — Supabase single-owner foundation**
+
 - Configure Supabase project, Auth and owner account.
 - Add migrations and typed schema for current business entities.
 - Add `owner_id`, foreign keys, indexes, constraints and RLS policies.
@@ -575,6 +593,7 @@ Supabase is the canonical cloud source of truth. Dexie remains the offline-first
 - Do not migrate all production data until backup, dry-run, row counts and reconciliation are verified.
 
 **P2 — Offline-first synchronization**
+
 - Implement outbox/inbox, stable IDs, idempotency, revisions, tombstones and conflict resolution.
 - Add sync states and retry controls.
 - Synchronize attachment metadata and Storage objects safely.
@@ -582,12 +601,14 @@ Supabase is the canonical cloud source of truth. Dexie remains the offline-first
 - Verify local and cloud record counts and financial totals after migration.
 
 **P3 — Unified domain workflows**
+
 - Connect clients, services, projects, tasks, quotations, agreements, invoices, payments, accounts, transactions, budgets, calendar and files through stable foreign keys.
 - Centralize calculations and shared selectors.
 - Ensure dashboard and reports read the same canonical domain logic.
 - Add workflow-level tests for client-to-payment and expense-to-report journeys.
 
 **P4 — AI assistant with guarded autonomy**
+
 - Centralize Gemini tools and context.
 - Add server-side owner authorization, per-tool permissions, Zod validation, audit logging and idempotency.
 - Implement the low-risk automatic-action allowlist.
@@ -596,6 +617,7 @@ Supabase is the canonical cloud source of truth. Dexie remains the offline-first
 - Test prompt injection, invalid tool arguments, cross-owner ID attempts, duplicate calls, timeouts and partial failures.
 
 **P5 — UX/UI and interaction refinement**
+
 - Consolidate navigation into Today, Calendar, Money, Projects and More.
 - Add global search, quick-add, AI entry point and sync status.
 - Optimize frequent owner workflows and contextual defaults.
@@ -603,6 +625,7 @@ Supabase is the canonical cloud source of truth. Dexie remains the offline-first
 - Add purposeful Motion transitions, reduced-motion support and accessible interaction states.
 
 **P6 — Performance and release hardening**
+
 - Lazy-load heavy routes and tools; profile production bundles.
 - Add query invalidation, cancellation, bounded retries and list virtualization where justified.
 - Test desktop and real mobile browsers, offline mode and poor connectivity.
@@ -611,6 +634,7 @@ Supabase is the canonical cloud source of truth. Dexie remains the offline-first
 ### 9.4 Owner-focused acceptance criteria
 
 The first release is accepted only when:
+
 - The owner can sign in securely and access only their own cloud records.
 - Existing local data can be backed up, migrated and reconciled without loss.
 - A record created offline syncs after reconnection without duplication.
