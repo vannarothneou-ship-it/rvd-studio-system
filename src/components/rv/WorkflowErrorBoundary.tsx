@@ -24,13 +24,13 @@ export class WorkflowComponentBoundary extends Component<
   WorkflowBoundaryProps,
   WorkflowBoundaryState
 > {
-  state: WorkflowBoundaryState = { hasError: false };
+  override state: WorkflowBoundaryState = { hasError: false };
 
   static getDerivedStateFromError(): WorkflowBoundaryState {
     return { hasError: true };
   }
 
-  componentDidCatch(error: Error, _info: ErrorInfo) {
+  override componentDidCatch(error: Error, _info: ErrorInfo) {
     reportLovableError(error, { boundary: this.props.name });
   }
 
@@ -38,7 +38,7 @@ export class WorkflowComponentBoundary extends Component<
     this.setState({ hasError: false });
   };
 
-  render() {
+  override render() {
     if (!this.state.hasError) return this.props.children;
 
     return (

@@ -28,7 +28,7 @@ export function reviewExpenseAttribution(db: DB): ExpenseAttributionIssue[] {
         : "unlinked";
       if (!kind) return [];
 
-      const text = \` \${expense.description} \${expense.vendor} \`.toLowerCase();
+      const text = ` ${expense.description} ${expense.vendor} `.toLowerCase();
       const matches = projects.filter((project) => {
         const code = project.code.trim().toLowerCase();
         const name = project.name.trim().toLowerCase();
