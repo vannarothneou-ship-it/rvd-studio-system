@@ -1,6 +1,7 @@
 import {
   applyDiscountMinor,
   buildMinorFxSnapshot,
+  convertMinorCurrency,
   fromMinorUnits,
   normalizeMajorAmount,
   sumMinor,
@@ -18,15 +19,22 @@ export function lineTotal(
   item: { qty: number; price: number },
   currency: Currency = "USD",
 ): number {
-  const qty = Math.max(0, Number(item.qty) || 0);
-  const price = Math.max(0, Number(item.price) || 0);
-  return fromMinorUnits(toMinorUnits(qty * price, currency), currency);
+  if (!Number.isFinite(item.qty) || item.qty < 0) {
+    throw new Error("Line-item quantity must be a finite, non-negative number.");
+  }
+  if (!Number.isFinite(item.price) || item.price < 0) {
+    throw new Error("Line-item price must be a finite, non-negative amount.");
+  }
+  return fromMinorUnits(toMinorUnits(item.qty * item.price, currency), currency);
 }
 
 export function invoiceTotals(
   inv: Pick<Invoice, "items" | "discount"> & { currency?: Currency },
 ) {
   const currency: Currency = inv.currency ?? "USD";
+  if (!Number.isFinite(inv.discount) || inv.discount < 0 || inv.discount > 100) {
+    throw new Error("Discount must be between 0 and 100 percent.");
+  }
   const subtotalMinor = sumMinor(
     inv.items.map((it) => toMinorUnits(lineTotal(it, currency), currency)),
   );
@@ -99,21 +107,27 @@ export function stampFxSnapshot<
 }
 
 export function invoicePaid(inv: Invoice, payments: Payment[], rate: number) {
-  const baseRate = safeKhrRate(inv.exchangeRate ?? rate);
-  let sum = 0;
-  for (const p of payments) {
-    if (p.invoiceId !== inv.id) continue;
-    const payRate = safeKhrRate(p.exchangeRate ?? baseRate);
-    sum +=
-      p.currency === inv.currency
-        ? p.amount
-        : inv.currency === "USD"
-          ? recordToUSD(p, payRate)
-          : Math.round(p.amount * payRate);
+  const invoiceMinor = toMinorUnits(0, inv.currency);
+  let paidMinor = invoiceMinor;
+  const seen = new Set<string>();
+  for (const payment of payments) {
+    if (payment.invoiceId !== inv.id) continue;
+    if (seen.has(payment.id)) {
+      throw new Error("Duplicate payment allocation detected for this invoice.");
+    }
+    seen.add(payment.id);
+    if (!Number.isFinite(payment.amount) || payment.amount <= 0) {
+      throw new Error("Payment amounts must be finite and greater than zero.");
+    }
+    const paymentMinor = toMinorUnits(payment.amount, payment.currency);
+    paidMinor += convertMinorCurrency(
+      paymentMinor,
+      payment.currency,
+      inv.currency,
+      safeKhrRate(payment.exchangeRate ?? inv.exchangeRate ?? rate),
+    );
   }
-  return inv.currency === "KHR"
-    ? Math.round(sum)
-    : normalizeMajorAmount(sum, "USD");
+  return fromMinorUnits(paidMinor, inv.currency);
 }
 export const documentKind = (inv: Invoice): DocumentType =>
   inv.kind ?? "Invoice";

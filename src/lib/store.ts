@@ -30,6 +30,8 @@ export {
 import {
   formatCompactMinorMoney,
   formatMinorMoney,
+  fromMinorUnits,
+  sumMinor,
   toMinorUnits,
 } from "./money";
 import type {
@@ -1176,7 +1178,10 @@ export function invoiceView(inv: Invoice, db: DB) {
   const r = safeKhrRate(inv.exchangeRate ?? db.settings.khrRate);
   const paid = isInvoice(inv) ? invoicePaid(inv, invPayments, r) : 0;
   const paidUSD = isInvoice(inv)
-    ? invPayments.reduce((s, p) => s + recordToUSD(p, r), 0)
+    ? fromMinorUnits(
+        sumMinor(invPayments.map((p) => toMinorUnits(recordToUSD(p, r), "USD"))),
+        "USD",
+      )
     : 0;
   const balance = isInvoice(inv) ? Math.max(0, t.total - paid) : 0;
   const status = invoiceStatus(inv, paid);
@@ -1255,12 +1260,12 @@ export function expenseTotal(db: DB, account: Account, period: string) {
       : account === "Studio"
         ? idx.studioExpensesAll
         : idx.personalExpensesAll;
-  let sum = 0;
-  for (const e of source) {
-    if (period && period.length !== 7 && !e.date.startsWith(period)) continue;
-    sum += recordToUSD(e, r);
-  }
-  return sum;
+  const totalMinor = sumMinor(
+    source
+      .filter((e) => !period || period.length === 7 || e.date.startsWith(period))
+      .map((e) => toMinorUnits(recordToUSD(e, r), "USD")),
+  );
+  return fromMinorUnits(totalMinor, "USD");
 }
 export function categoryTotals(db: DB, account: Account, period: string) {
   const idx = getLedgerIndex(db);
@@ -1284,7 +1289,11 @@ export function categoryTotals(db: DB, account: Account, period: string) {
       totalUSD: 0,
       count: 0,
     };
-    prev.totalUSD += recordToUSD(e, r);
+    prev.totalUSD = fromMinorUnits(
+      toMinorUnits(prev.totalUSD, "USD") +
+        toMinorUnits(recordToUSD(e, r), "USD"),
+      "USD",
+    );
     prev.count += 1;
     map.set(e.category, prev);
   }
@@ -3263,11 +3272,18 @@ function estimateDue(inv: Invoice, start: string): string {
 export function saveDocument(db: DB, document: Invoice): DB {
   const rate = safeKhrRate(db.settings.khrRate);
   const inv = { ...document, exchangeRate: document.exchangeRate ?? rate };
+  if (inv.clientId && !db.clients.some((client) => client.id === inv.clientId)) {
+    throw new Error("Choose an existing client for this document.");
+  }
   let projects = [...db.projects];
   const existingProject = projects.find((p) => p.id === inv.projectId);
+  if (inv.projectId && !existingProject) {
+    throw new Error("The selected project no longer exists. Choose a valid project.");
+  }
   if (existingProject && existingProject.clientId !== inv.clientId)
     throw new Error("Choose a project belonging to this client.");
-  if (!existingProject && inv.projectId) inv.projectId = "";
+  // Run strict amount, quantity and discount checks before any workflow mutation.
+  invoiceTotals(inv);
   const kind = documentKind(inv);
   const totalUSD = toUSD(
     invoiceTotals(inv).total,
@@ -3438,6 +3454,12 @@ export function recordPayment(db: DB, payment: Payment): DB {
   const inv = db.invoices.find((i) => i.id === payment.invoiceId);
   if (!inv || !isInvoice(inv))
     throw new Error("Payments must belong to an invoice.");
+  if (!payment.id.trim() || db.payments.some((p) => p.id === payment.id)) {
+    throw new Error("Payment ID is missing or already exists.");
+  }
+  if (!Number.isFinite(payment.amount) || payment.amount <= 0) {
+    throw new Error("Payment amount must be a finite amount greater than zero.");
+  }
   const rate = safeKhrRate(
     payment.exchangeRate ?? inv.exchangeRate ?? db.settings.khrRate,
   );
@@ -3447,12 +3469,11 @@ export function recordPayment(db: DB, payment: Payment): DB {
       : inv.currency === "USD"
         ? toUSD(payment.amount, payment.currency, rate)
         : Math.round(payment.amount * rate);
-  if (
-    !(amount > 0) ||
-    !Number.isFinite(amount) ||
-    amount > invoiceView(inv, db).balance + 0.005
-  )
+  const paymentMinor = toMinorUnits(amount, inv.currency);
+  const balanceMinor = toMinorUnits(invoiceView(inv, db).balance, inv.currency);
+  if (paymentMinor <= 0 || paymentMinor > balanceMinor) {
     throw new Error("Enter a payment within the outstanding balance.");
+  }
   const stampedPayment = stampFxSnapshot(
     {
       ...payment,
@@ -3499,6 +3520,9 @@ export function updatePayment(db: DB, updatedPayment: Payment): DB {
   if (!inv || !isInvoice(inv)) {
     throw new Error("Payments must belong to an invoice.");
   }
+  if (!Number.isFinite(updatedPayment.amount) || updatedPayment.amount <= 0) {
+    throw new Error("Payment amount must be a finite amount greater than zero.");
+  }
   const rate = safeKhrRate(
     updatedPayment.exchangeRate ??
       existing.exchangeRate ??
@@ -3516,11 +3540,9 @@ export function updatePayment(db: DB, updatedPayment: Payment): DB {
       : inv.currency === "USD"
         ? toUSD(updatedPayment.amount, updatedPayment.currency, rate)
         : Math.round(updatedPayment.amount * rate);
-  if (
-    !(convertedAmt > 0) ||
-    !Number.isFinite(convertedAmt) ||
-    convertedAmt > availableBalance + 0.005
-  ) {
+  const convertedMinor = toMinorUnits(convertedAmt, inv.currency);
+  const availableMinor = toMinorUnits(availableBalance, inv.currency);
+  if (convertedMinor <= 0 || convertedMinor > availableMinor) {
     throw new Error("Enter a payment within the invoice total.");
   }
   const preserveRate =
@@ -3637,23 +3659,9 @@ export function deletePayment(db: DB, paymentId: string): DB {
 }
 export function restorePayment(db: DB, payment: Payment): DB {
   if (db.payments.some((x) => x.id === payment.id)) return db;
-  const inv = db.invoices.find((i) => i.id === payment.invoiceId);
-  const studioIncome =
-    inv && isInvoice(inv)
-      ? [
-          ...(db.studioIncome ?? []).filter(
-            (si) =>
-              si.id !== `sinc-pay-${payment.id}` &&
-              si.linkedPaymentId !== payment.id,
-          ),
-          buildLinkedStudioIncomeForPayment(db, inv, payment),
-        ]
-      : (db.studioIncome ?? []);
-  return reconcileProjects({
-    ...db,
-    payments: [...db.payments, payment],
-    studioIncome,
-  });
+  // Restore is a financial write: enforce the same invoice, amount, FX and
+  // outstanding-balance rules as a newly recorded allocation.
+  return recordPayment(db, payment);
 }
 
 export function advanceRecurrenceDate(
