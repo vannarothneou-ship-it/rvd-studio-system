@@ -121,6 +121,14 @@ The repository contains multiple design and audit documents with different level
 - Kept the receivables link, date scopes, financial-separation summary, ledger filters, and existing calculations intact.
 - This is a terminology and presentation clarification; it does not alter financial formulas or accounting records.
 
+### Invoice detail and payment clarity
+
+- Clarified the payment summary vocabulary: “Received” and “Balance due” make the two amounts easier to distinguish.
+- Added an accessible progressbar name and value metadata to the existing payment-progress indicator.
+- Added a compact payment-history heading and count when payments are present.
+- Updated the invoice inspector's headline to say “Balance due” when an amount remains, and “Invoice total” when settled.
+- Preserved payment calculations, payment recording/editing, milestone presets, invoice totals, and document actions.
+
 ### Projects board hierarchy
 
 - Changed the kanban columns from elevated glass panels to quiet neutral surfaces, keeping the existing stage-color accents in the column labels.
@@ -134,7 +142,10 @@ The repository contains multiple design and audit documents with different level
 |---|---|---|
 | Default panel radius | 20px base radius | 14px base radius |
 | Shared surface elevation | Inset highlight + broad shadow | Subtle 1px shadow |
-| Balance spotlights | Personal balance dominated the top of Today | Studio operations lead; Personal Money remains in its own workspace |\n| Project board | Glass-heavy columns and less distinct card deadlines | Neutral columns, health edge cues, explicit overdue labels |\n| Finance headline | Net cash flow labeled as profit; inconsistent cash-in/out wording | Accurate net cash-flow label and consistent received/expense terms |
+| Balance spotlights | Personal balance dominated the top of Today | Studio operations lead; Personal Money remains in its own workspace |
+| Project board | Glass-heavy columns and less distinct card deadlines | Neutral columns, health edge cues, explicit overdue labels |
+| Finance headline | Net cash flow labeled as profit; inconsistent cash-in/out wording | Accurate net cash-flow label and consistent received/expense terms |
+| Invoice payment summary | Paid/balance labels and progress indicator lacked explicit accessible semantics | Received/balance-due labels, named progressbar, and payment-history count |
 | Radius guidance | Several oversized radii | Compact 4–20px scale |
 | Spacing guidance | 5px token base | 4px base / 8px section rhythm |
 | Design documentation | Short notes plus separate recommendations | Consolidated implementation-ready system |
@@ -171,4 +182,4 @@ The deployed URL could not be opened in the available browser inspection environ
 
 **Status: Foundation refinement implemented; full product sign-off pending.**
 
-The refinement now reduces decorative noise at the system level, gives Today a clearer studio-first entry point, improves project-board scanning, and clarifies Finance cash-flow terminology without replacing the application or changing its business logic. The next meaningful pass should review duplicated financial surfaces, then complete real browser QA and task-based extraction of the largest route modules.
+The refinement now reduces decorative noise at the system level, gives Today a clearer studio-first entry point, improves project-board scanning, clarifies Finance cash-flow terminology, and improves invoice payment scanning without replacing the application or changing its business logic. The next meaningful pass should review duplicated financial surfaces, then complete real browser QA and task-based extraction of the largest route modules.
