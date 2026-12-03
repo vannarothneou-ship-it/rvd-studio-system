@@ -3,7 +3,16 @@ import { Suspense, lazy, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { PageHeader, SlidingTabs } from "@/components/rv/ui";
 import { SkeletonCard } from "@/components/rv/Skeletons";
-import { useDB, setDB, saveCaseStudy, caseStudyKey, designOutputSummary, type ShowcaseWorkItem, type DesignMedia, type CaseStudyDoc } from "@/lib/store";
+import {
+  useDB,
+  setDB,
+  saveCaseStudy,
+  caseStudyKey,
+  designOutputSummary,
+  type ShowcaseWorkItem,
+  type DesignMedia,
+  type CaseStudyDoc,
+} from "@/lib/store";
 
 const LazyPortfolioSummaryView = lazy(() =>
   import("@/components/rv/PortfolioShowcase").then((m) => ({
@@ -35,7 +44,8 @@ export const Route = createFileRoute("/portfolio")({
       { title: "Portfolio · RothVan Studio" },
       {
         name: "description",
-        content: "Curate RothVan Design work, portfolio highlights and case studies.",
+        content:
+          "Curate RothVan Design work, portfolio highlights and case studies.",
       },
     ],
   }),
@@ -48,12 +58,15 @@ function PortfolioPage() {
   const search = Route.useSearch();
   const [view, setView] = useState<PortfolioView>(search.view ?? "summary");
   const [projectFilter, setProjectFilter] = useState("All");
-  const [caseStudyItem, setCaseStudyItem] = useState<ShowcaseWorkItem | null>(null);
+  const [caseStudyItem, setCaseStudyItem] = useState<ShowcaseWorkItem | null>(
+    null,
+  );
   const output = useMemo(() => designOutputSummary(db), [db]);
   const items = useMemo(
-    () => projectFilter === "All"
-      ? output.items
-      : output.items.filter((item) => item.projectGroup === projectFilter),
+    () =>
+      projectFilter === "All"
+        ? output.items
+        : output.items.filter((item) => item.projectGroup === projectFilter),
     [output.items, projectFilter],
   );
 
@@ -68,41 +81,54 @@ function PortfolioPage() {
       toast.info("Open the project to manage its files and details.");
     } else {
       void navigate({ to: "/projects", search: { view: "tasks" } });
-      toast.info("Open the matching work task to manage its files and details.");
+      toast.info(
+        "Open the matching work task to manage its files and details.",
+      );
     }
   };
 
   const toggleFeatured = (item: ShowcaseWorkItem) => {
-    setDB((current) => item.source === "work"
-      ? {
-          ...current,
-          workTasks: (current.workTasks ?? []).map((task) =>
-            task.id === item.id ? { ...task, featured: !task.featured } : task,
-          ),
-        }
-      : {
-          ...current,
-          projects: current.projects.map((project) =>
-            project.id === item.id ? { ...project, featured: !project.featured } : project,
-          ),
-        });
-  };
-
-  const persistCaseStudy = (doc: CaseStudyDoc, updatedMedia: DesignMedia[]) => {
-    setDB((current) => {
-      const withMedia = doc.source === "work"
+    setDB((current) =>
+      item.source === "work"
         ? {
             ...current,
             workTasks: (current.workTasks ?? []).map((task) =>
-              task.id === doc.itemId ? { ...task, media: updatedMedia } : task,
+              task.id === item.id
+                ? { ...task, featured: !task.featured }
+                : task,
             ),
           }
         : {
             ...current,
             projects: current.projects.map((project) =>
-              project.id === doc.itemId ? { ...project, media: updatedMedia } : project,
+              project.id === item.id
+                ? { ...project, featured: !project.featured }
+                : project,
             ),
-          };
+          },
+    );
+  };
+
+  const persistCaseStudy = (doc: CaseStudyDoc, updatedMedia: DesignMedia[]) => {
+    setDB((current) => {
+      const withMedia =
+        doc.source === "work"
+          ? {
+              ...current,
+              workTasks: (current.workTasks ?? []).map((task) =>
+                task.id === doc.itemId
+                  ? { ...task, media: updatedMedia }
+                  : task,
+              ),
+            }
+          : {
+              ...current,
+              projects: current.projects.map((project) =>
+                project.id === doc.itemId
+                  ? { ...project, media: updatedMedia }
+                  : project,
+              ),
+            };
       return saveCaseStudy(withMedia, doc);
     });
     setCaseStudyItem(null);
@@ -130,8 +156,13 @@ function PortfolioPage() {
       {view === "summary" ? (
         <Suspense fallback={<SkeletonCard lines={5} className="h-[340px]" />}>
           <LazyPortfolioSummaryView
-            headline={db.settings.portfolioHeadline || "Visual & Brand Design Portfolio"}
-            bio={db.settings.portfolioBio || "Selected commercial branding, packaging, campaign visuals and spatial design."}
+            headline={
+              db.settings.portfolioHeadline || "Visual & Brand Design Portfolio"
+            }
+            bio={
+              db.settings.portfolioBio ||
+              "Selected commercial branding, packaging, campaign visuals and spatial design."
+            }
             ownerName={db.settings.ownerName}
             items={output.items}
             byType={output.byType}
@@ -146,7 +177,11 @@ function PortfolioPage() {
             onSaveBio={(portfolioHeadline, portfolioBio) => {
               setDB((current) => ({
                 ...current,
-                settings: { ...current.settings, portfolioHeadline, portfolioBio },
+                settings: {
+                  ...current.settings,
+                  portfolioHeadline,
+                  portfolioBio,
+                },
               }));
               toast.success("Portfolio introduction updated");
             }}
@@ -189,7 +224,9 @@ function PortfolioPage() {
               onOpenPreviewOrAttach={openSource}
               onManage={openSource}
               onToggleFeatured={toggleFeatured}
-              onAddNewCompleted={() => void navigate({ to: "/projects", search: { view: "tasks" } })}
+              onAddNewCompleted={() =>
+                void navigate({ to: "/projects", search: { view: "tasks" } })
+              }
               onOpenCaseStudy={setCaseStudyItem}
             />
           </Suspense>
@@ -200,7 +237,11 @@ function PortfolioPage() {
         <Suspense fallback={null}>
           <LazyCaseStudyBuilder
             item={caseStudyItem}
-            existingDoc={db.caseStudies?.[caseStudyKey(caseStudyItem.source, caseStudyItem.id)]}
+            existingDoc={
+              db.caseStudies?.[
+                caseStudyKey(caseStudyItem.source, caseStudyItem.id)
+              ]
+            }
             ownerName={db.settings.ownerName}
             onClose={() => setCaseStudyItem(null)}
             onSave={persistCaseStudy}

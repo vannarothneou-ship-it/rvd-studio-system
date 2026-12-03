@@ -955,7 +955,8 @@ export function CaseStudyBuilder({
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3 sm:px-5">
           <div className="min-w-0">
             <p className="font-num text-[0.7rem] font-semibold uppercase tracking-wider text-primary">
-              Drag &amp; Drop Case Study Builder · {doc.projectGroup} · Page {activePageIndex + 1}/{pages.length}
+              Drag &amp; Drop Case Study Builder · {doc.projectGroup} · Page{" "}
+              {activePageIndex + 1}/{pages.length}
             </p>
             <h2 className="truncate font-display text-base font-bold sm:text-lg">
               {doc.title || item.title}
@@ -1061,7 +1062,11 @@ export function CaseStudyBuilder({
                 <section className="space-y-2 rounded-2xl border border-border/70 bg-muted/25 p-3">
                   <div className="flex items-center justify-between gap-2">
                     <p className="label-mono">Pages · {pages.length}</p>
-                    <Btn type="button" onClick={addPage} className="h-8 px-2.5 text-xs">
+                    <Btn
+                      type="button"
+                      onClick={addPage}
+                      className="h-8 px-2.5 text-xs"
+                    >
                       <Plus className="h-3.5 w-3.5" />
                       Add page
                     </Btn>

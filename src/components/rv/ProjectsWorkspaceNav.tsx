@@ -1,15 +1,8 @@
 import { Link } from "@tanstack/react-router";
-import {
-  BriefcaseBusiness,
-  FolderKanban,
-  Images,
-} from "lucide-react";
+import { BriefcaseBusiness, FolderKanban, Images } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-type WorkspaceSection =
-  | "client-projects"
-  | "work-tasks"
-  | "portfolio";
+type WorkspaceSection = "client-projects" | "work-tasks" | "portfolio";
 
 const links = [
   {

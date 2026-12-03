@@ -1,4 +1,8 @@
-import { createFileRoute, Navigate, useRouterState } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  Navigate,
+  useRouterState,
+} from "@tanstack/react-router";
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { showUndoToast } from "@/lib/undo";
@@ -1144,9 +1148,7 @@ export function WorkWorkspace({ embedded = false }: { embedded?: boolean }) {
         }
       />
 
-      {!embedded && (
-        <ProjectsWorkspaceNav active="work-tasks" />
-      )}
+      {!embedded && <ProjectsWorkspaceNav active="work-tasks" />}
 
       <div className="no-print">
         <WorkspaceBalanceCard workspace="work" />
@@ -1159,11 +1161,15 @@ export function WorkWorkspace({ embedded = false }: { embedded?: boolean }) {
           layoutGroup="work-main-tabs"
           value={tab}
           onChange={selectTab}
-          options={embedded ? [{ id: "tasks", label: "Tasks", icon: Briefcase }] : [
-            { id: "tasks", label: "Tasks", icon: Briefcase },
-            { id: "summary", label: "Portfolio", icon: Sparkles },
-            { id: "gallery", label: "Gallery", icon: Layers },
-          ]}
+          options={
+            embedded
+              ? [{ id: "tasks", label: "Tasks", icon: Briefcase }]
+              : [
+                  { id: "tasks", label: "Tasks", icon: Briefcase },
+                  { id: "summary", label: "Portfolio", icon: Sparkles },
+                  { id: "gallery", label: "Gallery", icon: Layers },
+                ]
+          }
         />
         <p className="hidden text-xs text-muted-foreground sm:block">
           Organize daily tasks by project (DBG, Connexion, OCIC) in List or
@@ -2568,9 +2574,10 @@ function BulkImportDrawer({
   );
 }
 
-
 function LegacyWorkRedirect() {
-  const search = useRouterState({ select: (state) => state.location.search }) as Record<string, unknown>;
+  const search = useRouterState({
+    select: (state) => state.location.search,
+  }) as Record<string, unknown>;
   const view = search.view;
   if (view === "summary" || view === "gallery") {
     return <Navigate to="/portfolio" search={{ view }} replace />;

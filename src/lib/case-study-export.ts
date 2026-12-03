@@ -641,7 +641,9 @@ function crc32(bytes: Uint8Array): number {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
-function zipStoredFiles(files: { name: string; bytes: Uint8Array }[]): Uint8Array {
+function zipStoredFiles(
+  files: { name: string; bytes: Uint8Array }[],
+): Uint8Array {
   const encoder = new TextEncoder();
   const localParts: Uint8Array[] = [];
   const centralParts: Uint8Array[] = [];
@@ -695,7 +697,9 @@ function zipStoredFiles(files: { name: string; bytes: Uint8Array }[]): Uint8Arra
   write32(endView, 12, centralSize);
   write32(endView, 16, centralOffset);
   const parts = [...localParts, ...centralParts, end];
-  const result = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+  const result = new Uint8Array(
+    parts.reduce((sum, part) => sum + part.length, 0),
+  );
   let offset = 0;
   for (const part of parts) {
     result.set(part, offset);
@@ -715,7 +719,11 @@ export async function downloadCaseStudy(
     : [{ id: "page-1", title: "Page 1", blocks: doc.blocks }];
   const masters = await Promise.all(
     documentPages.map((page) =>
-      renderCaseStudyMasterCanvas({ ...doc, blocks: page.blocks }, mediaList, ownerName),
+      renderCaseStudyMasterCanvas(
+        { ...doc, blocks: page.blocks },
+        mediaList,
+        ownerName,
+      ),
     ),
   );
   const slug =
@@ -746,13 +754,17 @@ export async function downloadCaseStudy(
     if (files.length === 1) {
       const safeBytes = new Uint8Array(files[0]!.bytes.byteLength);
       safeBytes.set(files[0]!.bytes);
-      const href = URL.createObjectURL(new Blob([safeBytes.buffer], { type: mime }));
+      const href = URL.createObjectURL(
+        new Blob([safeBytes.buffer], { type: mime }),
+      );
       triggerHref(href, files[0]!.name, true);
     } else {
       const archive = zipStoredFiles(files);
       const safeArchive = new Uint8Array(archive.byteLength);
       safeArchive.set(archive);
-      const href = URL.createObjectURL(new Blob([safeArchive.buffer], { type: "application/zip" }));
+      const href = URL.createObjectURL(
+        new Blob([safeArchive.buffer], { type: "application/zip" }),
+      );
       triggerHref(href, `${slug}-portfolio-pages.zip`, true);
     }
     return;
