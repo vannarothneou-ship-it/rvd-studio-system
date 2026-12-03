@@ -74,7 +74,7 @@ const fields: Field<Client>[] = [
     type: "image",
     wide: true,
   },
-  { k: "name", label: "Business name", wide: true },
+  { k: "name", label: "Business name", wide: true, required: true },
   { k: "contact", label: "Contact person" },
   { k: "position", label: "Position / job title" },
   { k: "industry", label: "Industry" },
