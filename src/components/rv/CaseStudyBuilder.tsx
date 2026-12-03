@@ -1053,6 +1053,18 @@ export function CaseStudyBuilder({
 
             <Btn
               type="button"
+              onClick={() => {
+                setPreviewMode((current) => !current);
+                setMobilePane("preview");
+              }}
+              aria-label={previewMode ? "Exit preview mode" : "Enter preview mode"}
+              className="min-h-[34px] px-2.5 py-1 text-xs"
+            >
+              {previewMode ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+              <span className="hidden md:inline">{previewMode ? "Exit Preview" : "Preview"}</span>
+            </Btn>
+            <Btn
+              type="button"
               onClick={undo}
               disabled={!canUndo}
               aria-label="Undo last edit"
@@ -1149,7 +1161,11 @@ export function CaseStudyBuilder({
               data-export-ignore
               className={cn(
                 "min-h-0 overflow-y-auto border-border/80 p-3 lg:col-span-4 lg:border-r",
-                mobilePane === "preview" ? "hidden lg:block" : "block",
+                previewMode
+                  ? "hidden"
+                  : mobilePane === "preview"
+                    ? "hidden lg:block"
+                    : "block",
               )}
             >
               <div className="space-y-4">
@@ -1384,8 +1400,9 @@ export function CaseStudyBuilder({
             {/* Right Pane: Interactive Live Sheet Presentation Preview */}
             <div
               className={cn(
-                "min-h-0 overflow-y-auto bg-background/60 p-4 sm:p-6 lg:col-span-8",
-                mobilePane === "edit" ? "hidden lg:block" : "block",
+                "min-h-0 overflow-y-auto bg-background/60 p-4 sm:p-6",
+                previewMode ? "lg:col-span-12" : "lg:col-span-8",
+                mobilePane === "edit" && !previewMode ? "hidden lg:block" : "block",
               )}
             >
               <div
