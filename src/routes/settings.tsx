@@ -574,7 +574,9 @@ function Page() {
           : {}),
       });
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Unable to reset sample data");
+      toast.error(
+        error instanceof Error ? error.message : "Unable to reset sample data",
+      );
     } finally {
       setResetting(false);
     }
