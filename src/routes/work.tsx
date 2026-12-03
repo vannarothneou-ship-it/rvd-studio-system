@@ -98,7 +98,16 @@ import { useRememberedFilter } from "@/lib/ui-store";
 import { ProjectsWorkspaceNav } from "@/components/rv/ProjectsWorkspaceNav";
 import { cn } from "@/lib/utils";
 
+type WorkTab = "tasks" | "summary" | "gallery";
+
+function isWorkTab(value: unknown): value is WorkTab {
+  return value === "tasks" || value === "summary" || value === "gallery";
+}
+
 export const Route = createFileRoute("/work")({
+  validateSearch: (search: Record<string, unknown>) => ({
+    view: isWorkTab(search.view) ? search.view : undefined,
+  }),
   head: () => ({
     meta: [
       { title: "Work & Portfolio · RothVan Studio" },
@@ -120,7 +129,6 @@ export const Route = createFileRoute("/work")({
   component: WorkPage,
 });
 
-type WorkTab = "tasks" | "summary" | "gallery";
 type TasksViewMode = "list" | "projects" | "calendar";
 type OutputSourceFilter = "all" | "work" | "studio";
 type OutputStatusFilter = "all" | "completed" | "active";
@@ -270,12 +278,25 @@ function parseBulkWorkText(raw: string, existingCodes: string[]): WorkTask[] {
 
 function WorkPage() {
   const db = useDB((d) => d);
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
   const workTasks = useMemo(() => db.workTasks ?? [], [db.workTasks]);
   const [tab, setTab] = useRememberedFilter<WorkTab>(
     "work.tab",
     "tasks",
     WORK_TABS,
   );
+
+  useEffect(() => {
+    if (search.view && search.view !== tab) setTab(search.view);
+  }, [search.view, tab, setTab]);
+
+  const selectTab = (next: WorkTab) => {
+    setTab(next);
+    void navigate({
+      search: (prev) => ({ ...prev, view: next }),
+    });
+  };
   const [tasksView, setTasksView] = useRememberedFilter<TasksViewMode>(
     "work.tasksView",
     "list",
@@ -1129,7 +1150,15 @@ function WorkPage() {
         }
       />
 
-      <ProjectsWorkspaceNav active="work-portfolio" />
+      <ProjectsWorkspaceNav
+        active={
+          tab === "tasks"
+            ? "work-tasks"
+            : tab === "summary"
+              ? "portfolio-summary"
+              : "gallery"
+        }
+      />
 
       <div className="no-print">
         <WorkspaceBalanceCard workspace="work" />
@@ -1141,7 +1170,7 @@ function WorkPage() {
           className="w-full sm:w-auto"
           layoutGroup="work-main-tabs"
           value={tab}
-          onChange={setTab}
+          onChange={selectTab}
           options={[
             {
               id: "tasks",

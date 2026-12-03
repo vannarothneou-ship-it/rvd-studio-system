@@ -1,47 +1,69 @@
 import { Link } from "@tanstack/react-router";
-import { BriefcaseBusiness, FolderKanban } from "lucide-react";
+import {
+  BriefcaseBusiness,
+  ChartNoAxesCombined,
+  FolderKanban,
+  Images,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 
-type WorkspaceSection = "client-projects" | "work-portfolio";
+type WorkspaceSection =
+  | "client-projects"
+  | "work-tasks"
+  | "portfolio-summary"
+  | "gallery";
+
+const links = [
+  {
+    id: "client-projects" as const,
+    label: "Client Projects",
+    description: "Studio pipeline, schedules & billing",
+    to: "/projects" as const,
+    icon: FolderKanban,
+  },
+  {
+    id: "work-tasks" as const,
+    label: "Work Tasks",
+    description: "Internal work, deadlines & progress",
+    to: "/work" as const,
+    search: { view: "tasks" as const },
+    icon: BriefcaseBusiness,
+  },
+  {
+    id: "portfolio-summary" as const,
+    label: "Portfolio Summary",
+    description: "Highlights, output & performance",
+    to: "/work" as const,
+    search: { view: "summary" as const },
+    icon: ChartNoAxesCombined,
+  },
+  {
+    id: "gallery" as const,
+    label: "Gallery",
+    description: "Visual work, mockups & case studies",
+    to: "/work" as const,
+    search: { view: "gallery" as const },
+    icon: Images,
+  },
+];
 
 export function ProjectsWorkspaceNav({ active }: { active: WorkspaceSection }) {
-  const links = [
-    {
-      id: "client-projects" as const,
-      label: "Client Projects",
-      description: "Studio pipeline, schedules & billing",
-      to: "/projects" as const,
-      icon: FolderKanban,
-    },
-    {
-      id: "work-portfolio" as const,
-      label: "Work & Portfolio",
-      description: "Internal tasks, case studies & gallery",
-      to: "/work" as const,
-      icon: BriefcaseBusiness,
-    },
-  ];
-
   return (
     <nav
       aria-label="Projects workspace"
-      className="mb-5 grid grid-cols-1 gap-2 rounded-2xl border border-border/80 bg-card/55 p-2 sm:grid-cols-2"
+      className="mb-5 grid grid-cols-2 gap-2 rounded-2xl border border-border/80 bg-card/55 p-2 xl:grid-cols-4"
     >
       {links.map((item) => {
         const Icon = item.icon;
         const selected = active === item.id;
-        return (
-          <Link
-            key={item.id}
-            to={item.to}
-            aria-current={selected ? "page" : undefined}
-            className={cn(
-              "flex min-h-14 items-center gap-3 rounded-xl border px-3.5 py-2.5 transition-colors",
-              selected
-                ? "border-primary/45 bg-primary/10 text-foreground"
-                : "border-transparent text-muted-foreground hover:border-border hover:bg-muted/60 hover:text-foreground",
-            )}
-          >
+        const linkClass = cn(
+          "flex min-h-14 min-w-0 items-center gap-2.5 rounded-xl border px-3 py-2.5 transition-colors",
+          selected
+            ? "border-primary/45 bg-primary/10 text-foreground"
+            : "border-transparent text-muted-foreground hover:border-border hover:bg-muted/60 hover:text-foreground",
+        );
+        const content = (
+          <>
             <span
               className={cn(
                 "grid h-9 w-9 shrink-0 place-items-center rounded-lg",
@@ -53,11 +75,33 @@ export function ProjectsWorkspaceNav({ active }: { active: WorkspaceSection }) {
               <Icon className="h-4 w-4" />
             </span>
             <span className="min-w-0">
-              <span className="block text-sm font-semibold">{item.label}</span>
-              <span className="mt-0.5 block truncate text-[0.68rem] text-muted-foreground">
+              <span className="block truncate text-sm font-semibold">
+                {item.label}
+              </span>
+              <span className="mt-0.5 hidden truncate text-[0.68rem] text-muted-foreground sm:block">
                 {item.description}
               </span>
             </span>
+          </>
+        );
+        return item.id === "client-projects" ? (
+          <Link
+            key={item.id}
+            to="/projects"
+            aria-current={selected ? "page" : undefined}
+            className={linkClass}
+          >
+            {content}
+          </Link>
+        ) : (
+          <Link
+            key={item.id}
+            to="/work"
+            search={item.search}
+            aria-current={selected ? "page" : undefined}
+            className={linkClass}
+          >
+            {content}
           </Link>
         );
       })}
