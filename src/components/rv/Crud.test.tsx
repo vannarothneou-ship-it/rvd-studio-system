@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { toast } from "sonner";
 import { EditModal, type Field } from "@/components/rv/Crud";
 
@@ -95,6 +95,31 @@ describe("EditModal interaction feedback", () => {
     expect(onSave).toHaveBeenCalledWith({ id: "client-1", name: "Acme Studio" });
     expect(toast.success).toHaveBeenCalledWith("Saved");
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+
+  it("shows a pending state and blocks repeat submits while saving", async () => {
+    let finish: (() => void) | undefined;
+    const onSave = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const { onClose } = renderEditor(onSave);
+    fireEvent.change(screen.getByRole("textbox", { name: /Business name/ }), {
+      target: { value: "Acme Studio" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    const pending = screen.getByRole("button", { name: "Saving…" });
+    expect(pending).toBeDisabled();
+    fireEvent.click(pending);
+    expect(onSave).toHaveBeenCalledTimes(1);
+
+    finish?.();
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(toast.success).toHaveBeenCalledWith("Saved");
   });
 
   it("keeps the editor open and reports a save failure", () => {
