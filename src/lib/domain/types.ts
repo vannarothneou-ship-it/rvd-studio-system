@@ -701,6 +701,29 @@ export interface CaseStudyDoc {
   blocks: CaseStudyBlock[];
   pages?: CaseStudyPage[];
   showFooter?: boolean;
+  studioName?: string;
+  studioWebsite?: string;
+  pdfTitle?: string;
+  pdfAuthor?: string;
+  pdfSubject?: string;
+  backgroundMode?: "solid" | "gradient";
+  backgroundColor?: string;
+  gradientStart?: string;
+  gradientEnd?: string;
+  headingFont?: "serif" | "sans";
+  bodyFont?: "sans" | "serif";
+  pagePadding?: number;
+  blockGap?: number;
+  cornerRadius?: number;
+  stroke?: boolean;
+  shadow?: boolean;
+  frostedGlass?: boolean;
+  smartOptions?: {
+    autoAdaptLayout?: boolean;
+    autoFitText?: boolean;
+    autoPlaceImages?: boolean;
+    autoFillGaps?: boolean;
+  };
   updatedAt: string;
 }
 
