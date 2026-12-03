@@ -1485,6 +1485,7 @@ function Page() {
         item={svc}
         fields={sfields}
         title={svc?.code ?? ""}
+        successMessage="Service saved."
         onClose={() => setSvc(null)}
         onSave={(v) =>
           setDB((d) => ({ ...d, services: upsert(d.services, v) }))
