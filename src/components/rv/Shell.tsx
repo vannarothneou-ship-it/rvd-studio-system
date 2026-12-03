@@ -552,6 +552,7 @@ function ShellInner({ children }: { children: ReactNode }) {
               </Link>
               <Link
                 to="/work"
+                search={{}}
                 aria-current={path.startsWith("/work") ? "page" : undefined}
                 className={cn(
                   "inline-flex min-h-9 items-center rounded-full px-3.5 text-xs font-medium transition-colors",
