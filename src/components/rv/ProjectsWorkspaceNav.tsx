@@ -52,19 +52,14 @@ export function ProjectsWorkspaceNav({ active }: { active: WorkspaceSection }) {
       {links.map((item) => {
         const Icon = item.icon;
         const selected = active === item.id;
-        return (
-          <Link
-            key={item.id}
-            to={item.to}
-            search={item.search}
-            aria-current={selected ? "page" : undefined}
-            className={cn(
-              "flex min-h-14 min-w-0 items-center gap-2.5 rounded-xl border px-3 py-2.5 transition-colors",
-              selected
-                ? "border-primary/45 bg-primary/10 text-foreground"
-                : "border-transparent text-muted-foreground hover:border-border hover:bg-muted/60 hover:text-foreground",
-            )}
-          >
+        const linkClass = cn(
+          "flex min-h-14 min-w-0 items-center gap-2.5 rounded-xl border px-3 py-2.5 transition-colors",
+          selected
+            ? "border-primary/45 bg-primary/10 text-foreground"
+            : "border-transparent text-muted-foreground hover:border-border hover:bg-muted/60 hover:text-foreground",
+        );
+        const content = (
+          <>
             <span
               className={cn(
                 "grid h-9 w-9 shrink-0 place-items-center rounded-lg",
@@ -81,7 +76,27 @@ export function ProjectsWorkspaceNav({ active }: { active: WorkspaceSection }) {
                 {item.description}
               </span>
             </span>
-          </Link>
+          </>
+        );
+        return (
+          {item.id === "client-projects" ? (
+            <Link
+              to="/projects"
+              aria-current={selected ? "page" : undefined}
+              className={linkClass}
+            >
+              {content}
+            </Link>
+          ) : (
+            <Link
+              to="/work"
+              search={item.search}
+              aria-current={selected ? "page" : undefined}
+              className={linkClass}
+            >
+              {content}
+            </Link>
+          )}
         );
       })}
     </nav>
