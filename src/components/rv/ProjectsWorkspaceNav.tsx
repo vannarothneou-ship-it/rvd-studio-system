@@ -33,7 +33,7 @@ export function ProjectsWorkspaceNav({ active }: { active: WorkspaceSection }) {
   return (
     <nav
       aria-label="Projects workspace"
-      className="mb-5 grid grid-cols-2 gap-2 rounded-2xl border border-border/80 bg-card/55 p-2 xl:grid-cols-4"
+      className="mb-5 grid grid-cols-1 gap-2 rounded-2xl border border-border/80 bg-card/55 p-2 sm:grid-cols-3"
     >
       {links.map((item) => {
         const Icon = item.icon;
