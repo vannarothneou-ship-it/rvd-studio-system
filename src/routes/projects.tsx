@@ -122,6 +122,7 @@ import {
   type ShowcaseWorkItem,
 } from "@/lib/store";
 import { useRememberedFilter, useUIStore } from "@/lib/ui-store";
+import { ProjectsWorkspaceNav } from "@/components/rv/ProjectsWorkspaceNav";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/projects")({
@@ -1946,6 +1947,8 @@ function Page() {
           </div>
         }
       />
+
+      <ProjectsWorkspaceNav active="client-projects" />
 
       <EditableBentoGrid
         pageKey="projects"
