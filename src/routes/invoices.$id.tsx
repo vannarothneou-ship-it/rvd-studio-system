@@ -154,6 +154,7 @@ export const Route = createFileRoute("/invoices/$id")({
     ],
   }),
   component: Editor,
+  errorComponent: WorkflowRouteError,
 });
 
 const DEFAULT_SECTION_ORDER = [
