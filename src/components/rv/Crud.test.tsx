@@ -17,7 +17,7 @@ const fields: Field<ClientDraft>[] = [
 ];
 
 function renderEditor(
-  onSave: (value: ClientDraft) => void | Promise<void> = vi.fn(),
+  onSave: (value: ClientDraft) => void | boolean | Promise<void | boolean> = vi.fn(),
   onClose: () => void = vi.fn(),
 ) {
   render(
@@ -54,7 +54,7 @@ describe("EditModal interaction feedback", () => {
     expect(onSave).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalledWith("Business name is required");
-    expect(screen.getByRole("textbox", { name: "Business name" })).toHaveAttribute(
+    expect(screen.getByRole("textbox", { name: /Business name/ })).toHaveAttribute(
       "aria-invalid",
       "true",
     );
@@ -62,13 +62,13 @@ describe("EditModal interaction feedback", () => {
 
   it("asks before discarding edits and lets the user keep editing", () => {
     const { onClose } = renderEditor();
-    fireEvent.change(screen.getByRole("textbox", { name: "Business name" }), {
+    fireEvent.change(screen.getByRole("textbox", { name: /Business name/ }), {
       target: { value: "Acme Studio" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
     expect(onClose).not.toHaveBeenCalled();
-    expect(screen.getByRole("alertdialog", { name: "Discard unsaved changes?" })).toBeInTheDocument();
+    expect(\n      screen.getByRole("alertdialog", { name: "Discard unsaved changes?" }),\n    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(screen.getByRole("dialog", { name: "Client" })).toBeInTheDocument();
@@ -76,7 +76,7 @@ describe("EditModal interaction feedback", () => {
 
   it("Escape dismisses the discard prompt without closing the editor", () => {
     const { onClose } = renderEditor();
-    fireEvent.change(screen.getByRole("textbox", { name: "Business name" }), {
+    fireEvent.change(screen.getByRole("textbox", { name: /Business name/ }), {
       target: { value: "Changed" },
     });
     fireEvent.keyDown(window, { key: "Escape" });
@@ -90,7 +90,7 @@ describe("EditModal interaction feedback", () => {
 
   it("saves once, reports success, and closes", () => {
     const { onSave, onClose } = renderEditor();
-    fireEvent.change(screen.getByRole("textbox", { name: "Business name" }), {
+    fireEvent.change(screen.getByRole("textbox", { name: /Business name/ }), {
       target: { value: "Acme Studio" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -134,7 +134,7 @@ describe("EditModal interaction feedback", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
-    await waitFor(() => expect(screen.getByRole("dialog", { name: "Client" })).toBeInTheDocument());
+    await waitFor(() =>\n      expect(screen.getByRole("dialog", { name: "Client" })).toBeInTheDocument(),\n    );
     expect(onClose).not.toHaveBeenCalled();
   });
 
@@ -142,7 +142,7 @@ describe("EditModal interaction feedback", () => {
     const { onClose } = renderEditor(() => {
       throw new Error("Storage unavailable");
     });
-    fireEvent.change(screen.getByRole("textbox", { name: "Business name" }), {
+    fireEvent.change(screen.getByRole("textbox", { name: /Business name/ }), {
       target: { value: "Acme Studio" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
