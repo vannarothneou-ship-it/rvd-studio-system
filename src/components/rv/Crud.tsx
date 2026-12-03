@@ -40,7 +40,7 @@ export function EditModal<T extends { id: string }>({
   subtitle?: string | undefined;
   presentation?: "modal" | "drawer" | undefined;
   side?: "right" | "left" | undefined;
-  onSave: (v: T) => void;
+  onSave: (v: T) => void | Promise<void>;
   onDelete?: ((v: T) => void | boolean) | undefined;
   onClose: () => void;
   onFieldChange?: (next: T, key: string) => T;
@@ -71,7 +71,7 @@ export function EditModal<T extends { id: string }>({
     setV(onFieldChange ? onFieldChange(rawNext, k) : rawNext);
     if (invalidField === k) setInvalidField(null);
   };
-  const saveForm = () => {
+  const saveForm = async () => {
     if (savingRef.current) return;
     const missing = resolvedFields.find((field) => {
       if (!field.required) return false;
@@ -87,7 +87,7 @@ export function EditModal<T extends { id: string }>({
     savingRef.current = true;
     setSaving(true);
     try {
-      onSave(v);
+      await onSave(v);
       toast.success("Saved");
       onClose();
     } catch (error) {
@@ -104,7 +104,7 @@ export function EditModal<T extends { id: string }>({
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
-        saveForm();
+        void saveForm();
       }}
     >
       {resolvedFields.map((f) => {
