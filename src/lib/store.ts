@@ -3272,11 +3272,18 @@ function estimateDue(inv: Invoice, start: string): string {
 export function saveDocument(db: DB, document: Invoice): DB {
   const rate = safeKhrRate(db.settings.khrRate);
   const inv = { ...document, exchangeRate: document.exchangeRate ?? rate };
+  if (inv.clientId && !db.clients.some((client) => client.id === inv.clientId)) {
+    throw new Error("Choose an existing client for this document.");
+  }
   let projects = [...db.projects];
   const existingProject = projects.find((p) => p.id === inv.projectId);
+  if (inv.projectId && !existingProject) {
+    throw new Error("The selected project no longer exists. Choose a valid project.");
+  }
   if (existingProject && existingProject.clientId !== inv.clientId)
     throw new Error("Choose a project belonging to this client.");
-  if (!existingProject && inv.projectId) inv.projectId = "";
+  // Run strict amount, quantity and discount checks before any workflow mutation.
+  invoiceTotals(inv);
   const kind = documentKind(inv);
   const totalUSD = toUSD(
     invoiceTotals(inv).total,
@@ -3652,23 +3659,9 @@ export function deletePayment(db: DB, paymentId: string): DB {
 }
 export function restorePayment(db: DB, payment: Payment): DB {
   if (db.payments.some((x) => x.id === payment.id)) return db;
-  const inv = db.invoices.find((i) => i.id === payment.invoiceId);
-  const studioIncome =
-    inv && isInvoice(inv)
-      ? [
-          ...(db.studioIncome ?? []).filter(
-            (si) =>
-              si.id !== `sinc-pay-${payment.id}` &&
-              si.linkedPaymentId !== payment.id,
-          ),
-          buildLinkedStudioIncomeForPayment(db, inv, payment),
-        ]
-      : (db.studioIncome ?? []);
-  return reconcileProjects({
-    ...db,
-    payments: [...db.payments, payment],
-    studioIncome,
-  });
+  // Restore is a financial write: enforce the same invoice, amount, FX and
+  // outstanding-balance rules as a newly recorded allocation.
+  return recordPayment(db, payment);
 }
 
 export function advanceRecurrenceDate(
