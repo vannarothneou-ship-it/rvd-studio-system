@@ -254,9 +254,9 @@ export function CaseStudyBuilder({
     const baseMedia = [...item.media];
     setMedia(baseMedia);
     const nextDoc = existingDoc ? { ...existingDoc } : autoBuildCaseStudy(item);
-    const imageCount = baseMedia.filter((m) => m.kind === "image").length;
+    const assetCount = baseMedia.length;
     nextDoc.blocks = nextDoc.blocks.map((block) => block.type === "metrics"
-      ? { ...block, stats: (block.stats ?? []).map((stat) => stat.label.toLowerCase() === "assets" ? { ...stat, value: `${imageCount} pcs` } : stat) }
+      ? { ...block, stats: (block.stats ?? []).map((stat) => stat.label.toLowerCase() === "assets" ? { ...stat, value: `${assetCount} pcs` } : stat) }
       : block);
     setDoc(nextDoc);
     setSelectedBlockId(nextDoc.blocks[0]?.id ?? null);
@@ -336,7 +336,7 @@ export function CaseStudyBuilder({
         stats: [
           { label: "Client", value: doc.projectGroup || "RothVan" },
           { label: "Discipline", value: doc.designType },
-          { label: "Assets", value: `${imageFiles.length} pcs` },
+          { label: "Assets", value: `${media.length} pcs` },
         ],
       };
     }
@@ -428,9 +428,9 @@ export function CaseStudyBuilder({
     const prevIds = new Set(media.map((m) => m.id));
     const newlyAdded = nextMedia.filter((m) => !prevIds.has(m.id));
     setMedia(nextMedia);
-    const imageCount = nextMedia.filter((m) => m.kind === "image").length;
+    const assetCount = nextMedia.length;
     setDoc((prev) => prev ? { ...prev, blocks: prev.blocks.map((block) => block.type === "metrics"
-      ? { ...block, stats: (block.stats ?? []).map((stat) => stat.label.toLowerCase() === "assets" ? { ...stat, value: `${imageCount} pcs` } : stat) }
+      ? { ...block, stats: (block.stats ?? []).map((stat) => stat.label.toLowerCase() === "assets" ? { ...stat, value: `${assetCount} pcs` } : stat) }
       : block) } : prev);
 
     if (newlyAdded.length > 0) {
@@ -481,9 +481,9 @@ export function CaseStudyBuilder({
 
   const handleAutoArrange = () => {
     const rebuilt = autoBuildCaseStudy({ ...item, media }, doc);
-    const imageCount = media.filter((m) => m.kind === "image").length;
+    const assetCount = media.length;
     rebuilt.blocks = rebuilt.blocks.map((block) => block.type === "metrics"
-      ? { ...block, stats: (block.stats ?? []).map((stat) => stat.label.toLowerCase() === "assets" ? { ...stat, value: `${imageCount} pcs` } : stat) }
+      ? { ...block, stats: (block.stats ?? []).map((stat) => stat.label.toLowerCase() === "assets" ? { ...stat, value: `${assetCount} pcs` } : stat) }
       : block);
     setDoc(rebuilt);
     setSelectedBlockId(rebuilt.blocks[0]?.id ?? null);
