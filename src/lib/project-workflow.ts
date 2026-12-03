@@ -15,7 +15,7 @@ import {
   recordToUSD,
   safeKhrRate,
   toUSD,
-} from "./store";
+} from "./domain/document-finance";
 
 export interface WorkflowStepDefinition {
   key: ProjectWorkflowStepKey;

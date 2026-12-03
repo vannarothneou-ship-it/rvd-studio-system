@@ -1,4 +1,5 @@
-import { recordToUSD, type Currency, type Expense } from "./store";
+import { recordToUSD } from "./domain/document-finance";
+import type { Currency, Expense } from "./domain/types";
 
 export const SUB_CATEGORIES: Record<string, readonly string[]> = {
   Food: [
