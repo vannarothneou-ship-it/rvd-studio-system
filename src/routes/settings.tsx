@@ -781,6 +781,7 @@ function Page() {
             description="This replaces the current sample workspace with the starter dataset. A pre-reset snapshot is saved when possible so you can undo the reset."
             confirmLabel={resetting ? "Resetting…" : "Reset sample data"}
             confirmDisabled={resetting}
+            cancelDisabled={resetting}
             cancelLabel="Keep current data"
             destructive
             onCancel={() => {
