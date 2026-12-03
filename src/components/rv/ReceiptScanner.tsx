@@ -961,10 +961,16 @@ export function ReceiptScannerDrawer({
       return;
     }
 
-    const savedAs = persistRecordToStore(
-      record,
-      record.saved ? record.id : undefined,
-    );
+    let savedAs: "expense" | "personalIncome" | "studioIncome" | "payment";
+    try {
+      savedAs = persistRecordToStore(
+        record,
+        record.saved ? record.id : undefined,
+      );
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not save scanned transaction.");
+      return;
+    }
     const savedRec: RecordedRecord = { ...record, saved: true, savedAs };
     setDB((d) => ({
       ...d,
