@@ -134,13 +134,14 @@ export function EditModal<T extends { id: string }>({
           return (
             <div key={f.k} className="contents">
               {f.section &&
-              (index === 0 || resolvedFields[index - 1]?.section !== f.section) ? (
+              (index === 0 ||
+                resolvedFields[index - 1]?.section !== f.section) ? (
                 <h3 className="col-span-2 mt-2 border-b border-border/70 pb-1 text-[0.7rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
                   {f.section}
                 </h3>
               ) : null}
-            <F
-              label={f.required ? `${f.label} *` : f.label}
+              <F
+                label={f.required ? `${f.label} *` : f.label}
               className={
                 f.wide || f.type === "textarea" || f.type === "chips"
                   ? "col-span-2"
@@ -310,7 +311,7 @@ export function EditModal<T extends { id: string }>({
                   {f.hint}
                 </span>
               ) : null}
-            </F>
+              </F>
             </div>
           );
         })}
