@@ -4,6 +4,14 @@ import { isAllowedOrigin } from "./api-guard";
 const RATE_WINDOW_MS = 60_000;
 const RATE_MAX_REQ = 45;
 const MAX_REQUEST_BODY_BYTES = 4_000_000;
+const MAX_ATTACHMENT_BYTES = 2_500_000;
+const ALLOWED_ATTACHMENT_MIME_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "application/pdf",
+  "application/postscript",
+]);
 const MAX_RATE_LIMIT_KEYS = 10_000;
 const ipBuckets = new Map<string, { count: number; resetAt: number }>();
 let rateLimitChecks = 0;
@@ -47,8 +55,8 @@ const supabaseActionSchema = z.discriminatedUnion("action", [
       .string()
       .trim()
       .regex(SAFE_ATTACHMENT_ID_RE, "Invalid attachment file ID"),
-    mimeType: z.string().trim().min(3).max(120),
-    base64Data: z.string().min(4).max(12_000_000),
+    mimeType: z.string().trim().toLowerCase().min(3).max(120),
+    base64Data: z.string().min(4).max(3_500_000),
   }),
   z.object({
     action: z.literal("signAttachmentUrl"),
@@ -230,17 +238,36 @@ async function verifyAuthenticatedUser(
   };
 }
 
-function decodeBase64Bytes(raw: string): Uint8Array {
+function decodeBase64Bytes(raw: string): Uint8Array | null {
   const cleaned = raw.replace(/^data:[^;]+;base64,/, "").trim();
-  if (typeof Buffer !== "undefined") {
-    return new Uint8Array(Buffer.from(cleaned, "base64"));
+  if (!cleaned || cleaned.length % 4 !== 0 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(cleaned)) {
+    return null;
   }
-  const binary = atob(cleaned);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
+  try {
+    if (typeof Buffer !== "undefined") {
+      return new Uint8Array(Buffer.from(cleaned, "base64"));
+    }
+    const binary = atob(cleaned);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+  } catch {
+    return null;
   }
-  return bytes;
+}
+
+function hasExpectedFileSignature(bytes: Uint8Array, mimeType: string): boolean {
+  const startsWith = (...signature: number[]) =>
+    signature.every((byte, index) => bytes[index] === byte);
+  if (mimeType === "image/jpeg") return startsWith(0xff, 0xd8, 0xff);
+  if (mimeType === "image/png") return startsWith(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
+  if (mimeType === "image/webp") {
+    return bytes.length >= 12 && startsWith(0x52, 0x49, 0x46, 0x46) &&
+      bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50;
+  }
+  if (mimeType === "application/pdf") return startsWith(0x25, 0x50, 0x44, 0x46, 0x2d);
+  if (mimeType === "application/postscript") return startsWith(0x25, 0x21, 0x50, 0x53);
+  return false;
 }
 
 export async function handleSupabaseRequest(
@@ -595,7 +622,23 @@ export async function handleSupabaseRequest(
       if (!safePath) {
         return jsonReply({ ok: false, error: "Invalid attachment path." }, 400);
       }
+      if (!ALLOWED_ATTACHMENT_MIME_TYPES.has(reqData.mimeType)) {
+        return jsonReply({ ok: false, error: "Unsupported attachment file type." }, 415);
+      }
+      const dataUrlMime = reqData.base64Data.match(/^data:([^;,]+);base64,/i)?.[1]?.toLowerCase();
+      if (dataUrlMime && dataUrlMime !== reqData.mimeType) {
+        return jsonReply({ ok: false, error: "Attachment MIME type does not match its data URL." }, 400);
+      }
       const bytes = decodeBase64Bytes(reqData.base64Data);
+      if (!bytes || bytes.byteLength === 0) {
+        return jsonReply({ ok: false, error: "Attachment data is not valid base64." }, 400);
+      }
+      if (bytes.byteLength > MAX_ATTACHMENT_BYTES) {
+        return jsonReply({ ok: false, error: "Attachment exceeds the 2.5 MB upload limit." }, 413);
+      }
+      if (!hasExpectedFileSignature(bytes, reqData.mimeType)) {
+        return jsonReply({ ok: false, error: "Attachment content does not match its declared file type." }, 415);
+      }
       const bodyBuffer = bytes.buffer.slice(
         bytes.byteOffset,
         bytes.byteOffset + bytes.byteLength,
