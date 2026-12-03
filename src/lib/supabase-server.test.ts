@@ -175,6 +175,37 @@ describe("supabase-server proxy", () => {
     ).toBe("resolution=ignore-duplicates,return=representation");
   });
 
+  it("rejects mismatched embedded snapshot schema versions before contacting Supabase", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const res = await handleSupabaseRequest(
+      new Request("https://rvd-studio-system.vercel.app/api/supabase", {
+        method: "POST",
+        headers: {
+          "sec-fetch-site": "same-origin",
+          host: "rvd-studio-system.vercel.app",
+          authorization: "Bearer user-jwt-token-xyz",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          action: "pushSnapshot",
+          schemaVersion: 5,
+          snapshot: { schemaVersion: 4, clients: [], expenses: [] },
+        }),
+      }),
+      {
+        SUPABASE_URL: "https://demo.supabase.co",
+        SUPABASE_ANON_KEY: "anon-demo-key",
+      },
+    );
+
+    expect(res.status).toBe(400);
+    await expect(res.json()).resolves.toMatchObject({
+      ok: false,
+      error: "Invalid cloud sync request payload",
+    });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
   it("rejects a snapshot update when the cloud revision has changed", async () => {
     const fetchSpy = vi
       .spyOn(globalThis, "fetch")

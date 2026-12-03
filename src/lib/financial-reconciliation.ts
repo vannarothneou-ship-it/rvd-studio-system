@@ -185,6 +185,7 @@ export function reconcileFinancialLedger(
   }
 
   for (const payment of db.payments) {
+    const invoice = invoiceById.get(payment.invoiceId);
     const mirrors = mirrorsByPayment.get(payment.id) ?? [];
     if (mirrors.length === 0) {
       add("payment-mirror-missing", "error", "payment", payment.id, "Invoice payment has no linked Studio Income mirror.");
@@ -196,9 +197,11 @@ export function reconcileFinancialLedger(
     const mirror = mirrors[0];
     if (mirror && (
       mirror.invoiceId !== payment.invoiceId ||
+      mirror.projectId !== invoiceById.get(payment.invoiceId)?.projectId ||
       mirror.date !== payment.date ||
       mirror.currency !== payment.currency ||
-      toMinorUnits(mirror.amount, mirror.currency) !== toMinorUnits(payment.amount, payment.currency)
+      toMinorUnits(mirror.amount, mirror.currency) !== toMinorUnits(payment.amount, payment.currency) ||
+      (mirror.exchangeRate ?? 1) !== (payment.exchangeRate ?? 1)
     )) {
       add("payment-mirror-mismatch", "error", "payment", payment.id, "Linked Studio Income does not match its payment's invoice, date, currency, or amount.");
     }

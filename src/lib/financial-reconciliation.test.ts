@@ -107,6 +107,22 @@ describe("financial ledger reconciliation", () => {
     expect(JSON.stringify(db)).toBe(before);
   });
 
+  it("detects payment mirror project and historical FX mismatches", () => {
+    const db = fixture();
+    db.studioIncome = (db.studioIncome ?? []).map((income) => ({
+      ...income,
+      projectId: "different-project",
+      exchangeRate: 4100,
+    }));
+
+    const result = reconcileFinancialLedger(db);
+
+    expect(result.issues).toContainEqual(expect.objectContaining({
+      code: "payment-mirror-mismatch",
+      entityId: "payment-1",
+    }));
+  });
+
   it("detects overpayment and duplicate linked income mirrors", () => {
     const db = fixture();
     db.payments = [
