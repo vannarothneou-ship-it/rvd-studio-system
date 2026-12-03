@@ -962,7 +962,7 @@ function CommandDashboard() {
               </div>
             </div>
 
-            <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
               <div className="min-w-0 border-l-2 border-accent-blue pl-3">
                 <p className="text-xs text-muted-foreground">Active projects</p>
                 <p className="font-num mt-1 text-2xl font-semibold tracking-tight text-foreground">
@@ -970,17 +970,6 @@ function CommandDashboard() {
                 </p>
                 <p className="text-[0.7rem] text-muted-foreground">
                   In your pipeline
-                </p>
-              </div>
-              <div className="min-w-0 border-l-2 border-border pl-3">
-                <p className="text-xs text-muted-foreground">
-                  Open receivables
-                </p>
-                <p className="font-num mt-1 truncate text-2xl font-semibold tracking-tight text-foreground">
-                  {mask(compactMoney(bal.openAR))}
-                </p>
-                <p className="text-[0.7rem] text-muted-foreground">
-                  Awaiting payment
                 </p>
               </div>
               <div className="min-w-0 border-l-2 border-border pl-3">
@@ -1068,11 +1057,6 @@ function CommandDashboard() {
                         label="A/R"
                         value={mask(compactMoney(bal.openAR))}
                         fullValue={hideBalances ? undefined : money(bal.openAR)}
-                      />
-                      <Stat
-                        icon={FolderKanban}
-                        label="Active"
-                        value={String(studioActiveProjects)}
                       />
                     </div>
                   </div>
@@ -1200,17 +1184,11 @@ function CommandDashboard() {
                       </button>
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-3 text-xs text-muted-foreground">
+                    <div className="border-t border-border/60 pt-3 text-xs text-muted-foreground">
                       <span className="font-num truncate">
                         Net{" "}
                         {mask(compactMoney(bal.personalMonthNet, "USD", true))}
                       </span>
-                      <Link
-                        to="/personal"
-                        className="shrink-0 font-medium text-accent-blue hover:underline"
-                      >
-                        Cards &amp; Budget →
-                      </Link>
                     </div>
                   </div>
                 </Glass>
