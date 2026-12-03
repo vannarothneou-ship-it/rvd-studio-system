@@ -213,7 +213,7 @@ function PortfolioPage() {
               aria-label="Filter portfolio by project"
               value={projectFilter}
               onChange={(event) => setProjectFilter(event.target.value)}
-              className="field h-9 min-w-0 max-w-full text-xs sm:w-56"
+              className="field h-9 min-w-0 max-w-full sm:w-56"
             >
               <option value="All">All projects</option>
               {output.byProjectGroup.map((group) => (
