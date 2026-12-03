@@ -352,7 +352,7 @@ export async function renderCaseStudyMasterCanvas(
 
   for (const block of doc.blocks) {
     if (block.type === "header") {
-      pCtx.font = "700 44px Georgia, Merriweather, serif";
+      pCtx.font = `700 44px ${headingFamily}`;
       const hLines = wrapLines(
         pCtx,
         block.title || doc.title || "Case Study",
@@ -360,13 +360,13 @@ export async function renderCaseStudyMasterCanvas(
       );
       y += hLines.length * 54;
       if (block.text) {
-        pCtx.font = "500 20px 'Plus Jakarta Sans', Inter, sans-serif";
+        pCtx.font = `500 20px ${bodyFamily}`;
         const sLines = wrapLines(pCtx, block.text, innerW);
         y += 10 + sLines.length * 28;
       }
       y += 28;
     } else if (block.type === "subheader") {
-      pCtx.font = "700 28px Georgia, Merriweather, serif";
+      pCtx.font = `700 28px ${headingFamily}`;
       const lines = wrapLines(pCtx, block.title || "Section", innerW);
       y += 12 + lines.length * 36;
       if (block.text) y += 26;
@@ -376,14 +376,14 @@ export async function renderCaseStudyMasterCanvas(
     } else if (block.type === "tag") {
       y += 62;
     } else if (block.type === "list") {
-      pCtx.font = "400 20px 'Plus Jakarta Sans', Inter, sans-serif";
+      pCtx.font = `400 20px ${bodyFamily}`;
       const items = (block.text || "").split("\n").filter(Boolean);
       for (const item of items) {
         y += Math.max(1, wrapLines(pCtx, item, innerW - 44).length) * 32 + 8;
       }
       y += 12;
     } else if (block.type === "paragraph") {
-      pCtx.font = "400 20px 'Plus Jakarta Sans', Inter, sans-serif";
+      pCtx.font = `400 20px ${bodyFamily}`;
       const lines = wrapLines(pCtx, block.text || "", innerW);
       y += Math.max(1, lines.length) * 32 + 22;
     } else if (block.type === "divider") {
@@ -391,7 +391,7 @@ export async function renderCaseStudyMasterCanvas(
     } else if (block.type === "metrics" || block.type === "stat") {
       y += 116;
     } else if (block.type === "quote") {
-      pCtx.font = "italic 22px Georgia, Merriweather, serif";
+      pCtx.font = `italic 22px ${headingFamily}`;
       const lines = wrapLines(pCtx, block.text || "", innerW - 56);
       y += 44 + lines.length * 32 + 28;
     } else if (block.type === "image") {
@@ -457,7 +457,7 @@ export async function renderCaseStudyMasterCanvas(
 
   // Header eyebrow bar
   let cy = 62;
-  ctx.font = "700 13px 'Plus Jakarta Sans', Inter, sans-serif";
+  ctx.font = `700 13px ${bodyFamily}`;
   ctx.fillStyle = palette.accent;
   ctx.fillText(
     `${doc.projectGroup || "ROTHVAN DESIGN"} · CASE STUDY`.toUpperCase(),
@@ -479,7 +479,7 @@ export async function renderCaseStudyMasterCanvas(
       const center = block.align === "center";
       ctx.textAlign = center ? "center" : "left";
       const tx = center ? W / 2 : padX;
-      ctx.font = "700 44px Georgia, Merriweather, serif";
+      ctx.font = `700 44px ${headingFamily}`;
       ctx.fillStyle = palette.ink;
       const hLines = wrapLines(
         ctx,
@@ -492,7 +492,7 @@ export async function renderCaseStudyMasterCanvas(
       }
       if (block.text) {
         cy += 4;
-        ctx.font = "500 20px 'Plus Jakarta Sans', Inter, sans-serif";
+        ctx.font = `500 20px ${bodyFamily}`;
         ctx.fillStyle = palette.muted;
         const sLines = wrapLines(ctx, block.text, innerW);
         for (const line of sLines) {
@@ -510,7 +510,7 @@ export async function renderCaseStudyMasterCanvas(
         ctx.fillText(block.text.toUpperCase(), padX, cy);
         cy += 24;
       }
-      ctx.font = "700 28px Georgia, Merriweather, serif";
+      ctx.font = `700 28px ${headingFamily}`;
       ctx.fillStyle = palette.ink;
       const lines = wrapLines(ctx, block.title || "Section", innerW);
       for (const line of lines) {
@@ -519,15 +519,15 @@ export async function renderCaseStudyMasterCanvas(
       }
       cy += 12;
     } else if (block.type === "eyebrow") {
-      ctx.font = "700 13px 'Plus Jakarta Sans', Inter, sans-serif";
+      ctx.font = `700 13px ${bodyFamily}`;
       ctx.fillStyle = palette.accent;
       ctx.fillText((block.text || "SECTION").toUpperCase(), padX, cy);
       cy += 34;
     } else if (block.type === "tag") {
       const label = block.text || "Tag";
-      ctx.font = "600 14px 'Plus Jakarta Sans', Inter, sans-serif";
+      ctx.font = `600 14px ${bodyFamily}`;
       const tagW = Math.min(innerW, ctx.measureText(label).width + 36);
-      drawRoundedRect(ctx, padX, cy - 22, tagW, 42, 18);
+      drawRoundedRect(ctx, padX, cy - 22, tagW, 42, cornerRadius);
       ctx.fillStyle = palette.card;
       ctx.fill();
       ctx.strokeStyle = palette.border;
@@ -537,16 +537,16 @@ export async function renderCaseStudyMasterCanvas(
       ctx.fillText(label, padX + 18, cy + 5);
       cy += 62;
     } else if (block.type === "list") {
-      ctx.font = "400 20px 'Plus Jakarta Sans', Inter, sans-serif";
+      ctx.font = `400 20px ${bodyFamily}`;
       ctx.fillStyle = palette.ink;
       const items = (block.text || "").split("\n").filter(Boolean);
       items.forEach((item, index) => {
         const lines = wrapLines(ctx, item, innerW - 44);
         if (block.listStyle === "plain") {
-          ctx.font = "700 16px 'Plus Jakarta Sans', Inter, sans-serif";
+          ctx.font = `700 16px ${bodyFamily}`;
           ctx.fillStyle = palette.accent;
           ctx.fillText(String(index + 1) + ".", padX, cy);
-          ctx.font = "400 20px 'Plus Jakarta Sans', Inter, sans-serif";
+          ctx.font = `400 20px ${bodyFamily}`;
           ctx.fillStyle = palette.ink;
         } else {
           ctx.beginPath();
@@ -568,7 +568,7 @@ export async function renderCaseStudyMasterCanvas(
       });
       cy += 12;
     } else if (block.type === "paragraph") {
-      ctx.font = "400 20px 'Plus Jakarta Sans', Inter, sans-serif";
+      ctx.font = `400 20px ${bodyFamily}`;
       ctx.fillStyle = palette.ink;
       const lines = wrapLines(ctx, block.text || "", innerW);
       for (const line of lines) {
@@ -599,7 +599,7 @@ export async function renderCaseStudyMasterCanvas(
         ctx.lineWidth = 1;
         ctx.stroke();
 
-        ctx.font = "700 11px 'Plus Jakarta Sans', Inter, sans-serif";
+        ctx.font = `700 11px ${bodyFamily}`;
         ctx.fillStyle = palette.muted;
         ctx.fillText(st.label.toUpperCase(), bx + 16, cy + 30);
 
@@ -613,21 +613,21 @@ export async function renderCaseStudyMasterCanvas(
     } else if (block.type === "stat") {
       const boxW = Math.min(innerW, 360);
       const boxH = 92;
-      drawRoundedRect(ctx, padX, cy, boxW, boxH, 16);
+      drawRoundedRect(ctx, padX, cy, boxW, boxH, cornerRadius);
       ctx.fillStyle = palette.card;
       ctx.fill();
       ctx.strokeStyle = palette.border;
       ctx.lineWidth = 1;
       ctx.stroke();
-      ctx.font = "700 11px 'Plus Jakarta Sans', Inter, sans-serif";
+      ctx.font = `700 11px ${bodyFamily}`;
       ctx.fillStyle = palette.muted;
       ctx.fillText((block.title || "STAT").toUpperCase(), padX + 16, cy + 30);
-      ctx.font = "700 24px 'Plus Jakarta Sans', Inter, sans-serif";
+      ctx.font = `700 24px ${bodyFamily}`;
       ctx.fillStyle = palette.accent;
       ctx.fillText(block.text || "—", padX + 16, cy + 66);
       cy += boxH + 24;
     } else if (block.type === "quote") {
-      ctx.font = "italic 22px Georgia, Merriweather, serif";
+      ctx.font = `italic 22px ${headingFamily}`;
       const lines = wrapLines(ctx, block.text || "", innerW - 56);
       const boxH = 42 + lines.length * 32;
       drawRoundedRect(ctx, padX, cy, innerW, boxH, 18);
@@ -671,7 +671,7 @@ export async function renderCaseStudyMasterCanvas(
 
       if (img) {
         ctx.save();
-        const radius = Math.max(0, Math.min(32, block.imageRadius ?? 12));
+        const radius = Math.max(0, Math.min(32, block.imageRadius ?? cornerRadius));
         drawRoundedRect(
           ctx,
           padX + 12,
