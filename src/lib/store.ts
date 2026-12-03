@@ -1254,6 +1254,9 @@ export function saveExpense(db: DB, expense: Expense): DB {
   if (!expense.date || sanitizeIsoDate(expense.date, "") === "") {
     throw new Error("Expense date must be a valid calendar date.");
   }
+  if (expense.account !== undefined && expense.account !== "Personal" && expense.account !== "Studio") {
+    throw new Error("Expense account must be Studio or Personal.");
+  }
   const account: Account = expense.account === "Personal" ? "Personal" : "Studio";
   const category = expense.category.trim();
   const allowedCategories = expenseCategoriesFor(account);
