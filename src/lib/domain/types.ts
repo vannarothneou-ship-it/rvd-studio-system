@@ -663,6 +663,7 @@ export interface CaseStudyBlock {
   title?: string;
   text?: string;
   caption?: string;
+  showCaption?: boolean;
   mediaIds?: string[];
   stats?: { label: string; value: string }[];
   align?: "left" | "center";
