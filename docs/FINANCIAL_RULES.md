@@ -53,11 +53,12 @@ This document records the calculation and integrity rules enforced by the financ
 
 - All current expense creation/edit entry points (Studio, Personal, Dashboard, legacy Finance, Quick Add, AI-confirmed Quick Add, receipt scan/manual save, and recurring expense posting) route through `saveExpense`.
 - Expense writes require a non-empty ID, positive finite amount, USD or KHR currency, a valid calendar date, a positive finite supplied FX rate, and a category valid for the selected account.
-- USD expense amounts are normalized to cents; KHR expense amounts are normalized to whole riel. Values whose minor-unit representation exceeds JavaScript's safe integer range are rejected.
+- USD expense amounts are normalized to cents; KHR expense amounts are normalized to whole riel. Values that round down to zero or whose minor-unit representation exceeds JavaScript's safe integer range are rejected.
 - Expense project links are optional. A non-empty project ID must resolve to an existing project and is allowed only for Studio expenses. Personal expenses cannot be attached to Studio projects.
 - Editing an existing expense replaces the same ID rather than creating a second row. Historical FX is preserved when currency and amount are unchanged; changing the amount/currency refreshes the snapshot unless a new valid rate is supplied.
 - Legacy import remains a separate compatibility path: it normalizes invalid amounts to zero and stamps missing FX instead of deleting historical rows. It does not silently reassign legacy project references or categories. New writes are held to the strict rules above.
 - Invoice Paid status and remaining balances are now compared/subtracted in integer minor units. Cross-currency payment recording and editing convert integer minor units directly using the payment's FX snapshot.
+- Document and payment FX snapshots must be finite and positive at write time; invalid supplied rates are rejected rather than silently replaced with the current rate.
 - A quotation cannot be accepted or declined until sent. Once accepted or declined, its response is terminal and cannot be reversed through document editing. A sent document cannot be reverted to Draft, and document kind cannot be changed in place; use the document conversion flow to create a linked new document.
 - Accepted quotations remain distinct from invoices and do not create a receivable until converted to an Invoice. Agreement and Delivery Note records remain non-payment documents.
 
