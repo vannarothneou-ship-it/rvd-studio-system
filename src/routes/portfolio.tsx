@@ -2,6 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { Suspense, lazy, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { PageHeader, SlidingTabs } from "@/components/rv/ui";
+import { ProjectsWorkspaceNav } from "@/components/rv/ProjectsWorkspaceNav";
 import { SkeletonCard } from "@/components/rv/Skeletons";
 import {
   useDB,
@@ -154,6 +155,8 @@ function PortfolioPage() {
           />
         }
       />
+
+      <ProjectsWorkspaceNav active="portfolio" />
 
       {view === "summary" ? (
         <Suspense fallback={<SkeletonCard lines={5} className="h-[340px]" />}>
