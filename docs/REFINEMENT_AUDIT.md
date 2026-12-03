@@ -17,22 +17,22 @@ This pass reviewed the full route inventory and source-level design patterns. It
 
 ### Route inventory
 
-| Route | Primary domain |
-|---|---|
-| `/` | Today / dashboard |
-| `/calendar` | Unified calendar |
-| `/personal` | Personal money |
-| `/finance` | Studio and combined finance |
-| `/projects` | Project tracking |
-| `/studio` | Studio overview |
-| `/clients` | Client management |
-| `/services` | Services and rates |
-| `/invoices` | Document archive |
-| `/invoices/$id` | Document editor |
-| `/print/$id` | Print view |
-| `/work` | Work tasks and portfolio |
-| `/more` | Supporting tools and notes |
-| `/settings` | Settings and backup |
+| Route           | Primary domain              |
+| --------------- | --------------------------- |
+| `/`             | Today / dashboard           |
+| `/calendar`     | Unified calendar            |
+| `/personal`     | Personal money              |
+| `/finance`      | Studio and combined finance |
+| `/projects`     | Project tracking            |
+| `/studio`       | Studio overview             |
+| `/clients`      | Client management           |
+| `/services`     | Services and rates          |
+| `/invoices`     | Document archive            |
+| `/invoices/$id` | Document editor             |
+| `/print/$id`    | Print view                  |
+| `/work`         | Work tasks and portfolio    |
+| `/more`         | Supporting tools and notes  |
+| `/settings`     | Settings and backup         |
 
 Also inspected the shared root route, global shell/navigation, global styles, shared UI primitives, design tokens, README, existing audit, design review, and QA/progress documentation.
 
@@ -74,17 +74,17 @@ The repository contains multiple design and audit documents with different level
 
 ## 3. Prioritized improvement plan
 
-| Priority | Work | Reason |
-|---|---|---|
-| P0 | Preserve data model, route behavior, and business logic | Visual refinement must not compromise the ledger |
-| P1 | Standardize radius, spacing, surface, and shadow tokens | Creates a coherent baseline across all routes |
-| P1 | Remove gradient-led content surfaces | Makes real data and typography the focal point |
-| P2 | Continue simplifying Today around priorities, next event, and a compact snapshot | Reduces competing dashboard modules |
-| P2 | Consolidate duplicated Money / Studio financial summaries | Gives each destination a clear job |
-| P2 | Normalize page headers, section headers, filters, and form feedback | Reduces inconsistent interaction patterns |
-| P3 | Extract oversized routes along task boundaries | Improves maintainability without changing data structures |
-| P3 | Complete route-by-route accessibility and responsive QA | Requires real browser and device interaction |
-| P3 | Verify loading, empty, error, and offline states | Confirms real workflow resilience |
+| Priority | Work                                                                             | Reason                                                    |
+| -------- | -------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| P0       | Preserve data model, route behavior, and business logic                          | Visual refinement must not compromise the ledger          |
+| P1       | Standardize radius, spacing, surface, and shadow tokens                          | Creates a coherent baseline across all routes             |
+| P1       | Remove gradient-led content surfaces                                             | Makes real data and typography the focal point            |
+| P2       | Continue simplifying Today around priorities, next event, and a compact snapshot | Reduces competing dashboard modules                       |
+| P2       | Consolidate duplicated Money / Studio financial summaries                        | Gives each destination a clear job                        |
+| P2       | Normalize page headers, section headers, filters, and form feedback              | Reduces inconsistent interaction patterns                 |
+| P3       | Extract oversized routes along task boundaries                                   | Improves maintainability without changing data structures |
+| P3       | Complete route-by-route accessibility and responsive QA                          | Requires real browser and device interaction              |
+| P3       | Verify loading, empty, error, and offline states                                 | Confirms real workflow resilience                         |
 
 ## 4. Design-system refinement implemented in this branch
 
@@ -138,17 +138,17 @@ The repository contains multiple design and audit documents with different level
 
 ## 5. Before / after
 
-| Area | Before | After |
-|---|---|---|
-| Default panel radius | 20px base radius | 14px base radius |
-| Shared surface elevation | Inset highlight + broad shadow | Subtle 1px shadow |
-| Balance spotlights | Personal balance dominated the top of Today | Studio operations lead; Personal Money remains in its own workspace |
-| Project board | Glass-heavy columns and less distinct card deadlines | Neutral columns, health edge cues, explicit overdue labels |
-| Finance headline | Net cash flow labeled as profit; inconsistent cash-in/out wording | Accurate net cash-flow label and consistent received/expense terms |
-| Invoice payment summary | Paid/balance labels and progress indicator lacked explicit accessible semantics | Received/balance-due labels, named progressbar, and payment-history count |
-| Radius guidance | Several oversized radii | Compact 4–20px scale |
-| Spacing guidance | 5px token base | 4px base / 8px section rhythm |
-| Design documentation | Short notes plus separate recommendations | Consolidated implementation-ready system |
+| Area                     | Before                                                                          | After                                                                     |
+| ------------------------ | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Default panel radius     | 20px base radius                                                                | 14px base radius                                                          |
+| Shared surface elevation | Inset highlight + broad shadow                                                  | Subtle 1px shadow                                                         |
+| Balance spotlights       | Personal balance dominated the top of Today                                     | Studio operations lead; Personal Money remains in its own workspace       |
+| Project board            | Glass-heavy columns and less distinct card deadlines                            | Neutral columns, health edge cues, explicit overdue labels                |
+| Finance headline         | Net cash flow labeled as profit; inconsistent cash-in/out wording               | Accurate net cash-flow label and consistent received/expense terms        |
+| Invoice payment summary  | Paid/balance labels and progress indicator lacked explicit accessible semantics | Received/balance-due labels, named progressbar, and payment-history count |
+| Radius guidance          | Several oversized radii                                                         | Compact 4–20px scale                                                      |
+| Spacing guidance         | 5px token base                                                                  | 4px base / 8px section rhythm                                             |
+| Design documentation     | Short notes plus separate recommendations                                       | Consolidated implementation-ready system                                  |
 
 ## 6. Functionality and technical safeguards
 
