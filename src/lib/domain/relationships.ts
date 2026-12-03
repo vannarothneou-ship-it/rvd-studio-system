@@ -40,3 +40,12 @@ export function serviceDeleteBlocker(db: DB, serviceId: string): string | null {
   }
   return null;
 }
+export function invoiceDeleteBlocker(db: DB, invoiceId: string): string | null {
+  const count = db.payments.filter((payment) => payment.invoiceId === invoiceId).length;
+  if (count === 0) return null;
+
+  const document = db.invoices.find((item) => item.id === invoiceId);
+  const kind = (document?.kind ?? "Invoice").toLowerCase();
+  const plural = count === 1 ? "" : "s";
+  return `This ${kind} has ${count} recorded payment${plural}. Remove the payment${plural} first before deleting it.`;
+}
