@@ -2161,10 +2161,10 @@ function BoardColumn({
     <div
       ref={setNodeRef}
       style={{
-        borderColor: isOver ? color.dot : color.colBorder,
+        borderColor: isOver ? color.dot : undefined,
       }}
       className={cn(
-        "glass flex min-h-72 flex-col rounded-xl p-3.5 transition-colors",
+        "flex min-h-72 flex-col rounded-2xl border border-border bg-muted/35 p-3.5 transition-colors",
         fitGrid ? "w-full min-w-0" : "w-[275px] min-w-[275px] shrink-0",
         isOver && "bg-primary/10",
       )}
@@ -2448,7 +2448,10 @@ function BoardCard({
         }
       }}
       className={cn(
-        "group cursor-grab touch-none rounded-xl border border-border bg-muted/60 p-3 text-left transition-all hover:border-primary/50 hover:bg-muted active:cursor-grabbing",
+        "group cursor-grab touch-none rounded-xl border border-border border-l-[3px] bg-card p-3 text-left transition-colors hover:border-primary/50 hover:bg-muted/40 active:cursor-grabbing",
+        health.status === "delayed" && "border-l-destructive",
+        health.status === "at-risk" && "border-l-warning",
+        health.status === "healthy" && "border-l-positive",
         isDragging && "opacity-40",
       )}
     >
@@ -2502,14 +2505,22 @@ function BoardCard({
       <div className="mt-2.5 flex w-full flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-border/60 pt-2 text-xs">
         <span
           className={cn(
-            "font-num text-muted-foreground",
-            health.status === "delayed" && "font-medium text-destructive",
-            health.status === "at-risk" && "font-medium text-warning",
+            "min-w-0 text-[0.7rem] leading-snug text-muted-foreground",
+            health.status === "delayed" && "font-semibold text-destructive",
+            health.status === "at-risk" && "font-semibold text-warning",
           )}
         >
-          {project.due
-            ? `Due ${shortDate(project.due)} · ${health.reason}`
-            : health.reason}
+          {project.due ? (
+            <>
+              <span className="font-num font-semibold">
+                {health.status === "delayed" ? "Overdue" : "Due"} {shortDate(project.due)}
+              </span>
+              <span className="mx-1 text-border">·</span>
+              {health.reason}
+            </>
+          ) : (
+            health.reason
+          )}
         </span>
         <span className="font-num font-medium">
           {privacyHidden ? "••••" : compactMoney(project.quote)}
