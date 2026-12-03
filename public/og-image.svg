@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-labelledby="title description">
+  <title id="title">RothVan Ledger</title>
+  <desc id="description">One workspace for studio, personal money and work.</desc>
+  <rect width="1200" height="630" fill="#25223a"/>
+  <rect x="64" y="64" width="1072" height="502" rx="18" fill="none" stroke="#77718e" stroke-width="2"/>
+  <text x="112" y="168" fill="#d8d4e4" font-family="Arial, sans-serif" font-size="28" font-weight="700" letter-spacing="4">ROTHVAN</text>
+  <text x="108" y="292" fill="#ffffff" font-family="Arial, sans-serif" font-size="82" font-weight="700" letter-spacing="-2">RothVan Ledger</text>
+  <text x="114" y="376" fill="#e2dfec" font-family="Arial, sans-serif" font-size="30">One workspace for studio, personal money and work.</text>
+  <line x1="114" y1="438" x2="1086" y2="438" stroke="#77718e" stroke-width="2"/>
+  <text x="114" y="492" fill="#c3bed5" font-family="Arial, sans-serif" font-size="22">RothVan Design</text>
+</svg>
