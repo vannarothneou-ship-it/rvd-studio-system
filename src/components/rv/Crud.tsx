@@ -33,6 +33,7 @@ export function EditModal<T extends { id: string }>({
   onClose,
   onFieldChange,
   footerExtra,
+  successMessage,
 }: {
   item: T | null;
   fields: Field<T>[] | ((v: T) => Field<T>[]);
@@ -44,7 +45,7 @@ export function EditModal<T extends { id: string }>({
   onDelete?: ((v: T) => void | boolean) | undefined;
   onClose: () => void;
   onFieldChange?: (next: T, key: string) => T;
-  footerExtra?: (v: T, patch: (p: Partial<T>) => void) => ReactNode;
+  footerExtra?: (v: T, patch: (p: Partial<T>) => void) => ReactNode;\n  successMessage?: string;
 }) {
   const [v, setV] = useState<T | null>(item);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
@@ -89,7 +90,7 @@ export function EditModal<T extends { id: string }>({
     setSaving(true);
     try {
       await onSave(v);
-      toast.success("Saved");
+      if (successMessage) toast.success(successMessage);
       onClose();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Unable to save changes");
