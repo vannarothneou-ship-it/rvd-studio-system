@@ -495,6 +495,27 @@ export function CaseStudyBuilder({
     ? doc.pages
     : [{ id: "page-1", title: "Page 1", blocks: doc.blocks }];
 
+  const undo = () => {
+    const previous = historyRef.current.pop();
+    if (!previous) return;
+    redoRef.current.push(doc);
+    skipHistoryRef.current = true;
+    setDoc(previous);
+    setHistoryRevision((revision) => revision + 1);
+  };
+
+  const redo = () => {
+    const next = redoRef.current.pop();
+    if (!next) return;
+    historyRef.current.push(doc);
+    skipHistoryRef.current = true;
+    setDoc(next);
+    setHistoryRevision((revision) => revision + 1);
+  };
+
+  const canUndo = historyRevision >= 0 && historyRef.current.length > 0;
+  const canRedo = historyRevision >= 0 && redoRef.current.length > 0;
+
   const selectPage = (index: number) => {
     const nextPages = pages.map((page, pageIndex) =>
       pageIndex === activePageIndex ? { ...page, blocks: doc.blocks } : page,
@@ -1007,7 +1028,27 @@ export function CaseStudyBuilder({
 
             <Btn
               type="button"
-              onClick={() => void handleCopyCaption()}
+              onClick={undo}
+              disabled={!canUndo}
+              aria-label="Undo last edit"
+              className="min-h-[34px] px-2.5 py-1 text-xs"
+            >
+              <Undo2 className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">Undo</span>
+            </Btn>
+            <Btn
+              type="button"
+              onClick={redo}
+              disabled={!canRedo}
+              aria-label="Redo last edit"
+              className="min-h-[34px] px-2.5 py-1 text-xs"
+            >
+              <Redo2 className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">Redo</span>
+            </Btn>
+            <Btn
+              type="button"
+              onClick={() => void handleCopyCaption()
               className="hidden min-h-[34px] px-3 py-1 text-xs sm:inline-flex"
             >
               <Copy className="h-3.5 w-3.5" />
