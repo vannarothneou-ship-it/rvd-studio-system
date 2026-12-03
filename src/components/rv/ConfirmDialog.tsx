@@ -61,11 +61,29 @@ export function ConfirmDialog({
         >
           <h2 id={titleId} className="font-display text-lg font-semibold">{title}</h2>
           {description ? (
-            <p id={descriptionId} className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{description}</p>
+            <p
+              id={descriptionId}
+              className="mt-1.5 text-sm leading-relaxed text-muted-foreground"
+            >
+              {description}
+            </p>
           ) : null}
           <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-            <Btn type="button" onClick={onCancel} disabled={cancelDisabled}>{cancelLabel}</Btn>
-            <Btn type="button" variant={destructive ? "danger" : "gold"} onClick={onConfirm} disabled={confirmDisabled}>{confirmLabel}</Btn>
+            <Btn
+              type="button"
+              onClick={onCancel}
+              disabled={cancelDisabled}
+            >
+              {cancelLabel}
+            </Btn>
+            <Btn
+              type="button"
+              variant={destructive ? "danger" : "gold"}
+              onClick={onConfirm}
+              disabled={confirmDisabled}
+            >
+              {confirmLabel}
+            </Btn>
           </div>
         </div>
       </div>
