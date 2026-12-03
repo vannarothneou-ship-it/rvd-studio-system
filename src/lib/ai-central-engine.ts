@@ -145,6 +145,7 @@ export type TodayActionItem =
       metric: string;
       invoiceId: string;
       readyToConvert: boolean;
+      overdue: boolean;
     }
   | {
       id: string;
@@ -799,9 +800,10 @@ export function getTodayActionQueue(
       metric:
         doc.currency === "KHR"
           ? `៛${Math.round(total).toLocaleString("en-US")}`
-          : `$${total.toFixed(0)}`,
+          : `${total.toFixed(2)}`,
       invoiceId: doc.id,
       readyToConvert: acceptedUnbilled,
+      overdue: Boolean(doc.followUp && doc.followUp < refDate),
     });
   }
 
