@@ -945,7 +945,7 @@ export function CaseStudyBuilder({
                     if (block.type === "paragraph") {
                       return wrap(
                         <p className="whitespace-pre-line text-sm leading-relaxed opacity-90">
-                          <span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit paragraph" onInput={(e) => updateBlock(block.id, { text: e.currentTarget.textContent ?? "" })} className="block whitespace-pre-wrap outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{block.text}</span>
+                          <span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit paragraph" onInput={(e) => updateBlock(block.id, { text: e.currentTarget.innerText ?? "" })} className="block whitespace-pre-wrap outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{block.text}</span>
                         </p>,
                       );
                     }
@@ -1016,7 +1016,7 @@ export function CaseStudyBuilder({
                             >
                               “
                             </span>
-                            <span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit note text" onInput={(e) => updateBlock(block.id, { text: e.currentTarget.textContent ?? "" })} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{block.text}</span>
+                            <span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit note text" onInput={(e) => updateBlock(block.id, { text: e.currentTarget.innerText ?? "" })} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{block.text}</span>
                           </p>
                         </div>,
                       );
@@ -1096,7 +1096,6 @@ export function CaseStudyBuilder({
                     return null;
                   })}
                   <CanvasTailDropzone active={activeDrag !== null} />
-                  <CanvasTailDropzone active={activeDrag !== null} />
                 </div>
 
                 <div
@@ -1106,7 +1105,7 @@ export function CaseStudyBuilder({
                   )}
                 >
                   <span>Prepared by <span contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit byline" onInput={(e) => setDoc((prev) => prev ? { ...prev, preparedBy: e.currentTarget.textContent ?? "" } : prev)} className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40">{doc.preparedBy || ownerName}</span></span>
-                  <span className={cn("font-semibold", accentText)}>
+                  <span className={cn("font-semibold", accentText)} contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit footer project group" onInput={(e) => setDoc((prev) => prev ? { ...prev, projectGroup: e.currentTarget.textContent ?? "" } : prev)}>
                     {doc.projectGroup}
                   </span>
                 </div>
