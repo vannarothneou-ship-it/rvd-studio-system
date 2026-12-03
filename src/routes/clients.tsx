@@ -554,7 +554,9 @@ function Page() {
         subtitle={edit?.type || "Client"}
         title={edit?.name || edit?.code || "Client"}
         onClose={() => setEdit(null)}
-        onSave={(v) => setDB((d) => ({ ...d, clients: upsert(d.clients, v) }))}
+        onSave={(v) =>
+          setDB((d) => ({ ...d, clients: upsert(d.clients, v) }))
+        }
         successMessage="Client saved."
         footerExtra={(client) =>
           db.clients.some((c) => c.id === client.id) ? (
