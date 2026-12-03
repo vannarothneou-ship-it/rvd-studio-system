@@ -53,7 +53,7 @@ export function useDialogFocus(
               !element.closest("[hidden], [inert], [aria-hidden='true']") &&
               style.display !== "none" &&
               style.visibility !== "hidden" &&
-              element.getClientRects().length > 0
+              !element.matches(":disabled")
             );
           },
         );
