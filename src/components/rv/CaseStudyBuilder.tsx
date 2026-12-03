@@ -12,7 +12,7 @@ import {
   type DragStartEvent,
 } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
   Copy,
@@ -26,7 +26,9 @@ import {
   Minus,
   Plus,
   Quote,
+  Redo2,
   Sparkles,
+  Undo2,
   Trash2,
   Type,
   X,
@@ -364,6 +366,11 @@ export function CaseStudyBuilder({
   const [mobilePane, setMobilePane] = useState<"edit" | "preview">("edit");
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null);
   const [activePageIndex, setActivePageIndex] = useState(0);
+  const historyRef = useRef<CaseStudyDoc[]>([]);
+  const redoRef = useRef<CaseStudyDoc[]>([]);
+  const previousDocRef = useRef<CaseStudyDoc | null>(null);
+  const skipHistoryRef = useRef(false);
+  const [historyRevision, setHistoryRevision] = useState(0);
   const [activeDrag, setActiveDrag] = useState<DragPayload | null>(null);
   const [insertAtIndex, setInsertAtIndex] = useState<number | null>(null);
   const [exporting, setExporting] = useState<"png" | "jpeg" | "pdf" | null>(
@@ -384,6 +391,11 @@ export function CaseStudyBuilder({
       setSelectedBlockId(null);
       return;
     }
+    historyRef.current = [];
+    redoRef.current = [];
+    previousDocRef.current = null;
+    skipHistoryRef.current = false;
+    setHistoryRevision((revision) => revision + 1);
     const baseMedia = [...item.media];
     setMedia(baseMedia);
     const nextDoc = existingDoc ? { ...existingDoc } : autoBuildCaseStudy(item);
@@ -411,6 +423,22 @@ export function CaseStudyBuilder({
     setDoc(nextDoc);
     setSelectedBlockId(nextDoc.blocks[0]?.id ?? null);
   }, [item, existingDoc]);
+
+  useEffect(() => {
+    if (!doc) return;
+    if (skipHistoryRef.current) {
+      skipHistoryRef.current = false;
+      previousDocRef.current = doc;
+      setHistoryRevision((revision) => revision + 1);
+      return;
+    }
+    if (previousDocRef.current && previousDocRef.current !== doc) {
+      historyRef.current = [...historyRef.current, previousDocRef.current].slice(-40);
+      redoRef.current = [];
+    }
+    previousDocRef.current = doc;
+    setHistoryRevision((revision) => revision + 1);
+  }, [doc]);
 
   useEffect(() => {
     if (!doc) return;
