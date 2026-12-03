@@ -2403,7 +2403,7 @@ export function CaseStudyBuilder({
                   </span>
                 </div>
 
-                <div className="space-y-5">
+                <div className="flex flex-col" style={{ gap: `${doc.blockGap ?? 18}px` }}>
                   {doc.blocks.map((block, index) => {
                     const isSelected = selectedBlockId === block.id;
                     const wrap = (content: ReactNode) => (
