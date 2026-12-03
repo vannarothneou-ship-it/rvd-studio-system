@@ -3438,6 +3438,12 @@ export function recordPayment(db: DB, payment: Payment): DB {
   const inv = db.invoices.find((i) => i.id === payment.invoiceId);
   if (!inv || !isInvoice(inv))
     throw new Error("Payments must belong to an invoice.");
+  if (!payment.id.trim() || db.payments.some((p) => p.id === payment.id)) {
+    throw new Error("Payment ID is missing or already exists.");
+  }
+  if (!Number.isFinite(payment.amount) || payment.amount <= 0) {
+    throw new Error("Payment amount must be a finite amount greater than zero.");
+  }
   const rate = safeKhrRate(
     payment.exchangeRate ?? inv.exchangeRate ?? db.settings.khrRate,
   );
@@ -3447,12 +3453,11 @@ export function recordPayment(db: DB, payment: Payment): DB {
       : inv.currency === "USD"
         ? toUSD(payment.amount, payment.currency, rate)
         : Math.round(payment.amount * rate);
-  if (
-    !(amount > 0) ||
-    !Number.isFinite(amount) ||
-    amount > invoiceView(inv, db).balance + 0.005
-  )
+  const paymentMinor = toMinorUnits(amount, inv.currency);
+  const balanceMinor = toMinorUnits(invoiceView(inv, db).balance, inv.currency);
+  if (paymentMinor <= 0 || paymentMinor > balanceMinor) {
     throw new Error("Enter a payment within the outstanding balance.");
+  }
   const stampedPayment = stampFxSnapshot(
     {
       ...payment,
@@ -3499,6 +3504,9 @@ export function updatePayment(db: DB, updatedPayment: Payment): DB {
   if (!inv || !isInvoice(inv)) {
     throw new Error("Payments must belong to an invoice.");
   }
+  if (!Number.isFinite(updatedPayment.amount) || updatedPayment.amount <= 0) {
+    throw new Error("Payment amount must be a finite amount greater than zero.");
+  }
   const rate = safeKhrRate(
     updatedPayment.exchangeRate ??
       existing.exchangeRate ??
@@ -3516,11 +3524,9 @@ export function updatePayment(db: DB, updatedPayment: Payment): DB {
       : inv.currency === "USD"
         ? toUSD(updatedPayment.amount, updatedPayment.currency, rate)
         : Math.round(updatedPayment.amount * rate);
-  if (
-    !(convertedAmt > 0) ||
-    !Number.isFinite(convertedAmt) ||
-    convertedAmt > availableBalance + 0.005
-  ) {
+  const convertedMinor = toMinorUnits(convertedAmt, inv.currency);
+  const availableMinor = toMinorUnits(availableBalance, inv.currency);
+  if (convertedMinor <= 0 || convertedMinor > availableMinor) {
     throw new Error("Enter a payment within the invoice total.");
   }
   const preserveRate =
