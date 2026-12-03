@@ -30,6 +30,8 @@ export {
 import {
   formatCompactMinorMoney,
   formatMinorMoney,
+  fromMinorUnits,
+  sumMinor,
   toMinorUnits,
 } from "./money";
 import type {
@@ -1176,7 +1178,10 @@ export function invoiceView(inv: Invoice, db: DB) {
   const r = safeKhrRate(inv.exchangeRate ?? db.settings.khrRate);
   const paid = isInvoice(inv) ? invoicePaid(inv, invPayments, r) : 0;
   const paidUSD = isInvoice(inv)
-    ? invPayments.reduce((s, p) => s + recordToUSD(p, r), 0)
+    ? fromMinorUnits(
+        sumMinor(invPayments.map((p) => toMinorUnits(recordToUSD(p, r), "USD"))),
+        "USD",
+      )
     : 0;
   const balance = isInvoice(inv) ? Math.max(0, t.total - paid) : 0;
   const status = invoiceStatus(inv, paid);
@@ -1255,12 +1260,12 @@ export function expenseTotal(db: DB, account: Account, period: string) {
       : account === "Studio"
         ? idx.studioExpensesAll
         : idx.personalExpensesAll;
-  let sum = 0;
-  for (const e of source) {
-    if (period && period.length !== 7 && !e.date.startsWith(period)) continue;
-    sum += recordToUSD(e, r);
-  }
-  return sum;
+  const totalMinor = sumMinor(
+    source
+      .filter((e) => !period || period.length === 7 || e.date.startsWith(period))
+      .map((e) => toMinorUnits(recordToUSD(e, r), "USD")),
+  );
+  return fromMinorUnits(totalMinor, "USD");
 }
 export function categoryTotals(db: DB, account: Account, period: string) {
   const idx = getLedgerIndex(db);
@@ -1284,7 +1289,11 @@ export function categoryTotals(db: DB, account: Account, period: string) {
       totalUSD: 0,
       count: 0,
     };
-    prev.totalUSD += recordToUSD(e, r);
+    prev.totalUSD = fromMinorUnits(
+      toMinorUnits(prev.totalUSD, "USD") +
+        toMinorUnits(recordToUSD(e, r), "USD"),
+      "USD",
+    );
     prev.count += 1;
     map.set(e.category, prev);
   }
