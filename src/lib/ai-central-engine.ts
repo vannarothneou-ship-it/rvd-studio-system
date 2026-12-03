@@ -145,6 +145,7 @@ export type TodayActionItem =
       metric: string;
       invoiceId: string;
       readyToConvert: boolean;
+      overdue: boolean;
     }
   | {
       id: string;
@@ -778,12 +779,7 @@ export function getTodayActionQueue(
     if (kind === "Invoice" || kind === "Delivery note") continue;
     const clientName = clientMap.get(doc.clientId) ?? "Client";
     const acceptedUnbilled =
-      doc.response === "Accepted" &&
-      !convertedSources.has(doc.id) &&
-      (!doc.projectId ||
-        !db.invoices.some(
-          (other) => isInvoice(other) && other.projectId === doc.projectId,
-        ));
+      doc.response === "Accepted" && !convertedSources.has(doc.id);
     const followUpDue = needsFollowUp(doc, refDate);
     if (!acceptedUnbilled && !followUpDue) continue;
     const total = invoiceTotals(doc).total;
@@ -799,9 +795,10 @@ export function getTodayActionQueue(
       metric:
         doc.currency === "KHR"
           ? `៛${Math.round(total).toLocaleString("en-US")}`
-          : `$${total.toFixed(0)}`,
+          : "$" + total.toFixed(2),
       invoiceId: doc.id,
       readyToConvert: acceptedUnbilled,
+      overdue: Boolean(doc.followUp && doc.followUp < refDate),
     });
   }
 

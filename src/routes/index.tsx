@@ -16,8 +16,6 @@ import {
   CheckCircle2,
   Clock,
   Download,
-  Eye,
-  EyeOff,
   FileText,
   FolderKanban,
   Image as ImageIcon,
@@ -25,7 +23,6 @@ import {
   Moon,
   PiggyBank,
   Plus,
-  ScanLine,
   Users,
   Wallet,
 } from "lucide-react";
@@ -122,7 +119,6 @@ import {
   type BentoWidgetDef,
 } from "@/components/rv/BentoGrid";
 import { SwipeRow } from "@/components/rv/SwipeRow";
-import { useReceiptScanner } from "@/components/rv/ReceiptScannerContext";
 import { buildSpecialDaysForYears } from "@/lib/kh-holidays";
 import {
   formatOdoKm,
@@ -237,10 +233,8 @@ type FeedScope = "all" | "Studio" | "Personal" | "Work";
 function CommandDashboard() {
   const db = useDB((d) => d);
   const navigate = useNavigate();
-  const { openScanner } = useReceiptScanner();
 
   const hideBalances = useUIStore((s) => s.privacyHidden);
-  const toggleHideBalances = useUIStore((s) => s.togglePrivacyHidden);
   const globalScope = useUIStore((s) => s.scope);
 
   const [cashRange, setCashRange] = useRememberedFilter<CashRange>(
@@ -855,6 +849,7 @@ function CommandDashboard() {
 
       <TodayFocusCard
         db={db}
+        globalScope={globalScope}
         hideBalances={hideBalances}
         onOpenWorkTask={(task) => setWorkTaskDraft(task)}
         className="mb-5"
@@ -943,57 +938,48 @@ function CommandDashboard() {
         </div>
       </div>
 
-      {/* Studio overview: operational signals first, personal finance in its own workspace below. */}
-      <section className="rise mb-5 rounded-2xl border border-border bg-card p-5 sm:p-6">
+      {/* Studio overview */}
+      <section
+        className={
+          globalScope === "Personal"
+            ? "hidden"
+            : "rise mb-5 rounded-2xl border border-white/10 bg-card p-5 sm:p-6"
+        }
+      >
         <div className="flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <p className="label-mono text-muted-foreground">Studio overview</p>
+                <p className="label-mono text-muted-foreground">
+                  Studio overview
+                </p>
                 <h2 className="mt-1 font-display text-xl font-semibold tracking-[-0.035em] sm:text-2xl">
-                  Keep the important work moving.
+                  Studio at a glance
                 </h2>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  A quick read on active projects, receivables and what is coming up.
+                  Active work, receivables and upcoming dates.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={toggleHideBalances}
-                aria-label={hideBalances ? "Show balances" : "Hide balances"}
-                aria-pressed={hideBalances}
-                className="ios-tap inline-flex min-h-[38px] items-center gap-2 rounded-full border border-border bg-background px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              >
-                {hideBalances ? (
-                  <Eye className="h-3.5 w-3.5" />
-                ) : (
-                  <EyeOff className="h-3.5 w-3.5" />
-                )}
-                {hideBalances ? "Show amounts" : "Hide amounts"}
-              </button>
             </div>
 
-            <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
               <div className="min-w-0 border-l-2 border-accent-blue pl-3">
                 <p className="text-xs text-muted-foreground">Active projects</p>
                 <p className="font-num mt-1 text-2xl font-semibold tracking-tight text-foreground">
                   {studioActiveProjects}
                 </p>
-                <p className="text-[0.7rem] text-muted-foreground">In your pipeline</p>
-              </div>
-              <div className="min-w-0 border-l-2 border-border pl-3">
-                <p className="text-xs text-muted-foreground">Open receivables</p>
-                <p className="font-num mt-1 truncate text-2xl font-semibold tracking-tight text-foreground">
-                  {mask(compactMoney(bal.openAR))}
+                <p className="text-[0.7rem] text-muted-foreground">
+                  In your pipeline
                 </p>
-                <p className="text-[0.7rem] text-muted-foreground">Awaiting payment</p>
               </div>
               <div className="min-w-0 border-l-2 border-border pl-3">
                 <p className="text-xs text-muted-foreground">Work completed</p>
                 <p className="font-num mt-1 text-2xl font-semibold tracking-tight text-foreground">
                   {output.workCompleted}
                 </p>
-                <p className="text-[0.7rem] text-muted-foreground">Portfolio tasks</p>
+                <p className="text-[0.7rem] text-muted-foreground">
+                  Portfolio tasks
+                </p>
               </div>
               <div className="min-w-0 border-l-2 border-border pl-3">
                 <p className="text-xs text-muted-foreground">Next 3 days</p>
@@ -1001,45 +987,12 @@ function CommandDashboard() {
                   {todaySchedule.totalUpcoming}
                 </p>
                 <p className="text-[0.7rem] text-muted-foreground">
-                  {todaySchedule.totalUpcoming === 1 ? "Upcoming item" : "Upcoming items"}
+                  {todaySchedule.totalUpcoming === 1
+                    ? "Upcoming item"
+                    : "Upcoming items"}
                 </p>
               </div>
             </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:w-[27rem] xl:shrink-0">
-            <button
-              type="button"
-              onClick={() => openScanner("Personal")}
-              className="ios-tap flex min-h-[44px] items-center justify-center gap-1.5 rounded-full bg-primary px-3 py-2.5 text-xs font-semibold text-primary-foreground transition-colors hover:bg-[var(--primary-hover,var(--primary))]"
-            >
-              <ScanLine className="h-4 w-4 shrink-0" />
-              <span>Scan</span>
-            </button>
-            <button
-              type="button"
-              onClick={openNewExpense}
-              className="ios-tap flex min-h-[44px] items-center justify-center gap-1.5 rounded-full border border-border bg-background px-3 py-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
-            >
-              <ArrowUpRight className="h-4 w-4 shrink-0" />
-              <span>Expense</span>
-            </button>
-            <button
-              type="button"
-              onClick={openNewIncome}
-              className="ios-tap flex min-h-[44px] items-center justify-center gap-1.5 rounded-full border border-border bg-background px-3 py-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
-            >
-              <ArrowDownLeft className="h-4 w-4 shrink-0" />
-              <span>Income</span>
-            </button>
-            <Link
-              to="/invoices/$id"
-              params={{ id: "new" }}
-              className="ios-tap flex min-h-[44px] items-center justify-center gap-1.5 rounded-full border border-border bg-background px-3 py-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
-            >
-              <FileText className="h-4 w-4 shrink-0" />
-              <span>Invoice</span>
-            </Link>
           </div>
         </div>
       </section>
@@ -1051,19 +1004,25 @@ function CommandDashboard() {
             title: "Workspaces · Studio, Money & Work",
             defaultSpan: 12,
             render: () => (
-              <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-12">
-                {/* 1. Studio Card */}
-                <Glass className="flex flex-col justify-between gap-4 lg:col-span-7">
+              <div className="grid grid-cols-1 items-stretch gap-4 md:grid-cols-2 lg:grid-cols-12">
+                {/* Studio Card */}
+                <Glass
+                  className={
+                    globalScope === "Personal"
+                      ? "hidden"
+                      : `flex flex-col justify-between gap-4 border border-white/10 ${globalScope === "Studio" ? "lg:col-span-12" : "lg:col-span-7"}`
+                  }
+                >
                   <div className="flex flex-col gap-3.5">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-2.5">
                         <Briefcase className="h-4 w-4 shrink-0 text-muted-foreground" />
                         <div className="min-w-0">
                           <h2 className="truncate font-display text-lg font-semibold leading-tight tracking-[-0.025em]">
-                            Studio
+                            Studio Money
                           </h2>
                           <p className="text-xs text-muted-foreground">
-                            Clients, invoices &amp; projects
+                            Income, expenses &amp; receivables
                           </p>
                         </div>
                       </div>
@@ -1075,7 +1034,7 @@ function CommandDashboard() {
                       </Link>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-3 border-t border-border/70 pt-3.5">
+                    <div className="grid grid-cols-2 gap-3 border-t border-white/10 pt-3.5">
                       <Stat
                         icon={ArrowDownLeft}
                         label="In"
@@ -1098,11 +1057,6 @@ function CommandDashboard() {
                         label="A/R"
                         value={mask(compactMoney(bal.openAR))}
                         fullValue={hideBalances ? undefined : money(bal.openAR)}
-                      />
-                      <Stat
-                        icon={FolderKanban}
-                        label="Active"
-                        value={String(studioActiveProjects)}
                       />
                     </div>
                   </div>
@@ -1140,9 +1094,14 @@ function CommandDashboard() {
                     </div>
                   </div>
                 </Glass>
-
-                {/* 2. Personal Money Card */}
-                <Glass className="flex flex-col justify-between gap-4 lg:col-span-5">
+                {/* Personal Money Card */}
+                <Glass
+                  className={
+                    globalScope === "Studio"
+                      ? "hidden"
+                      : `flex flex-col justify-between gap-4 border border-white/10 ${globalScope === "Personal" ? "lg:col-span-12" : "lg:col-span-5"}`
+                  }
+                >
                   <div className="flex flex-col gap-3.5">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-2.5">
@@ -1225,24 +1184,18 @@ function CommandDashboard() {
                       </button>
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-3 text-xs text-muted-foreground">
+                    <div className="border-t border-border/60 pt-3 text-xs text-muted-foreground">
                       <span className="font-num truncate">
                         Net{" "}
                         {mask(compactMoney(bal.personalMonthNet, "USD", true))}
                       </span>
-                      <Link
-                        to="/personal"
-                        className="shrink-0 font-medium text-accent-blue hover:underline"
-                      >
-                        Cards &amp; Budget →
-                      </Link>
                     </div>
                   </div>
                 </Glass>
 
-                {/* 3. Work & Portfolio Card */}
+                {/* Work & Portfolio Card */}
                 <Glass
-                  className="flex flex-col justify-between gap-4 lg:col-span-12"
+                  className="flex flex-col justify-between gap-4 border border-white/10 md:col-span-2 lg:col-span-12"
                   delay={60}
                 >
                   <div className="flex flex-col gap-3.5 lg:flex-row lg:items-center lg:gap-8">

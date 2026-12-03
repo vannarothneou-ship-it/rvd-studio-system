@@ -14,11 +14,9 @@ import {
   FolderKanban,
   Layers3,
 } from "lucide-react";
-import { SlidingTabs } from "@/components/rv/ui";
 import {
   getTodayActionQueue,
   type TodayActionItem,
-  type TodayActionScope,
 } from "@/lib/ai-central-engine";
 import {
   convertDocument,
@@ -35,30 +33,33 @@ import {
   type WorkTask,
 } from "@/lib/store";
 import { cn } from "@/lib/utils";
-
-type FocusFilter = "all" | TodayActionScope;
+import { type GlobalScope } from "@/lib/ui-store";
 
 export function TodayFocusCard({
   db,
+  globalScope,
   hideBalances = false,
   onOpenWorkTask,
   className,
 }: {
   db: DB;
+  globalScope: GlobalScope;
   hideBalances?: boolean;
   onOpenWorkTask?: (task: WorkTask) => void;
   className?: string;
 }) {
   const navigate = useNavigate();
-  const [scope, setScope] = useState<FocusFilter>("all");
   const [expanded, setExpanded] = useState(false);
 
   const queue = useMemo(() => getTodayActionQueue(db), [db]);
 
-  const filtered = useMemo(
-    () => (scope === "all" ? queue : queue.filter((it) => it.scope === scope)),
-    [queue, scope],
-  );
+  const filtered = useMemo(() => {
+    if (globalScope === "All") return queue;
+    if (globalScope === "Studio") {
+      return queue.filter((item) => item.scope === "Studio");
+    }
+    return queue.filter((item) => item.scope === "Life");
+  }, [queue, globalScope]);
   const visible = expanded ? filtered : filtered.slice(0, 5);
 
   const handlePayFull = (
@@ -269,7 +270,7 @@ export function TodayFocusCard({
     );
   };
 
-  if (queue.length === 0) {
+  if (filtered.length === 0) {
     return (
       <section className={cn("border-b border-border/70 pb-4", className)}>
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -279,7 +280,7 @@ export function TodayFocusCard({
               You're clear for now
             </p>
             <span className="hidden text-xs text-muted-foreground sm:inline">
-              No overdue invoices, urgent tasks, or due alerts
+              No overdue invoices, follow-ups or due alerts
             </span>
           </div>
           <Link
@@ -306,38 +307,27 @@ export function TodayFocusCard({
                 Needs attention
               </h2>
               <span className="font-num rounded-md bg-muted px-2 py-0.5 text-xs font-semibold text-foreground">
-                {queue.length}
+                {filtered.length}
               </span>
             </div>
             <p className="mt-1 text-xs text-muted-foreground">
-              The next actions across your studio, work and schedule
+              {globalScope === "All"
+                ? "Studio, personal and work priorities"
+                : globalScope === "Studio"
+                  ? "Studio priorities and follow-ups"
+                  : "Personal priorities and reminders"}
             </p>
           </div>
         </div>
-
-        <SlidingTabs
-          size="xs"
-          layoutGroup="today-focus-scope"
-          value={scope}
-          onChange={(next) => {
-            setScope(next);
-            setExpanded(false);
-          }}
-          options={[
-            { id: "all", label: `All (${queue.length})` },
-            { id: "Studio", label: "Studio" },
-            { id: "Work", label: "Work" },
-            { id: "Life", label: "Alerts" },
-          ]}
-        />
       </div>
 
       {visible.length === 0 ? (
         <p className="py-5 text-center text-xs text-muted-foreground">
-          No pending items under {scope}.
+          No pending items in{" "}
+          {globalScope === "All" ? "your workspace" : globalScope}.
         </p>
       ) : (
-        <ul className="divide-y divide-border/60 rounded-2xl border border-border/80 bg-card/85 px-3 sm:px-4">
+        <ul className="divide-y divide-border/60 rounded-2xl border border-white/10 bg-card/85 px-3 sm:px-4">
           {visible.map((item) => {
             const Icon =
               item.kind === "invoice" || item.kind === "quote"
@@ -352,6 +342,10 @@ export function TodayFocusCard({
                         ? CalendarDays
                         : Briefcase;
 
+            const isOverdue =
+              (item.kind === "invoice" &&
+                Boolean(item.dueDate && item.dueDate < today())) ||
+              (item.kind === "quote" && item.overdue);
             const urgencyClass =
               item.urgency === "critical"
                 ? "text-destructive"
@@ -362,7 +356,7 @@ export function TodayFocusCard({
             return (
               <li
                 key={item.id}
-                className="flex flex-wrap items-center justify-between gap-3 py-3 sm:flex-nowrap"
+                className="flex min-w-0 flex-wrap items-center justify-between gap-3 py-3 sm:flex-nowrap"
               >
                 <div className="flex min-w-0 flex-1 items-center gap-2.5">
                   {item.kind === "work" ? (
@@ -424,13 +418,24 @@ export function TodayFocusCard({
                         {item.title}
                       </Link>
                     )}
-                    <p className="font-num truncate text-[0.7rem] text-muted-foreground">
-                      <span className={cn("font-semibold", urgencyClass)}>
-                        {hideBalances && item.metric.includes("$")
+                    <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-[0.7rem] text-muted-foreground">
+                      <span
+                        className={cn(
+                          "font-num shrink-0 font-semibold tabular-nums",
+                          urgencyClass,
+                        )}
+                      >
+                        {hideBalances &&
+                        (item.kind === "invoice" || item.kind === "quote")
                           ? "••••"
                           : item.metric}
-                      </span>{" "}
-                      · {item.subtitle}
+                      </span>
+                      {isOverdue ? (
+                        <span className="shrink-0 rounded border border-destructive/30 bg-destructive/10 px-1.5 py-0.5 text-[0.62rem] font-semibold uppercase tracking-wide text-destructive">
+                          Overdue
+                        </span>
+                      ) : null}
+                      <span className="min-w-0">{item.subtitle}</span>
                     </p>
                   </div>
                 </div>
