@@ -1635,21 +1635,7 @@ export function CaseStudyBuilder({
                                 onClick={() => addBlock(entry.type, index + 1)}
                                 className="rounded-md border border-border bg-card px-2 py-1 text-[0.65rem] text-muted-foreground"
                               >
-                                {entry.type === "header"
-                                  ? "H1"
-                                  : entry.type === "subheader"
-                                    ? "H2"
-                                    : entry.type === "paragraph"
-                                      ? "Text"
-                                      : entry.type === "metrics"
-                                        ? "Metrics"
-                                        : entry.type === "image"
-                                          ? "Image"
-                                          : entry.type === "gallery"
-                                            ? "2-Up"
-                                            : entry.type === "quote"
-                                              ? "Note"
-                                              : "Divider"}
+                                {entry.label}
                               </button>
                             ))}
                           </div>
@@ -1768,6 +1754,84 @@ export function CaseStudyBuilder({
                         </p>,
                       );
                     }
+                    if (block.type === "eyebrow") {
+                      return wrap(
+                        <p className={cn("font-num text-xs font-bold uppercase tracking-[0.18em]", accentText)}>
+                          <span
+                            contentEditable
+                            suppressContentEditableWarning
+                            role="textbox"
+                            aria-label="Edit eyebrow"
+                            onInput={(e) => updateBlock(block.id, { text: e.currentTarget.textContent ?? "" })}
+                            className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40"
+                          >
+                            {block.text}
+                          </span>
+                        </p>,
+                      );
+                    }
+                    if (block.type === "tag") {
+                      return wrap(
+                        <div>
+                          <span className={cn("inline-flex rounded-full border px-3 py-1 text-xs font-semibold", cardSurface, accentText)}>
+                            <span
+                              contentEditable
+                              suppressContentEditableWarning
+                              role="textbox"
+                              aria-label="Edit tag"
+                              onInput={(e) => updateBlock(block.id, { text: e.currentTarget.textContent ?? "" })}
+                              className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40"
+                            >
+                              {block.text}
+                            </span>
+                          </span>
+                        </div>,
+                      );
+                    }
+                    if (block.type === "list") {
+                      const listItems = (block.text ?? "").split("\n").filter((line) => line.length > 0);
+                      const listStyle = block.listStyle ?? "circle";
+                      return wrap(
+                        <div className="space-y-2">
+                          <div data-export-ignore className="flex flex-wrap gap-1">
+                            {(["circle", "outline", "plain"] as const).map((style) => (
+                              <button
+                                key={style}
+                                type="button"
+                                onClick={() => updateBlock(block.id, { listStyle: style })}
+                                aria-pressed={listStyle === style}
+                                className={cn("rounded-md border px-2 py-1 text-[0.65rem] capitalize", listStyle === style ? "border-primary bg-primary/10 text-foreground" : "border-border text-muted-foreground")}
+                              >
+                                {style}
+                              </button>
+                            ))}
+                          </div>
+                          <div className="space-y-2">
+                            {listItems.map((line, itemIndex) => (
+                              <div key={itemIndex} className="flex items-start gap-2 text-sm leading-relaxed">
+                                <span className={cn("mt-0.5 inline-flex h-5 min-w-5 items-center justify-center text-xs font-semibold", accentText)}>
+                                  {listStyle === "plain" ? itemIndex + 1 + "." : listStyle === "outline" ? "○" : "●"}
+                                </span>
+                                <span
+                                  contentEditable
+                                  suppressContentEditableWarning
+                                  role="textbox"
+                                  aria-label={"Edit list item " + (itemIndex + 1)}
+                                  onInput={(e) => {
+                                    const nextItems = [...listItems];
+                                    nextItems[itemIndex] = e.currentTarget.textContent ?? "";
+                                    updateBlock(block.id, { text: nextItems.join("\n") });
+                                  }}
+                                  className="min-w-0 flex-1 outline-none focus-visible:ring-1 focus-visible:ring-primary/40"
+                                >
+                                  {line}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>,
+                      );
+                    }
                     if (block.type === "divider") {
                       return wrap(
                         <div className="py-1">
@@ -1836,6 +1900,36 @@ export function CaseStudyBuilder({
                               </p>
                             </div>
                           ))}
+                        </div>,
+                      );
+                    }
+                    if (block.type === "stat") {
+                      return wrap(
+                        <div className={cn("rounded-2xl border p-4", cardSurface)}>
+                          <p className={cn("font-num text-xs font-semibold uppercase tracking-wider", mutedText)}>
+                            <span
+                              contentEditable
+                              suppressContentEditableWarning
+                              role="textbox"
+                              aria-label="Edit stat label"
+                              onInput={(e) => updateBlock(block.id, { title: e.currentTarget.textContent ?? "" })}
+                              className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40"
+                            >
+                              {block.title}
+                            </span>
+                          </p>
+                          <p className={cn("font-num mt-2 text-2xl font-bold tabular-nums", accentText)}>
+                            <span
+                              contentEditable
+                              suppressContentEditableWarning
+                              role="textbox"
+                              aria-label="Edit stat value"
+                              onInput={(e) => updateBlock(block.id, { text: e.currentTarget.textContent ?? "" })}
+                              className="outline-none focus-visible:ring-1 focus-visible:ring-primary/40"
+                            >
+                              {block.text}
+                            </span>
+                          </p>
                         </div>,
                       );
                     }
