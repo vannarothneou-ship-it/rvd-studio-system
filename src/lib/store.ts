@@ -27,7 +27,11 @@ export {
   type InvStatus,
 } from "./domain/document-finance";
 
-import { formatCompactMinorMoney, formatMinorMoney, toMinorUnits } from "./money";
+import {
+  formatCompactMinorMoney,
+  formatMinorMoney,
+  toMinorUnits,
+} from "./money";
 import type {
   ActivityLogRecord,
   CalendarEventRecord,
