@@ -41,7 +41,7 @@ export function EditModal<T extends { id: string }>({
   subtitle?: string | undefined;
   presentation?: "modal" | "drawer" | undefined;
   side?: "right" | "left" | undefined;
-  onSave: (v: T) => void | Promise<void>;
+  onSave: (v: T) => void | boolean | Promise<void | boolean>;
   onDelete?: ((v: T) => void | boolean) | undefined;
   onClose: () => void;
   onFieldChange?: (next: T, key: string) => T;
@@ -89,7 +89,8 @@ export function EditModal<T extends { id: string }>({
     savingRef.current = true;
     setSaving(true);
     try {
-      await onSave(v);
+      const result = await onSave(v);
+      if (result === false) return;
       if (successMessage) toast.success(successMessage);
       onClose();
     } catch (error) {
