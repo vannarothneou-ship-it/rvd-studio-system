@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type HTMLInputTypeAttribute,
+  type ReactNode,
+} from "react";
 import { Upload, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Btn, F, Modal, Sel, SlideDrawer } from "@/components/rv/ui";
@@ -22,7 +28,7 @@ export type Field<T> = {
   section?: string;
   hint?: string;
   placeholder?: string;
-  inputType?: React.HTMLInputTypeAttribute;
+  inputType?: HTMLInputTypeAttribute;
   autoComplete?: string;
 };
 
@@ -124,6 +130,7 @@ export function EditModal<T extends { id: string }>({
           const val = (v as Record<string, unknown>)[f.k];
           const fieldId = `edit-field-${f.k}`;
           const invalid = invalidField === f.k;
+          const hintId = f.hint ? `${fieldId}-hint` : undefined;
           return (
             <div key={f.k} className="contents">
               {f.section &&
@@ -228,6 +235,7 @@ export function EditModal<T extends { id: string }>({
                     <input
                       id={fieldId}
                       aria-label={f.label}
+                      aria-describedby={hintId}
                       className="field h-9 text-base sm:h-8 sm:text-xs"
                       placeholder={f.customPlaceholder ?? "Or type custom…"}
                       value={String(val ?? "")}
@@ -240,6 +248,7 @@ export function EditModal<T extends { id: string }>({
                   id={fieldId}
                   ariaLabel={f.label}
                   ariaInvalid={invalid}
+                  ariaDescribedBy={hintId}
                   required={f.required}
                   value={String(val ?? "")}
                   onChange={(x) => set(f.k, x)}
@@ -255,6 +264,7 @@ export function EditModal<T extends { id: string }>({
                   )}
                   placeholder={f.placeholder}
                   aria-invalid={invalid || undefined}
+                  aria-describedby={hintId}
                   aria-required={f.required || undefined}
                   value={String(val ?? "")}
                   onChange={(e) => set(f.k, e.target.value)}
@@ -264,7 +274,7 @@ export function EditModal<T extends { id: string }>({
                   id={fieldId}
                   className={cn(
                     "field",
-                    invalidField === f.k && "border-destructive ring-1 ring-destructive",
+                    invalid && "border-destructive ring-1 ring-destructive",
                   )}
                   type={f.inputType ?? f.type ?? "text"}
                   step={f.type === "number" ? "any" : undefined}
@@ -273,6 +283,7 @@ export function EditModal<T extends { id: string }>({
                   required={f.required}
                   aria-required={f.required || undefined}
                   aria-invalid={invalid || undefined}
+                  aria-describedby={hintId}
                   value={String(val ?? "")}
                   onChange={(e) =>
                     set(
@@ -286,7 +297,7 @@ export function EditModal<T extends { id: string }>({
               )}
               {f.hint ? (
                 <span
-                  id={`${fieldId}-hint`}
+                  id={hintId}
                   className="block text-xs leading-relaxed text-muted-foreground"
                 >
                   {f.hint}
