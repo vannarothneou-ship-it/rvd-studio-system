@@ -1496,13 +1496,17 @@ export function CaseStudyBuilder({
         ? "text-[#95a5bd]"
         : "text-[#a9a398]";
 
-  const cardSurface = doc.frostedGlass
-    ? "border-white/20 bg-white/10 shadow-lg backdrop-blur-xl"
-    : doc.theme === "paper"
-      ? "bg-white border-black/10"
-      : doc.theme === "slate"
-        ? "bg-[#1b2638] border-white/10"
-        : "bg-[#232328] border-white/10";
+  const cardSurface = cn(
+    doc.frostedGlass
+      ? "border-white/20 bg-white/10 backdrop-blur-xl"
+      : doc.theme === "paper"
+        ? "bg-white border-black/10"
+        : doc.theme === "slate"
+          ? "bg-[#1b2638] border-white/10"
+          : "bg-[#232328] border-white/10",
+    doc.stroke === false ? "border-transparent" : "border",
+    doc.shadow === false ? "shadow-none" : "shadow-sm",
+  );
 
   const overlay = (
     <div
