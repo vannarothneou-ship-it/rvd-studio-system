@@ -9,17 +9,12 @@ import {
   useSensor,
   useSensors,
   type DragEndEvent,
-  type DragOverEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
 import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
-  AlignCenter,
-  AlignLeft,
-  ArrowDown,
-  ArrowUp,
   Copy,
   Download,
   FileText,
@@ -29,6 +24,7 @@ import {
   Image as ImageIcon,
   LayoutGrid,
   Minus,
+  Plus,
   Quote,
   Sparkles,
   Trash2,
@@ -189,167 +185,32 @@ function DraggableAssetChip({
   );
 }
 
-function SortableBlockCard({
-  block,
-  index,
-  selected,
-  isOverTarget,
-  isAssetDrag,
-  children,
-  onSelect,
-  onMoveUp,
-  onMoveDown,
-  onRemove,
-  canMoveUp,
-  canMoveDown,
-}: {
-  block: CaseStudyBlock;
-  index: number;
-  selected: boolean;
-  isOverTarget: boolean;
-  isAssetDrag: boolean;
-  children: ReactNode;
-  onSelect: () => void;
-  onMoveUp: () => void;
-  onMoveDown: () => void;
-  onRemove: () => void;
-  canMoveUp: boolean;
-  canMoveDown: boolean;
+function CanvasSortableBlock({ block, index, selected, children, onSelect, onDuplicate, onRemove, onToggleCaption, onSwitchLayout }: {
+  block: CaseStudyBlock; index: number; selected: boolean; children: ReactNode;
+  onSelect: () => void; onDuplicate: () => void; onRemove: () => void; onToggleCaption: () => void; onSwitchLayout: () => void;
 }) {
-  const {
-    attributes,
-    listeners,
-    setNodeRef: setDragRef,
-    transform,
-    isDragging,
-  } = useDraggable({
-    id: `block-${block.id}`,
-    data: {
-      kind: "block",
-      blockId: block.id,
-      index,
-      type: block.type,
-    } satisfies DragPayload,
+  const { attributes, listeners, setNodeRef: setDragRef, transform, isDragging } = useDraggable({
+    id: `block-${block.id}`, data: { kind: "block", blockId: block.id, index, type: block.type } satisfies DragPayload,
   });
-
   const { setNodeRef: setDropRef, isOver } = useDroppable({
-    id: `slot-${block.id}`,
-    data: {
-      kind: "block-slot",
-      blockId: block.id,
-      blockType: block.type,
-      index,
-    },
+    id: `slot-${block.id}`, data: { kind: "block-slot", blockId: block.id, index, blockType: block.type },
   });
-
-  const acceptsAsset = block.type === "image" || block.type === "gallery";
-  const showLine = (isOver || isOverTarget) && !(isAssetDrag && acceptsAsset);
-  const showAssetRing = isAssetDrag && (isOver || isOverTarget) && acceptsAsset;
-
-  return (
-    <div
-      ref={setDropRef}
-      id={`cs-editor-block-${block.id}`}
-      onClick={onSelect}
-      style={{
-        transform: transform ? CSS.Translate.toString(transform) : undefined,
-      }}
-      className={cn(
-        "relative rounded-2xl border bg-card/70 p-3 transition-all",
-        selected
-          ? "border-primary/70 ring-1 ring-primary/30"
-          : "border-border/80",
-        isDragging && "z-10 opacity-40 shadow-lg",
-        showAssetRing && "border-primary bg-primary/10 ring-2 ring-primary/45",
-      )}
-    >
-      {showLine && (
-        <div className="pointer-events-none absolute -top-1.5 inset-x-3 h-1 rounded-full bg-primary shadow-[0_0_10px_var(--primary)]" />
-      )}
-
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
-          <button
-            ref={setDragRef}
-            type="button"
-            {...listeners}
-            {...attributes}
-            aria-label={`Drag to reorder block ${index + 1}`}
-            title="Drag to reorder"
-            className="grid h-7 w-7 cursor-grab touch-none place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground active:cursor-grabbing"
-          >
-            <GripVertical className="h-3.5 w-3.5" />
-          </button>
-          <span className="font-num text-[0.68rem] font-semibold uppercase tracking-wider text-primary">
-            {index + 1}. {block.type}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onMoveUp();
-            }}
-            disabled={!canMoveUp}
-            aria-label="Move block up"
-            className="grid h-7 w-7 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-30"
-          >
-            <ArrowUp className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onMoveDown();
-            }}
-            disabled={!canMoveDown}
-            aria-label="Move block down"
-            className="grid h-7 w-7 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-30"
-          >
-            <ArrowDown className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onRemove();
-            }}
-            aria-label="Delete block"
-            className="grid h-7 w-7 place-items-center rounded-lg text-muted-foreground hover:bg-destructive/15 hover:text-destructive"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      </div>
-
-      {children}
-    </div>
-  );
+  const setRefs = (node: HTMLDivElement | null) => { setDragRef(node); setDropRef(node); };
+  return <div ref={setRefs} onClick={onSelect} style={{ transform: transform ? CSS.Translate.toString(transform) : undefined }}
+    className={cn("group/canvas-block relative rounded-xl border border-transparent transition-colors hover:border-current/20", selected && "border-primary/45 ring-1 ring-primary/20", isOver && "border-primary/70 bg-primary/5", isDragging && "z-20 opacity-35")}>
+    <div data-export-ignore className="absolute -left-3 top-2 z-20 flex -translate-x-full items-center gap-1 rounded-lg border border-border bg-card/95 p-1 opacity-0 shadow-lg transition-opacity group-hover/canvas-block:opacity-100 group-focus-within/canvas-block:opacity-100">
+      <button ref={setDragRef} type="button" {...listeners} {...attributes} aria-label={`Drag block ${index + 1}`} className="grid h-7 w-7 cursor-grab touch-none place-items-center rounded-md text-muted-foreground hover:bg-accent"><GripVertical className="h-3.5 w-3.5" /></button>
+      <button type="button" onClick={(e) => { e.stopPropagation(); onDuplicate(); }} aria-label="Duplicate block" className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-accent"><Copy className="h-3.5 w-3.5" /></button>
+      {(block.type === "image" || block.type === "gallery") && <>
+        <button type="button" onClick={(e) => { e.stopPropagation(); onToggleCaption(); }} aria-label="Toggle caption" className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-accent"><Type className="h-3.5 w-3.5" /></button>
+        <button type="button" onClick={(e) => { e.stopPropagation(); onSwitchLayout(); }} aria-label="Switch image layout" title={block.type === "image" ? "Switch to 2-Up Grid" : "Switch to Full Width"} className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-accent">{block.type === "image" ? <LayoutGrid className="h-3.5 w-3.5" /> : <ImageIcon className="h-3.5 w-3.5" />}</button>
+      </>}
+      <button type="button" onClick={(e) => { e.stopPropagation(); onRemove(); }} aria-label="Delete block" className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-destructive/15 hover:text-destructive"><Trash2 className="h-3.5 w-3.5" /></button>
+    </div>{children}</div>;
 }
-
 function CanvasTailDropzone({ active }: { active: boolean }) {
-  const { setNodeRef, isOver } = useDroppable({
-    id: "slot-tail",
-    data: { kind: "tail" },
-  });
-
-  return (
-    <div
-      ref={setNodeRef}
-      className={cn(
-        "flex items-center justify-center rounded-2xl border border-dashed py-3 text-xs transition-colors",
-        isOver
-          ? "border-primary bg-primary/15 text-primary"
-          : active
-            ? "border-primary/45 bg-muted/35 text-muted-foreground"
-            : "border-border/60 bg-muted/20 text-muted-foreground/75",
-      )}
-    >
-      Drop a block here to append at end
-    </div>
-  );
+  const { setNodeRef, isOver } = useDroppable({ id: "slot-tail", data: { kind: "tail" } });
+  return <div ref={setNodeRef} className={cn("flex min-h-10 items-center justify-center rounded-lg border border-dashed text-xs", isOver ? "border-primary bg-primary/10 text-primary" : active ? "border-primary/45 text-muted-foreground" : "border-current/15 text-muted-foreground/70")}>Drop to append</div>;
 }
 
 export function CaseStudyBuilder({
