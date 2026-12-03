@@ -112,6 +112,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
 function ShellInner({ children }: { children: ReactNode }) {
   const path = useRouterState({ select: (r) => r.location.pathname });
+  const routeSearch = useRouterState({ select: (r) => r.location.search }) as Record<string, unknown>;
   const navigate = useNavigate();
   const { openScanner } = useReceiptScanner();
 
@@ -558,7 +559,7 @@ function ShellInner({ children }: { children: ReactNode }) {
               <Link
                 to="/projects"
                 search={{ view: "tasks" }}
-                aria-current={path.startsWith("/projects") && typeof window !== "undefined" && new URLSearchParams(window.location.search).get("view") === "tasks" ? "page" : undefined}
+                aria-current={path.startsWith("/projects") && routeSearch.view === "tasks" ? "page" : undefined}
                 className={cn(
                   "inline-flex min-h-9 items-center rounded-full px-3.5 text-xs font-medium transition-colors",
                   path.startsWith("/projects") && typeof window !== "undefined" && new URLSearchParams(window.location.search).get("view") === "tasks"
