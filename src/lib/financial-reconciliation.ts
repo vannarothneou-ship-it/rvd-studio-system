@@ -185,6 +185,7 @@ export function reconcileFinancialLedger(
   }
 
   for (const payment of db.payments) {
+    const invoice = invoiceById.get(payment.invoiceId);
     const mirrors = mirrorsByPayment.get(payment.id) ?? [];
     if (mirrors.length === 0) {
       add("payment-mirror-missing", "error", "payment", payment.id, "Invoice payment has no linked Studio Income mirror.");
