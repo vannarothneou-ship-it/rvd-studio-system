@@ -209,6 +209,71 @@ describe("RothVanRepository over Dexie", () => {
     expect(computeBackupStatus(twoDaysAgo).needsBackupNudge).toBe(false);
   });
 
+  it("blocks cloud restore when local changes are waiting to sync", async () => {
+    await repo.initialize();
+    repo.setSyncQueueActive(true);
+    await repo.addNote({ title: "Unsynced local work", scope: "Studio" });
+
+    const pullSnapshot = vi.fn().mockResolvedValue(emptyDB());
+    repo.setSyncAdapter({
+      id: "supabase-stub",
+      pushSnapshot: vi.fn().mockResolvedValue({
+        syncedAt: "2026-12-03T10:00:00.000Z",
+      }),
+      pullSnapshot,
+    });
+
+    await expect(repo.pullFromCloud()).rejects.toThrow(
+      /unsynced changes.*sync local changes first/i,
+    );
+    expect(pullSnapshot).not.toHaveBeenCalled();
+
+    const snapshot = await repo.getSnapshot();
+    expect(snapshot.notes?.some((note) => note.title === "Unsynced local work")).toBe(
+      true,
+    );
+  });
+
+  it("rechecks local sync queue after cloud download before applying the snapshot", async () => {
+    await repo.initialize();
+    repo.setSyncQueueActive(true);
+    const remote = {
+      ...emptyDB(),
+      notes: [
+        {
+          id: "note-cloud",
+          title: "Remote note",
+          body: "",
+          scope: "Studio" as const,
+          pinned: false,
+          createdAt: "2026-12-03T10:00:00.000Z",
+          updatedAt: "2026-12-03T10:00:00.000Z",
+        },
+      ],
+    };
+
+    repo.setSyncAdapter({
+      id: "supabase-stub",
+      pushSnapshot: vi.fn().mockResolvedValue({
+        syncedAt: "2026-12-03T10:00:00.000Z",
+      }),
+      pullSnapshot: vi.fn(async () => {
+        await repo.addNote({ title: "Edited during pull", scope: "Studio" });
+        return remote;
+      }),
+    });
+
+    await expect(repo.pullFromCloud()).rejects.toThrow(
+      /local changes were made while downloading/i,
+    );
+
+    const snapshot = await repo.getSnapshot();
+    expect(snapshot.notes?.some((note) => note.title === "Edited during pull")).toBe(
+      true,
+    );
+    expect(snapshot.notes?.some((note) => note.id === "note-cloud")).toBe(false);
+  });
+
   it("supports pluggable cloud sync adapter and pullFromCloud", async () => {
     await repo.initialize();
     const snap = await repo.getSnapshot();
