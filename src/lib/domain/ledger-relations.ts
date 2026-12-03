@@ -1,5 +1,7 @@
+import type { StudioIncome } from "./types";
+
 export function isLinkedPaymentStudioIncome(
-  si: Pick<{ id: string; linkedPaymentId?: string }, "id" | "linkedPaymentId">,
+  si: Pick<StudioIncome, "id" | "linkedPaymentId">,
   paymentIds: ReadonlySet<string>,
 ): boolean {
   if (si.linkedPaymentId && paymentIds.has(si.linkedPaymentId)) return true;
