@@ -23,7 +23,9 @@ function BottomSheetHarness() {
 }
 
 describe("BottomSheet accessibility", () => {
-  it("moves focus into the sheet, traps it, and restores the opener", async () => {
+  it(
+    "moves focus into the sheet, traps it, and restores the opener",
+    async () => {
     render(<BottomSheetHarness />);
 
     const opener = screen.getByRole("button", { name: "Open details" });
@@ -41,6 +43,7 @@ describe("BottomSheet accessibility", () => {
     expect(action).toHaveFocus();
 
     fireEvent.click(close);
-    await waitFor(() => expect(opener).toHaveFocus());
-  });
+      await waitFor(() => expect(opener).toHaveFocus());
+    },
+  );
 });
