@@ -1492,7 +1492,7 @@ describe("Phase 2 financial integrity guardrails", () => {
     expect(() => saveExpense(db, expense({ amount: 0 }))).toThrow(/greater than zero/i);
     expect(() => saveExpense(db, expense({ amount: -1 }))).toThrow(/greater than zero/i);
     expect(() => saveExpense(db, expense({ amount: Number.NaN }))).toThrow(/greater than zero/i);
-    expect(() => saveExpense(db, expense({ currency: "EUR" as Expense["currency"] }))).toThrow(/currency/i);
+    expect(() => saveExpense(db, expense({ currency: "EUR" as unknown as Expense["currency"] }))).toThrow(/currency/i);
     expect(() => saveExpense(db, expense({ date: "2026-02-30" }))).toThrow(/date/i);
     expect(() => saveExpense(db, expense({ exchangeRate: -1 }))).toThrow(/exchange rate/i);
     expect(() => saveExpense(db, expense({ category: "Food" }))).toThrow(/category/i);
@@ -1517,7 +1517,7 @@ describe("Phase 2 financial integrity guardrails", () => {
   });
 
   it("keeps invoice paid status exact to the currency's minor unit", () => {
-    const document = inv({ currency: "USD" });
+    const document = inv({ currency: "USD", due: "2099-12-31" });
     expect(invoiceStatus(document, 99.99)).toBe("Partial");
     expect(invoiceStatus(document, 100)).toBe("Paid");
   });
