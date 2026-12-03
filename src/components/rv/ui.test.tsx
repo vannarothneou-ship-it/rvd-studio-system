@@ -29,7 +29,9 @@ describe("BottomSheet accessibility", () => {
     const opener = screen.getByRole("button", { name: "Open details" });
     fireEvent.click(opener);
 
-    expect(await screen.findByRole("dialog", { name: "Details" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("dialog", { name: "Details" }),
+    ).toBeInTheDocument();
 
     const close = await screen.findByRole("button", { name: "Close" });
     const action = screen.getByRole("button", { name: "First action" });
