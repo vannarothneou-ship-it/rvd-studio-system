@@ -701,9 +701,10 @@ export function CaseStudyBuilder({
   };
 
   const removeAsset = (assetId: string) => {
+    // Keep the stored blob until the user saves; cancelling must not destroy
+    // media that is still referenced by the original project or work item.
     const nextMedia = media.filter((asset) => asset.id !== assetId);
     handleMediaChange(nextMedia);
-    void deleteMediaBlob(assetId);
   };
 
   const handleAutoArrange = () => {
@@ -952,7 +953,13 @@ export function CaseStudyBuilder({
             <Btn
               type="button"
               onClick={() => {
+                const removedMedia = item.media.filter(
+                  (asset) => !media.some((current) => current.id === asset.id),
+                );
                 onSave(doc, media);
+                for (const asset of removedMedia) {
+                  void deleteMediaBlob(asset.id);
+                }
                 toast.success("Saved Case Study");
                 onClose();
               }}
