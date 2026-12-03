@@ -62,6 +62,7 @@ export function EditModal<T extends { id: string }>({
   if (!item || !v) return null;
   const dirty = JSON.stringify(v) !== JSON.stringify(item);
   const requestClose = () => {
+    if (savingRef.current) return;
     if (dirty) setConfirmDiscard(true);
     else onClose();
   };
@@ -107,12 +108,12 @@ export function EditModal<T extends { id: string }>({
         void saveForm();
       }}
     >
-      {resolvedFields.map((f) => {
+      <fieldset disabled={saving} className="contents">\n      {resolvedFields.map((f) => {
         const val = (v as Record<string, unknown>)[f.k];
         return (
           <F
             key={f.k}
-            label={f.label}
+            label={f.required ? `${f.label} *` : f.label}
             className={
               f.wide || f.type === "textarea" || f.type === "chips"
                 ? "col-span-2"
@@ -254,11 +255,13 @@ export function EditModal<T extends { id: string }>({
           )}
         </div>
       ) : null}
+      </fieldset>
       <div className="col-span-2 mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3">
         {onDelete ? (
           <Btn
             type="button"
             variant="danger"
+            disabled={saving}
             onClick={() => {
               const deleted = onDelete(v);
               if (deleted !== false) onClose();
