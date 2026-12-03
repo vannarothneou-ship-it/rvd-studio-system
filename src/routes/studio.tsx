@@ -1413,7 +1413,7 @@ function StudioDashboard() {
           } catch (error) {
             toast.error(error instanceof Error ? error.message : "Could not save expense.");
           }
-        }
+        }}
         onDelete={
           expenseDraft && db.expenses.some((e) => e.id === expenseDraft.id)
             ? (v) => {
