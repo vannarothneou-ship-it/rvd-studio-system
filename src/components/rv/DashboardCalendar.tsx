@@ -822,7 +822,7 @@ export function DashboardCalendarCard({
       if (sp) {
         setSelectedSpecial(sp);
         toast.message(sp.khTitle ? `${sp.khTitle} · ${sp.title}` : sp.title, {
-          description: `${shortDate(sp.date)}${sp.detail ? ` — ${sp.detail}` : ""}`,
+          description: `${shortDate(sp.date)}${sp.detail ? `. ${sp.detail}` : ""}`,
         });
       }
       return;
@@ -1953,7 +1953,7 @@ export function DashboardCalendarCard({
               <span className="font-num font-medium text-primary">
                 {shortDate(selectedSpecial.date)}
               </span>
-              {selectedSpecial.detail ? ` — ${selectedSpecial.detail}` : ""}
+              {selectedSpecial.detail ? `. ${selectedSpecial.detail}` : ""}
             </p>
           </div>
           <button
@@ -2633,7 +2633,7 @@ export function DashboardCalendarCard({
           </div>
 
           <div className="overflow-hidden rounded-xl border border-border bg-muted/20">
-            <div className="grid grid-cols-7 border-b border-border bg-muted/35 py-2 text-center text-[0.64rem] font-semibold uppercase tracking-wider text-muted-foreground">
+            <div className="grid grid-cols-7 border-b border-border bg-muted/35 py-2 text-center text-xs font-medium normal-case tracking-normal text-muted-foreground">
               {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((wd) => (
                 <span key={wd}>{wd}</span>
               ))}
@@ -2754,7 +2754,7 @@ export function DashboardCalendarCard({
             selectedAgenda.work.length === 0 &&
             selectedAgenda.studio.length === 0 ? (
               <p className="py-3 text-center text-xs text-muted-foreground">
-                Free day — tap + Add or + Alert to schedule.
+                Free day. tap + Add or + Alert to schedule.
               </p>
             ) : (
               <div className="space-y-1.5">
@@ -4451,7 +4451,7 @@ export function DashboardCalendarCard({
                 });
                 downloadIcsFile(`rothvan-schedule-${todayStr}.ics`, ics);
                 toast.success(
-                  "Downloaded .ics file — open it in iPhone Calendar.",
+                  "Downloaded .ics file. open it in iPhone Calendar.",
                 );
               }}
             >
