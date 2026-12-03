@@ -1,6 +1,8 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { WorkflowRouteError } from "@/components/rv/WorkflowErrorBoundary";
-import { WorkflowComponentBoundary } from "@/components/rv/WorkflowErrorBoundary";
+import {
+  WorkflowComponentBoundary,
+  WorkflowRouteError,
+} from "@/components/rv/WorkflowErrorBoundary";
 import { WorkWorkspace } from "@/routes/work";
 import { ProjectsWorkspaceNav } from "@/components/rv/ProjectsWorkspaceNav";
 import {
@@ -2202,30 +2204,30 @@ function Page() {
               </div>
             }
           >
-          <LazyCaseStudyBuilder
-            item={caseStudyItem}
-            existingDoc={
-              db.caseStudies?.[caseStudyKey("studio", caseStudyItem.id)]
-            }
-            ownerName={db.settings.ownerName}
-            onClose={() => setCaseStudyItem(null)}
-            onSave={(doc, updatedMedia) => {
-              setDB((d) => {
-                const next = saveCaseStudy(d, doc);
-                return {
-                  ...next,
-                  projects: next.projects.map((project) =>
-                    project.id === caseStudyItem.id
-                      ? { ...project, media: updatedMedia }
-                      : project,
-                  ),
-                };
-              });
-              setCaseStudyItem((prev) =>
-                prev ? { ...prev, media: updatedMedia } : prev,
-              );
-            }}
-          />
+            <LazyCaseStudyBuilder
+              item={caseStudyItem}
+              existingDoc={
+                db.caseStudies?.[caseStudyKey("studio", caseStudyItem.id)]
+              }
+              ownerName={db.settings.ownerName}
+              onClose={() => setCaseStudyItem(null)}
+              onSave={(doc, updatedMedia) => {
+                setDB((d) => {
+                  const next = saveCaseStudy(d, doc);
+                  return {
+                    ...next,
+                    projects: next.projects.map((project) =>
+                      project.id === caseStudyItem.id
+                        ? { ...project, media: updatedMedia }
+                        : project,
+                    ),
+                  };
+                });
+                setCaseStudyItem((prev) =>
+                  prev ? { ...prev, media: updatedMedia } : prev,
+                );
+              }}
+            />
           </Suspense>
         </WorkflowComponentBoundary>
       )}
