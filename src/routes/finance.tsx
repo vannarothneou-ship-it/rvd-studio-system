@@ -89,6 +89,7 @@ import {
 } from "@/components/rv/TransferDrawer";
 import { buildScopeSummaryTrace } from "@/lib/finance-engine";
 import { FinancialReconciliationPanel } from "@/components/rv/FinancialReconciliationPanel";
+import { ProjectProfitabilityPanel } from "@/components/rv/ProjectProfitabilityPanel";
 import { useRememberedFilter, useUIStore } from "@/lib/ui-store";
 import {
   EXPENSE_CATEGORIES,
@@ -2119,6 +2120,7 @@ function Page() {
             }
             onOpenTrace={setTracePayload}
           />
+          <ProjectProfitabilityPanel db={db} masked={privacyHidden} />
           <FinancialReconciliationPanel db={db} />
         </div>
       ) : (

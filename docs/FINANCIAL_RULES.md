@@ -86,3 +86,13 @@ This document records the calculation and integrity rules enforced by the financ
 - The app's current cloud-sync write path persists the canonical `rv_ledger_snapshots.snapshot` JSON document. The relational `rv_documents`, `rv_payments`, and `rv_transactions` tables in the initial migration are not the write boundary used by this snapshot adapter.
 - Therefore this phase does not add foreign keys or triggers to those shadow/relational tables: doing so would not protect the actual snapshot write path and could create a false sense of database enforcement.
 - Database-level financial constraints require a deliberate migration from snapshot persistence to normalized transactional writes (or a validated RPC that atomically validates and stores the full snapshot). No live Supabase data is modified by this audit.
+
+
+## Phase 4 — Project profitability reconciliation
+
+- `calculateProjectProfitability(db)` is a read-only project roll-up. It reports quoted value, sent-invoice value, cash received from payment records, outstanding receivables, Studio expenses attributed to the project, invoiced contribution, and cash contribution.
+- Accepted quotations converted to invoices (identified through an invoice's `sourceId`) are excluded from accepted-quotation totals to avoid double-counting the same scope. If no accepted quotation remains, the legacy `Project.quote` field is treated as a USD estimate; this is a compatibility assumption, not a currency-tagged quote record.
+- Only sent invoices contribute to invoiced revenue. Payment records are the sole source for received cash; linked Studio Income mirrors are not added, so the same payment cannot be counted twice.
+- Only Studio expenses with an explicit project ID are assigned to project costs. Personal expenses and unlinked Studio operating expenses are excluded from project margin and reported separately as unattributed costs.
+- All values are shown as integer USD cents after conversion using each record's stored FX/USD snapshot where available. Project contribution is invoiced revenue less attributed costs; cash contribution is collected payments less attributed costs. These are management roll-ups, not audited accounting statements.
+- The helper and panel do not mutate records or write to Supabase. Invalid or inconsistent source records should be reviewed through the Financial Reconciliation audit before relying on the roll-up.
