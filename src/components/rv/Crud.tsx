@@ -301,7 +301,9 @@ export function EditModal<T extends { id: string }>({
                       set(
                         f.k,
                         f.type === "number"
-                          ? Number(e.target.value)
+                          ? e.target.value === "" && f.required
+                            ? null
+                            : Number(e.target.value)
                           : e.target.value,
                       )
                     }
