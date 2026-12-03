@@ -506,8 +506,13 @@ export function CaseStudyBuilder({
         target?.tagName === "SELECT";
       if (e.key.toLowerCase() === "p" && !e.metaKey && !e.ctrlKey && !isEditing) {
         e.preventDefault();
-        setPreviewMode((current) => !current);
-        setMobilePane("preview");
+        if (previewMode) {
+          setPreviewMode(false);
+          setMobilePane("edit");
+        } else {
+          setPreviewMode(true);
+          setMobilePane("preview");
+        }
       }
     };
     window.addEventListener("keydown", onKey);
@@ -1001,11 +1006,20 @@ export function CaseStudyBuilder({
   const importProjectJson = async (file: File) => {
     try {
       const parsed = JSON.parse(await file.text()) as Partial<CaseStudyDoc>;
-      if (!Array.isArray(parsed.blocks)) {
+      const validBlocks = Array.isArray(parsed.blocks) &&
+        parsed.blocks.every(
+          (block) => block && typeof block.id === "string" && typeof block.type === "string",
+        );
+      if (!validBlocks) {
         throw new Error("This file does not contain a valid case study block list.");
       }
-      const importedPages = Array.isArray(parsed.pages) && parsed.pages.length > 0
-        ? parsed.pages
+      const validPages = Array.isArray(parsed.pages) &&
+        parsed.pages.length > 0 &&
+        parsed.pages.every(
+          (page) => page && typeof page.id === "string" && Array.isArray(page.blocks),
+        );
+      const importedPages = validPages
+        ? parsed.pages!
         : [{ id: uid(), title: "Page 1", blocks: parsed.blocks as CaseStudyBlock[] }];
       const nextDoc: CaseStudyDoc = {
         ...doc,
@@ -1014,8 +1028,12 @@ export function CaseStudyBuilder({
         projectGroup: typeof parsed.projectGroup === "string" ? parsed.projectGroup : doc.projectGroup,
         designType: typeof parsed.designType === "string" ? parsed.designType : doc.designType,
         preparedBy: typeof parsed.preparedBy === "string" ? parsed.preparedBy : doc.preparedBy,
-        theme: parsed.theme ?? doc.theme,
-        aspect: parsed.aspect ?? doc.aspect,
+        theme: (["obsidian", "paper", "slate"] as const).includes(parsed.theme as CaseStudyTheme)
+          ? (parsed.theme as CaseStudyTheme)
+          : doc.theme,
+        aspect: (["sheet", "social-4x5", "square-1x1", "slide-16x9", "story-9x16"] as const).includes(parsed.aspect as CaseStudyAspect)
+          ? (parsed.aspect as CaseStudyAspect)
+          : doc.aspect,
         blocks: importedPages[0]!.blocks,
         pages: importedPages,
         id: doc.id,
@@ -1130,8 +1148,13 @@ export function CaseStudyBuilder({
             <Btn
               type="button"
               onClick={() => {
-                setPreviewMode((current) => !current);
-                setMobilePane("preview");
+                if (previewMode) {
+                  setPreviewMode(false);
+                  setMobilePane("edit");
+                } else {
+                  setPreviewMode(true);
+                  setMobilePane("preview");
+                }
               }}
               aria-label={previewMode ? "Exit preview mode" : "Enter preview mode"}
               className="min-h-[34px] px-2.5 py-1 text-xs"
