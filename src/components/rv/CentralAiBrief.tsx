@@ -293,7 +293,7 @@ export function CentralAiBrief({
               ? `${snapshot.runwayMonths} mo`
               : snapshot.netWorthLiquidUSD > 0
                 ? "Self-funded"
-                : "—"}
+                : "Not available"}
           </p>
         </div>
         <div className="min-w-0">
