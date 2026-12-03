@@ -956,7 +956,9 @@ function CommandDashboard() {
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <p className="label-mono text-muted-foreground">Studio overview</p>
+                <p className="label-mono text-muted-foreground">
+                  Studio overview
+                </p>
                 <h2 className="mt-1 font-display text-xl font-semibold tracking-[-0.035em] sm:text-2xl">
                   Studio at a glance
                 </h2>
@@ -968,25 +970,37 @@ function CommandDashboard() {
 
             <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
               <div className="min-w-0 border-l-2 border-accent-blue pl-3">
-                <p className="text-xs text-muted-foreground">Active projects</p>
+                <p className="text-xs text-muted-foreground">
+                  Active projects
+                </p>
                 <p className="font-num mt-1 text-2xl font-semibold tracking-tight text-foreground">
                   {studioActiveProjects}
                 </p>
-                <p className="text-[0.7rem] text-muted-foreground">In your pipeline</p>
+                <p className="text-[0.7rem] text-muted-foreground">
+                  In your pipeline
+                </p>
               </div>
               <div className="min-w-0 border-l-2 border-border pl-3">
-                <p className="text-xs text-muted-foreground">Open receivables</p>
+                <p className="text-xs text-muted-foreground">
+                  Open receivables
+                </p>
                 <p className="font-num mt-1 truncate text-2xl font-semibold tracking-tight text-foreground">
                   {mask(compactMoney(bal.openAR))}
                 </p>
-                <p className="text-[0.7rem] text-muted-foreground">Awaiting payment</p>
+                <p className="text-[0.7rem] text-muted-foreground">
+                  Awaiting payment
+                </p>
               </div>
               <div className="min-w-0 border-l-2 border-border pl-3">
-                <p className="text-xs text-muted-foreground">Work completed</p>
+                <p className="text-xs text-muted-foreground">
+                  Work completed
+                </p>
                 <p className="font-num mt-1 text-2xl font-semibold tracking-tight text-foreground">
                   {output.workCompleted}
                 </p>
-                <p className="text-[0.7rem] text-muted-foreground">Portfolio tasks</p>
+                <p className="text-[0.7rem] text-muted-foreground">
+                  Portfolio tasks
+                </p>
               </div>
               <div className="min-w-0 border-l-2 border-border pl-3">
                 <p className="text-xs text-muted-foreground">Next 3 days</p>
@@ -994,7 +1008,9 @@ function CommandDashboard() {
                   {todaySchedule.totalUpcoming}
                 </p>
                 <p className="text-[0.7rem] text-muted-foreground">
-                  {todaySchedule.totalUpcoming === 1 ? "Upcoming item" : "Upcoming items"}
+                  {todaySchedule.totalUpcoming === 1
+                    ? "Upcoming item"
+                    : "Upcoming items"}
                 </p>
               </div>
             </div>
@@ -1012,11 +1028,13 @@ function CommandDashboard() {
             render: () => (
               <div className="grid grid-cols-1 items-stretch gap-4 md:grid-cols-2 lg:grid-cols-12">
                 {/* Studio Card */}
-                <Glass className={
+                <Glass
+                  className={
                     globalScope === "Personal"
                       ? "hidden"
                       : `flex flex-col justify-between gap-4 border border-white/10 ${globalScope === "Studio" ? "lg:col-span-12" : "lg:col-span-7"}`
-                  }>
+                  }
+                >
                   <div className="flex flex-col gap-3.5">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-2.5">
@@ -1104,11 +1122,13 @@ function CommandDashboard() {
                   </div>
                 </Glass>
                 {/* Personal Money Card */}
-                <Glass className={
+                <Glass
+                  className={
                     globalScope === "Studio"
                       ? "hidden"
                       : `flex flex-col justify-between gap-4 border border-white/10 ${globalScope === "Personal" ? "lg:col-span-12" : "lg:col-span-5"}`
-                  }>
+                  }
+                >
                   <div className="flex flex-col gap-3.5">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-2.5">
