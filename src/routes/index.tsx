@@ -943,89 +943,102 @@ function CommandDashboard() {
         </div>
       </div>
 
-      {/* Hero Personal Balance + Atmospheric Spotlight Card */}
-      <section className="spotlight-violet rise mb-4 overflow-hidden rounded-[24px] p-5 sm:rounded-[30px] sm:p-7">
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-          <div className="min-w-0">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs text-white/80">
-                <Wallet className="h-3.5 w-3.5 shrink-0 text-white" />
-                <span className="font-semibold text-white">
-                  Personal Balance
-                </span>
+      {/* Studio overview: operational signals first, personal finance in its own workspace below. */}
+      <section className="rise mb-5 rounded-2xl border border-border bg-card p-5 sm:p-6">
+        <div className="flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="label-mono text-muted-foreground">Studio overview</p>
+                <h2 className="mt-1 font-display text-xl font-semibold tracking-[-0.035em] sm:text-2xl">
+                  Keep the important work moving.
+                </h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  A quick read on active projects, receivables and what is coming up.
+                </p>
               </div>
               <button
                 type="button"
                 onClick={toggleHideBalances}
                 aria-label={hideBalances ? "Show balances" : "Hide balances"}
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/20 bg-white/14 text-white transition-colors hover:bg-white/24"
+                aria-pressed={hideBalances}
+                className="ios-tap inline-flex min-h-[38px] items-center gap-2 rounded-full border border-border bg-background px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
               >
                 {hideBalances ? (
                   <Eye className="h-3.5 w-3.5" />
                 ) : (
                   <EyeOff className="h-3.5 w-3.5" />
                 )}
+                {hideBalances ? "Show amounts" : "Hide amounts"}
               </button>
             </div>
 
-            <div className="mt-2 flex flex-wrap items-baseline gap-3">
-              <p
-                className="font-num text-4xl font-medium leading-[0.95] tracking-[-0.045em] text-white sm:text-[3.5rem]"
-                title={hideBalances ? "Hidden" : money(bal.personalBalance)}
-              >
-                {hideBalances ? (
-                  "••••••"
-                ) : (
-                  <AnimatedNumber value={bal.personalBalance} />
-                )}
-              </p>
-              <span className="font-num inline-flex items-center rounded-full bg-white/14 px-2.5 py-0.5 text-xs font-medium text-white">
-                {hideBalances
-                  ? "Month ••••"
-                  : `${money(bal.personalMonthNet, "USD", true)} this mo`}
-              </span>
+            <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="min-w-0 border-l-2 border-accent-blue pl-3">
+                <p className="text-xs text-muted-foreground">Active projects</p>
+                <p className="font-num mt-1 text-2xl font-semibold tracking-tight text-foreground">
+                  {studioActiveProjects}
+                </p>
+                <p className="text-[0.7rem] text-muted-foreground">In your pipeline</p>
+              </div>
+              <div className="min-w-0 border-l-2 border-border pl-3">
+                <p className="text-xs text-muted-foreground">Open receivables</p>
+                <p className="font-num mt-1 truncate text-2xl font-semibold tracking-tight text-foreground">
+                  {mask(compactMoney(bal.openAR))}
+                </p>
+                <p className="text-[0.7rem] text-muted-foreground">Awaiting payment</p>
+              </div>
+              <div className="min-w-0 border-l-2 border-border pl-3">
+                <p className="text-xs text-muted-foreground">Work completed</p>
+                <p className="font-num mt-1 text-2xl font-semibold tracking-tight text-foreground">
+                  {output.workCompleted}
+                </p>
+                <p className="text-[0.7rem] text-muted-foreground">Portfolio tasks</p>
+              </div>
+              <div className="min-w-0 border-l-2 border-border pl-3">
+                <p className="text-xs text-muted-foreground">Next 3 days</p>
+                <p className="font-num mt-1 text-2xl font-semibold tracking-tight text-foreground">
+                  {todaySchedule.totalUpcoming}
+                </p>
+                <p className="text-[0.7rem] text-muted-foreground">
+                  {todaySchedule.totalUpcoming === 1 ? "Upcoming item" : "Upcoming items"}
+                </p>
+              </div>
             </div>
-
-            <p className="font-num mt-2 text-xs text-white/75">
-              Studio {mask(compactMoney(bal.studioBalance))} · Open A/R{" "}
-              {mask(compactMoney(bal.openAR))} · {output.workCompleted} work
-              done
-            </p>
           </div>
 
-          {/* 4 Aligned Quick Action Pills */}
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:w-[27rem] lg:shrink-0">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:w-[27rem] xl:shrink-0">
             <button
               type="button"
               onClick={() => openScanner("Personal")}
-              className="ios-tap flex min-h-[46px] items-center justify-center gap-1.5 rounded-full bg-white px-4 py-2.5 text-xs font-semibold text-black shadow-sm transition-colors hover:bg-white/90"
+              className="ios-tap flex min-h-[44px] items-center justify-center gap-1.5 rounded-full bg-primary px-3 py-2.5 text-xs font-semibold text-primary-foreground transition-colors hover:bg-[var(--primary-hover,var(--primary))]"
             >
               <ScanLine className="h-4 w-4 shrink-0" />
-              <span className="whitespace-nowrap">Scan</span>
+              <span>Scan</span>
             </button>
             <button
               type="button"
               onClick={openNewExpense}
-              className="ios-tap flex min-h-[46px] items-center justify-center gap-1.5 rounded-full border border-white/20 bg-white/12 px-4 py-2.5 text-xs font-medium text-white transition-colors hover:bg-white/22"
+              className="ios-tap flex min-h-[44px] items-center justify-center gap-1.5 rounded-full border border-border bg-background px-3 py-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
             >
               <ArrowUpRight className="h-4 w-4 shrink-0" />
-              <span className="whitespace-nowrap">Expense</span>
+              <span>Expense</span>
             </button>
             <button
               type="button"
               onClick={openNewIncome}
-              className="ios-tap flex min-h-[46px] items-center justify-center gap-1.5 rounded-full border border-white/20 bg-white/12 px-4 py-2.5 text-xs font-medium text-white transition-colors hover:bg-white/22"
+              className="ios-tap flex min-h-[44px] items-center justify-center gap-1.5 rounded-full border border-border bg-background px-3 py-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
             >
               <ArrowDownLeft className="h-4 w-4 shrink-0" />
-              <span className="whitespace-nowrap">Income</span>
+              <span>Income</span>
             </button>
             <Link
               to="/invoices/$id"
               params={{ id: "new" }}
-              className="ios-tap flex min-h-[46px] items-center justify-center gap-1.5 rounded-full border border-white/20 bg-white/12 px-4 py-2.5 text-xs font-medium text-white transition-colors hover:bg-white/22"
+              className="ios-tap flex min-h-[44px] items-center justify-center gap-1.5 rounded-full border border-border bg-background px-3 py-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
             >
               <FileText className="h-4 w-4 shrink-0" />
-              <span className="whitespace-nowrap">Invoice</span>
+              <span>Invoice</span>
             </Link>
           </div>
         </div>
