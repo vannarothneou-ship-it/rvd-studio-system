@@ -408,15 +408,12 @@ export async function renderCaseStudyMasterCanvas(
     } else if (block.type === "image") {
       const mid = block.mediaIds?.[0];
       const img = mid ? imageCache.get(mid) : null;
-      const boxH = img
-        ? Math.min(
-            680,
-            Math.max(
-              280,
-              Math.round((innerW * img.height) / Math.max(1, img.width)),
-            ),
-          )
-        : 220;
+      const boxW = innerW * (Math.max(50, Math.min(100, block.imageWidth ?? 100)) / 100);
+      const boxH = block.imageHeight
+        ? Math.max(180, Math.min(640, block.imageHeight))
+        : img
+          ? Math.min(680, Math.max(280, Math.round((boxW * img.height) / Math.max(1, img.width))))
+          : 220;
       y += boxH + (block.caption ? 34 : 16) + 20;
     } else if (block.type === "gallery") {
       const ids = (block.mediaIds ?? []).slice(0, 2);
@@ -641,7 +638,7 @@ export async function renderCaseStudyMasterCanvas(
       ctx.font = `italic 22px ${headingFamily}`;
       const lines = wrapLines(ctx, block.text || "", innerW - 56);
       const boxH = 42 + lines.length * 32;
-      drawRoundedRect(ctx, padX, cy, innerW, boxH, cornerRadius);
+      drawRoundedRect(ctx, boxX, cy, boxW, boxH, cornerRadius);
       ctx.fillStyle = palette.bgSoft;
       ctx.fill();
       ctx.fillStyle = palette.accent;
@@ -664,15 +661,13 @@ export async function renderCaseStudyMasterCanvas(
     } else if (block.type === "image") {
       const mid = block.mediaIds?.[0];
       const img = mid ? imageCache.get(mid) : null;
-      const boxH = img
-        ? Math.min(
-            680,
-            Math.max(
-              280,
-              Math.round((innerW * img.height) / Math.max(1, img.width)),
-            ),
-          )
-        : 220;
+      const boxW = innerW * (Math.max(50, Math.min(100, block.imageWidth ?? 100)) / 100);
+      const boxX = padX + (innerW - boxW) / 2;
+      const boxH = block.imageHeight
+        ? Math.max(180, Math.min(640, block.imageHeight))
+        : img
+          ? Math.min(680, Math.max(280, Math.round((boxW * img.height) / Math.max(1, img.width))))
+          : 220;
       if (doc.shadow !== false) {
         ctx.shadowColor = "rgba(0,0,0,0.18)";
         ctx.shadowBlur = 20;
@@ -694,14 +689,14 @@ export async function renderCaseStudyMasterCanvas(
         const radius = Math.max(0, Math.min(32, block.imageRadius ?? cornerRadius));
         drawRoundedRect(
           ctx,
-          padX + 12,
+          boxX + 12,
           cy + 12,
-          innerW - 24,
+          boxW - 24,
           boxH - 24,
           radius,
         );
         ctx.clip();
-        drawImageCrop(ctx, img, padX + 12, cy + 12, innerW - 24, boxH - 24, {
+        drawImageCrop(ctx, img, boxX + 12, cy + 12, boxW - 24, boxH - 24, {
           fit: block.imageFit ?? "contain",
           zoom: block.imageZoom ?? 1,
           panX: block.imageX ?? 0,
