@@ -473,7 +473,7 @@ export function DashboardCalendarCard({
           backgroundColor: accent.calBg,
           borderColor: accent.calBorder,
           textColor: accent.calText,
-          classNames: ["fc-event-work", ...(done ? ["opacity-75"] : [])],
+          classNames: ["fc-event-work"],
         });
       }
     }
