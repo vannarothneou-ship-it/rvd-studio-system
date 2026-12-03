@@ -164,9 +164,10 @@ function drawImageCrop(
     flipX?: boolean;
   },
 ) {
-  const fitScale = options.fit === "cover"
-    ? Math.max(boxW / img.width, boxH / img.height)
-    : Math.min(boxW / img.width, boxH / img.height);
+  const fitScale =
+    options.fit === "cover"
+      ? Math.max(boxW / img.width, boxH / img.height)
+      : Math.min(boxW / img.width, boxH / img.height);
   const scale = fitScale * Math.max(1, Math.min(2, options.zoom ?? 1));
   const drawW = img.width * scale;
   const drawH = img.height * scale;
@@ -629,23 +630,22 @@ export async function renderCaseStudyMasterCanvas(
       if (img) {
         ctx.save();
         const radius = Math.max(0, Math.min(32, block.imageRadius ?? 12));
-        drawRoundedRect(ctx, padX + 12, cy + 12, innerW - 24, boxH - 24, radius);
-        ctx.clip();
-        drawImageCrop(
+        drawRoundedRect(
           ctx,
-          img,
           padX + 12,
           cy + 12,
           innerW - 24,
           boxH - 24,
-          {
-            fit: block.imageFit ?? "contain",
-            zoom: block.imageZoom ?? 1,
-            panX: block.imageX ?? 0,
-            panY: block.imageY ?? 0,
-            flipX: block.imageFlipX ?? false,
-          },
+          radius,
         );
+        ctx.clip();
+        drawImageCrop(ctx, img, padX + 12, cy + 12, innerW - 24, boxH - 24, {
+          fit: block.imageFit ?? "contain",
+          zoom: block.imageZoom ?? 1,
+          panX: block.imageX ?? 0,
+          panY: block.imageY ?? 0,
+          flipX: block.imageFlipX ?? false,
+        });
         ctx.restore();
       } else {
         ctx.font = "500 16px 'Plus Jakarta Sans', Inter, sans-serif";
