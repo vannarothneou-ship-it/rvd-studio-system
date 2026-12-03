@@ -12,12 +12,16 @@ vi.mock("sonner", () => ({
 }));
 
 type ClientDraft = { id: string; name: string };
+type SaveHandler = (value: ClientDraft) =>
+  | void
+  | boolean
+  | Promise<void | boolean>;
 const fields: Field<ClientDraft>[] = [
   { k: "name", label: "Business name", required: true, wide: true },
 ];
 
 function renderEditor(
-  onSave: (value: ClientDraft) => void | boolean | Promise<void | boolean> = vi.fn(),
+  onSave: SaveHandler = vi.fn(),
   onClose: () => void = vi.fn(),
 ) {
   render(
@@ -87,7 +91,9 @@ describe("EditModal interaction feedback", () => {
 
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-    expect(screen.getByRole("dialog", { name: "Client" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("dialog", { name: "Client" }),
+    ).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
   });
 
@@ -106,7 +112,6 @@ describe("EditModal interaction feedback", () => {
     expect(toast.success).toHaveBeenCalledWith("Client saved.");
     expect(onClose).toHaveBeenCalledTimes(1);
   });
-
 
   it("shows a pending state and blocks repeat submits while saving", async () => {
     let finish: (() => void) | undefined;
@@ -141,7 +146,9 @@ describe("EditModal interaction feedback", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() =>
-      expect(screen.getByRole("dialog", { name: "Client" })).toBeInTheDocument(),
+      expect(
+        screen.getByRole("dialog", { name: "Client" }),
+      ).toBeInTheDocument(),
     );
     expect(onClose).not.toHaveBeenCalled();
   });
