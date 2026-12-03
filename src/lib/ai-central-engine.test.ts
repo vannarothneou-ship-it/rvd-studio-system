@@ -265,6 +265,29 @@ describe("ai-central-engine", () => {
     }
   });
 
+  it("keeps each accepted quotation visible with its exact total and overdue follow-up badge state", () => {
+    const db = makeTestDb();
+    db.invoices[0] = { ...db.invoices[0]!, projectId: "project-1" };
+    db.invoices.push({
+      ...db.invoices[0]!,
+      id: "quote-1",
+      no: "RVQT-001",
+      kind: "Quotation",
+      response: "Accepted",
+      followUp: "2026-11-18",
+      projectId: "project-1",
+    });
+
+    const queue = getTodayActionQueue(db, "2026-11-19");
+    const quote = queue.find((item) => item.kind === "quote" && item.invoiceId === "quote-1");
+
+    expect(quote).toBeDefined();
+    if (quote?.kind !== "quote") return;
+    expect(quote.metric).toBe("$1000.00");
+    expect(quote.readyToConvert).toBe(true);
+    expect(quote.overdue).toBe(true);
+  });
+
   it("surfaces due calendar milestones and car ODO alerts in Today Action Queue", () => {
     const db = makeTestDb();
     db.events = [
