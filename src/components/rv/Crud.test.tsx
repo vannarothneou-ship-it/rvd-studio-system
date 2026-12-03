@@ -70,7 +70,9 @@ describe("EditModal interaction feedback", () => {
     expect(field).toHaveAttribute("autocomplete", "email");
     expect(field).toHaveAttribute("placeholder", "name@company.com");
     expect(field).toHaveAttribute("aria-describedby", "edit-field-name-hint");
-    expect(screen.getByText("Use the address for project correspondence.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Use the address for project correspondence."),
+    ).toBeInTheDocument();
     expect(
       screen.getByRole("heading", { name: "Contact details" }),
     ).toBeInTheDocument();
