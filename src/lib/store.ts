@@ -1255,8 +1255,9 @@ export function saveExpense(db: DB, expense: Expense): DB {
     throw new Error("Expense date must be a valid calendar date.");
   }
   const account: Account = expense.account === "Personal" ? "Personal" : "Studio";
+  const category = expense.category.trim();
   const allowedCategories = expenseCategoriesFor(account);
-  if (!allowedCategories.includes(expense.category as never)) {
+  if (!allowedCategories.some((allowed) => allowed === category)) {
     throw new Error("Choose a valid expense category for this account.");
   }
   if (expense.projectId) {
@@ -1292,7 +1293,7 @@ export function saveExpense(db: DB, expense: Expense): DB {
       amount: normalizedAmount,
       account,
       projectId: expense.projectId || "",
-      category: expense.category.trim(),
+      category,
     },
     rate,
     preserveRate,
