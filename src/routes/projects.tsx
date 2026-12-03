@@ -1,5 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { WorkWorkspace } from "@/routes/work";
+import { ProjectsWorkspaceNav } from "@/components/rv/ProjectsWorkspaceNav";
 import {
   Suspense,
   lazy,
@@ -1955,6 +1956,8 @@ function Page() {
         }
       />
 
+
+      <ProjectsWorkspaceNav active="client-projects" />
 
       <EditableBentoGrid
         pageKey="projects"
