@@ -54,10 +54,9 @@ describe("EditModal interaction feedback", () => {
     expect(onSave).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalledWith("Business name is required");
-    expect(screen.getByRole("textbox", { name: /Business name/ })).toHaveAttribute(
-      "aria-invalid",
-      "true",
-    );
+    expect(
+      screen.getByRole("textbox", { name: /Business name/ }),
+    ).toHaveAttribute("aria-invalid", "true");
   });
 
   it("asks before discarding edits and lets the user keep editing", () => {
@@ -73,7 +72,9 @@ describe("EditModal interaction feedback", () => {
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-    expect(screen.getByRole("dialog", { name: "Client" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("dialog", { name: "Client" }),
+    ).toBeInTheDocument();
   });
 
   it("Escape dismisses the discard prompt without closing the editor", () => {
@@ -98,7 +99,10 @@ describe("EditModal interaction feedback", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     expect(onSave).toHaveBeenCalledTimes(1);
-    expect(onSave).toHaveBeenCalledWith({ id: "client-1", name: "Acme Studio" });
+    expect(onSave).toHaveBeenCalledWith({
+      id: "client-1",
+      name: "Acme Studio",
+    });
     expect(toast.success).toHaveBeenCalledWith("Client saved.");
     expect(onClose).toHaveBeenCalledTimes(1);
   });
