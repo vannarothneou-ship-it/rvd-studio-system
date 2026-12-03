@@ -1238,6 +1238,8 @@ export function invoiceView(inv: Invoice, db: DB) {
  */
 export function saveExpense(db: DB, expense: Expense): DB {
   if (!expense.id?.trim()) throw new Error("Expense ID is required.");
+  const matchingIds = db.expenses.filter((item) => item.id === expense.id).length;
+  if (matchingIds > 1) throw new Error("Duplicate expense IDs already exist; reconcile them before editing.");
   const existing = db.expenses.find((item) => item.id === expense.id);
   if (!Number.isFinite(expense.amount) || expense.amount <= 0) {
     throw new Error("Expense amount must be finite and greater than zero.");
@@ -1264,6 +1266,11 @@ export function saveExpense(db: DB, expense: Expense): DB {
     if (!db.projects.some((project) => project.id === expense.projectId)) {
       throw new Error("The selected project no longer exists.");
     }
+  }
+  const factor = expense.currency === "KHR" ? 1 : 100;
+  const rawMinor = expense.amount * factor;
+  if (!Number.isFinite(rawMinor) || Math.abs(rawMinor) > Number.MAX_SAFE_INTEGER) {
+    throw new Error("Expense amount is outside the supported range.");
   }
   const normalizedAmount = normalizeMajorAmount(expense.amount, expense.currency);
   if (!Number.isSafeInteger(toMinorUnits(normalizedAmount, expense.currency))) {
