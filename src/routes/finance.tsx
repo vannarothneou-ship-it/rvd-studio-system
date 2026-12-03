@@ -88,6 +88,7 @@ import {
   makeDefaultTransfer,
 } from "@/components/rv/TransferDrawer";
 import { buildScopeSummaryTrace } from "@/lib/finance-engine";
+import { FinancialReconciliationPanel } from "@/components/rv/FinancialReconciliationPanel";
 import { useRememberedFilter, useUIStore } from "@/lib/ui-store";
 import {
   EXPENSE_CATEGORIES,
@@ -2118,6 +2119,7 @@ function Page() {
             }
             onOpenTrace={setTracePayload}
           />
+          <FinancialReconciliationPanel db={db} />
         </div>
       ) : (
         <div className="space-y-4">
