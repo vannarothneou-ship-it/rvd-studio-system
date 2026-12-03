@@ -2950,7 +2950,7 @@ function Page() {
 
       {/* Invoice-Linked Client Payment Editor Drawer */}
       <WorkflowComponentBoundary name="finance-payment-editor">
-  <PaymentEditorDrawer
+        <PaymentEditorDrawer
           payment={paymentEdit}
           isExisting
           invoice={
