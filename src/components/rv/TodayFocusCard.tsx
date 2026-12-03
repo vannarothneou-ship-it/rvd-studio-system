@@ -322,7 +322,7 @@ export function TodayFocusCard({
           No pending items in {globalScope === "All" ? "your workspace" : globalScope}.
         </p>
       ) : (
-        <ul className="divide-y divide-border/60 rounded-2xl border border-border/80 bg-card/85 px-3 sm:px-4">
+        <ul className="divide-y divide-border/60 rounded-2xl border border-white/10 bg-card/85 px-3 sm:px-4">
           {visible.map((item) => {
             const Icon =
               item.kind === "invoice" || item.kind === "quote"
@@ -350,7 +350,7 @@ export function TodayFocusCard({
             return (
               <li
                 key={item.id}
-                className="flex flex-wrap items-center justify-between gap-3 py-3 sm:flex-nowrap"
+                className="flex min-w-0 flex-wrap items-center justify-between gap-3 py-3 sm:flex-nowrap"
               >
                 <div className="flex min-w-0 flex-1 items-center gap-2.5">
                   {item.kind === "work" ? (
