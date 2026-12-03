@@ -1,7 +1,8 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Upload, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Btn, F, Modal, Sel, SlideDrawer } from "@/components/rv/ui";
+import { ConfirmDialog } from "@/components/rv/ConfirmDialog";
 import { fileToDataUrl } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
@@ -17,6 +18,7 @@ export type Field<T> = {
   allowCustom?: boolean;
   customPlaceholder?: string;
   wide?: boolean;
+  required?: boolean;
 };
 
 export function EditModal<T extends { id: string }>({
@@ -45,24 +47,64 @@ export function EditModal<T extends { id: string }>({
   footerExtra?: (v: T, patch: (p: Partial<T>) => void) => ReactNode;
 }) {
   const [v, setV] = useState<T | null>(item);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [invalidField, setInvalidField] = useState<string | null>(null);
+  const savingRef = useRef(false);
   useEffect(() => {
     setV(item);
+    setConfirmDiscard(false);
+    setSaving(false);
+    setInvalidField(null);
+    savingRef.current = false;
   }, [item]);
 
   if (!item || !v) return null;
+  const dirty = JSON.stringify(v) !== JSON.stringify(item);
+  const requestClose = () => {
+    if (dirty) setConfirmDiscard(true);
+    else onClose();
+  };
   const resolvedFields = typeof fields === "function" ? fields(v) : fields;
   const set = (k: string, x: unknown) => {
     const rawNext = { ...v, [k]: x } as T;
     setV(onFieldChange ? onFieldChange(rawNext, k) : rawNext);
+    if (invalidField === k) setInvalidField(null);
+  };
+  const saveForm = () => {
+    if (savingRef.current) return;
+    const missing = resolvedFields.find((field) => {
+      if (!field.required) return false;
+      const value = (v as Record<string, unknown>)[field.k];
+      return value == null || String(value).trim() === "";
+    });
+    if (missing) {
+      setInvalidField(missing.k);
+      toast.error(`${missing.label} is required`);
+      document.getElementById(`edit-field-${missing.k}`)?.focus();
+      return;
+    }
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      onSave(v);
+      toast.success("Saved");
+      onClose();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to save changes");
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
   };
 
   const formContent = (
     <form
       className="grid grid-cols-2 gap-3"
+      noValidate
       onSubmit={(e) => {
         e.preventDefault();
-        onSave(v);
-        onClose();
+        saveForm();
       }}
     >
       {resolvedFields.map((f) => {
@@ -185,9 +227,12 @@ export function EditModal<T extends { id: string }>({
               />
             ) : (
               <input
-                className="field"
+                id={`edit-field-${f.k}`}
+                className={cn("field", invalidField === f.k && "border-destructive ring-1 ring-destructive")}
                 type={f.type ?? "text"}
                 step="any"
+                required={f.required}
+                aria-invalid={invalidField === f.k ? true : undefined}
                 value={String(val ?? "")}
                 onChange={(e) =>
                   set(
@@ -225,35 +270,57 @@ export function EditModal<T extends { id: string }>({
           <span />
         )}
         <div className="flex gap-2">
-          <Btn type="button" onClick={onClose}>
+          <Btn type="button" onClick={requestClose} disabled={saving}>
             Cancel
           </Btn>
-          <Btn type="submit" variant="gold">
-            Save
+          <Btn type="submit" variant="gold" disabled={saving}>
+            {saving ? "Saving…" : "Save"}
           </Btn>
         </div>
       </div>
     </form>
   );
 
+  const discardDialog = (
+    <ConfirmDialog
+      open={confirmDiscard}
+      title="Discard unsaved changes?"
+      description="Your edits haven't been saved. You can keep editing or discard them."
+      confirmLabel="Discard"
+      cancelLabel="Keep editing"
+      destructive
+      onCancel={() => setConfirmDiscard(false)}
+      onConfirm={() => {
+        setConfirmDiscard(false);
+        onClose();
+      }}
+    />
+  );
+
   if (presentation === "drawer") {
     return (
-      <SlideDrawer
-        open
-        title={title}
-        subtitle={subtitle}
-        side={side}
-        onClose={onClose}
-      >
-        {formContent}
-      </SlideDrawer>
+      <>
+        <SlideDrawer
+          open
+          title={title}
+          subtitle={subtitle}
+          side={side}
+          onClose={requestClose}
+        >
+          {formContent}
+        </SlideDrawer>
+        {discardDialog}
+      </>
     );
   }
 
   return (
-    <Modal open title={title} onClose={onClose}>
-      {formContent}
-    </Modal>
+    <>
+      <Modal open title={title} onClose={requestClose}>
+        {formContent}
+      </Modal>
+      {discardDialog}
+    </>
   );
 }
 
