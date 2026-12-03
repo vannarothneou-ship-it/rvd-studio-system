@@ -17,6 +17,8 @@ import { toast } from "sonner";
 import {
   Copy,
   Download,
+  Eye,
+  EyeOff,
   FileText,
   GripVertical,
   Heading1,
@@ -371,6 +373,8 @@ export function CaseStudyBuilder({
   const previousDocRef = useRef<CaseStudyDoc | null>(null);
   const skipHistoryRef = useRef(false);
   const [historyRevision, setHistoryRevision] = useState(0);
+  const [previewMode, setPreviewMode] = useState(false);
+  const jsonInputRef = useRef<HTMLInputElement | null>(null);
   const [activeDrag, setActiveDrag] = useState<DragPayload | null>(null);
   const [insertAtIndex, setInsertAtIndex] = useState<number | null>(null);
   const [exporting, setExporting] = useState<"png" | "jpeg" | "pdf" | null>(
@@ -486,11 +490,29 @@ export function CaseStudyBuilder({
   useEffect(() => {
     if (!item) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        if (previewMode) {
+          setPreviewMode(false);
+          return;
+        }
+        onClose();
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      const isEditing =
+        target?.isContentEditable ||
+        target?.tagName === "INPUT" ||
+        target?.tagName === "TEXTAREA" ||
+        target?.tagName === "SELECT";
+      if (e.key.toLowerCase() === "p" && !e.metaKey && !e.ctrlKey && !isEditing) {
+        e.preventDefault();
+        setPreviewMode((current) => !current);
+        setMobilePane("preview");
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [item, onClose]);
+  }, [item, onClose, previewMode]);
 
   if (!item || !doc) return null;
 
