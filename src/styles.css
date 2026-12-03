@@ -64,9 +64,9 @@
   --color-warning: var(--warning);
   --color-warning-foreground: var(--warning-foreground);
   --font-display:
-    "Plus Jakarta Sans", "Source Sans 3", "Noto Sans Khmer", system-ui, sans-serif;
+    "Libre Franklin", "Noto Sans Khmer", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-sans:
-    "Source Sans 3", "Plus Jakarta Sans", "Noto Sans Khmer", system-ui, sans-serif;
+    "IBM Plex Sans", "Noto Sans Khmer", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono:
     "JetBrains Mono", "Source Sans 3", "Noto Sans Khmer", ui-monospace, monospace;
   --font-khmer: "Noto Sans Khmer", "Plus Jakarta Sans", sans-serif;
@@ -101,7 +101,7 @@
   --secondary: oklch(0.195 0 0);
   --secondary-foreground: oklch(1 0 0);
   --muted: oklch(0.18 0 0);
-  --muted-foreground: oklch(0.76 0 0);
+  --muted-foreground: oklch(0.86 0 0);
   --accent: oklch(0.21 0 0);
   --accent-foreground: oklch(1 0 0);
   --accent-blue: oklch(0.68 0.11 255);
@@ -207,6 +207,7 @@
 
 @layer base {
   html {
+    color-scheme: dark;
     background: var(--background);
     overflow-x: clip;
   }
@@ -229,6 +230,9 @@
   ::selection {
     background: oklch(0.668 0.195 251 / 28%);
     color: #ffffff;
+  }
+  .light {
+    color-scheme: light;
   }
   .light ::selection {
     background: oklch(0.54 0.21 251 / 20%);
@@ -344,7 +348,7 @@
 }
 @utility font-num {
   font-family:
-    "Source Sans 3", "Plus Jakarta Sans", "Noto Sans Khmer", system-ui, sans-serif;
+    "IBM Plex Sans", "Noto Sans Khmer", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-variant-numeric: tabular-nums;
   font-feature-settings:
     "tnum" 1,
