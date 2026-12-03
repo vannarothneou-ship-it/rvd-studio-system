@@ -795,7 +795,7 @@ export function getTodayActionQueue(
       metric:
         doc.currency === "KHR"
           ? `៛${Math.round(total).toLocaleString("en-US")}`
-          : `${total.toFixed(2)}`,
+          : "$" + total.toFixed(2),
       invoiceId: doc.id,
       readyToConvert: acceptedUnbilled,
       overdue: Boolean(doc.followUp && doc.followUp < refDate),
