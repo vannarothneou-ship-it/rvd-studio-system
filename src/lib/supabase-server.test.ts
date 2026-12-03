@@ -228,4 +228,54 @@ describe("supabase-server proxy", () => {
       "return=representation",
     );
   });
+
+  it("rejects unsupported attachment MIME types before contacting storage", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ id: "550e8400-e29b-41d4-a716-446655440000" }), { status: 200 }),
+    );
+    const res = await handleSupabaseRequest(
+      new Request("https://rvd-studio-system.vercel.app/api/supabase", {
+        method: "POST",
+        headers: { "sec-fetch-site": "same-origin", host: "rvd-studio-system.vercel.app", authorization: "Bearer user-jwt-token-xyz", "content-type": "application/json" },
+        body: JSON.stringify({ action: "uploadAttachment", fileId: "file-001", mimeType: "application/x-msdownload", base64Data: "TVqQ" }),
+      }),
+      { SUPABASE_URL: "https://demo.supabase.co", SUPABASE_ANON_KEY: "anon-demo-key" },
+    );
+    expect(res.status).toBe(415);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects malformed base64 and mismatched file signatures", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ id: "550e8400-e29b-41d4-a716-446655440000" }), { status: 200 }),
+    );
+    const res = await handleSupabaseRequest(
+      new Request("https://rvd-studio-system.vercel.app/api/supabase", {
+        method: "POST",
+        headers: { "sec-fetch-site": "same-origin", host: "rvd-studio-system.vercel.app", authorization: "Bearer user-jwt-token-xyz", "content-type": "application/json" },
+        body: JSON.stringify({ action: "uploadAttachment", fileId: "file-001", mimeType: "image/png", base64Data: "SGVsbG8=" }),
+      }),
+      { SUPABASE_URL: "https://demo.supabase.co", SUPABASE_ANON_KEY: "anon-demo-key" },
+    );
+    expect(res.status).toBe(415);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects oversized attachment data before contacting storage", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ id: "550e8400-e29b-41d4-a716-446655440000" }), { status: 200 }),
+    );
+    const oversized = Buffer.alloc(2_500_001).toString("base64");
+    const res = await handleSupabaseRequest(
+      new Request("https://rvd-studio-system.vercel.app/api/supabase", {
+        method: "POST",
+        headers: { "sec-fetch-site": "same-origin", host: "rvd-studio-system.vercel.app", authorization: "Bearer user-jwt-token-xyz", "content-type": "application/json" },
+        body: JSON.stringify({ action: "uploadAttachment", fileId: "file-001", mimeType: "image/png", base64Data: oversized }),
+      }),
+      { SUPABASE_URL: "https://demo.supabase.co", SUPABASE_ANON_KEY: "anon-demo-key" },
+    );
+    expect(res.status).toBe(413);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
 });
