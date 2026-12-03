@@ -64,11 +64,11 @@
   --color-warning: var(--warning);
   --color-warning-foreground: var(--warning-foreground);
   --font-display:
-    "Plus Jakarta Sans", "DM Sans", "Noto Sans Khmer", system-ui, sans-serif;
+    "Plus Jakarta Sans", "Source Sans 3", "Noto Sans Khmer", system-ui, sans-serif;
   --font-sans:
-    "DM Sans", "Plus Jakarta Sans", "Noto Sans Khmer", system-ui, sans-serif;
+    "Source Sans 3", "Plus Jakarta Sans", "Noto Sans Khmer", system-ui, sans-serif;
   --font-mono:
-    "JetBrains Mono", "DM Sans", "Noto Sans Khmer", ui-monospace, monospace;
+    "JetBrains Mono", "Source Sans 3", "Noto Sans Khmer", ui-monospace, monospace;
   --font-khmer: "Noto Sans Khmer", "Plus Jakarta Sans", sans-serif;
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
@@ -88,9 +88,9 @@
 :root {
   /* Framer Dark-Canvas Artboard tokens mapped to oklch */
   --radius: 1.25rem;
-  --background: oklch(0.115 0 0);
+  --background: oklch(0.155 0 0);
   --foreground: oklch(1 0 0);
-  --card: oklch(0.17 0 0);
+  --card: oklch(0.195 0 0);
   --card-foreground: oklch(1 0 0);
   --popover: oklch(0.21 0 0);
   --popover-foreground: oklch(1 0 0);
@@ -98,13 +98,13 @@
   --primary: oklch(1 0 0);
   --primary-hover: oklch(0.92 0 0);
   --primary-foreground: oklch(0 0 0);
-  --secondary: oklch(0.17 0 0);
+  --secondary: oklch(0.195 0 0);
   --secondary-foreground: oklch(1 0 0);
-  --muted: oklch(0.155 0 0);
-  --muted-foreground: oklch(0.68 0 0);
+  --muted: oklch(0.18 0 0);
+  --muted-foreground: oklch(0.76 0 0);
   --accent: oklch(0.21 0 0);
   --accent-foreground: oklch(1 0 0);
-  --accent-blue: oklch(0.668 0.195 251);
+  --accent-blue: oklch(0.68 0.11 255);
   --hairline-soft: oklch(0.2 0 0);
   --destructive: oklch(0.655 0.215 26);
   --destructive-foreground: oklch(1 0 0);
@@ -113,12 +113,12 @@
   --warning-foreground: oklch(0.14 0.01 68);
   --border: oklch(0.26 0 0);
   --input: oklch(0.26 0 0);
-  --ring: oklch(0.668 0.195 251 / 75%);
-  --chart-1: oklch(0.668 0.195 251);
+  --ring: oklch(0.68 0.11 255 / 75%);
+  --chart-1: oklch(0.68 0.11 255);
   --chart-2: oklch(0.72 0.19 145);
   --chart-3: oklch(0.775 0.16 68);
   --chart-4: oklch(0.655 0.215 26);
-  --chart-5: oklch(0.67 0.215 310);
+  --chart-5: oklch(0.66 0.12 310);
   --gradient-violet: #6a4cf5;
   --gradient-magenta: #d44df0;
   --gradient-orange: #ff7a3d;
@@ -163,7 +163,7 @@
   --muted-foreground: oklch(0.46 0 0);
   --accent: oklch(0.94 0 0);
   --accent-foreground: oklch(0.145 0 0);
-  --accent-blue: oklch(0.54 0.21 251);
+  --accent-blue: oklch(0.54 0.14 255);
   --hairline-soft: oklch(0 0 0 / 6%);
   --destructive: oklch(0.545 0.215 26);
   --destructive-foreground: oklch(1 0 0);
@@ -172,8 +172,8 @@
   --warning-foreground: oklch(1 0 0);
   --border: oklch(0 0 0 / 10%);
   --input: oklch(0 0 0 / 14%);
-  --ring: oklch(0.54 0.21 251 / 65%);
-  --chart-1: oklch(0.54 0.21 251);
+  --ring: oklch(0.54 0.14 255 / 65%);
+  --chart-1: oklch(0.54 0.14 255);
   --chart-2: oklch(0.525 0.145 148);
   --chart-3: oklch(0.64 0.155 58);
   --chart-4: oklch(0.545 0.215 26);
@@ -305,18 +305,8 @@
 }
 /* Framer atmospheric Gradient Spotlight Card variants (single accent tiles on dark canvas) */
 @utility spotlight-violet {
-  background:
-    radial-gradient(
-      120% 90% at 88% 12%,
-      rgb(212 77 240 / 48%),
-      transparent 56%
-    ),
-    radial-gradient(95% 85% at 15% 92%, rgb(106 76 245 / 72%), transparent 64%),
-    linear-gradient(140deg, #1b133d 0%, #362285 52%, #5535d6 100%);
-  border: 1px solid rgb(255 255 255 / 14%);
-  box-shadow:
-    inset 0 0.5px 0 rgb(255 255 255 / 22%),
-    0 18px 46px rgb(0 0 0 / 45%);
+  background: #373052;
+  border: 1px solid rgb(255 255 255 / 18%);
   border-radius: 1.5rem;
   color: #ffffff;
 }
@@ -354,7 +344,7 @@
 }
 @utility font-num {
   font-family:
-    "DM Sans", "Plus Jakarta Sans", "Noto Sans Khmer", system-ui, sans-serif;
+    "Source Sans 3", "Plus Jakarta Sans", "Noto Sans Khmer", system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
   font-feature-settings:
     "tnum" 1,
@@ -743,7 +733,7 @@
 }
 .project-calendar .fc-daygrid-day-number {
   font-family:
-    "DM Sans", "Plus Jakarta Sans", "Noto Sans Khmer", system-ui, sans-serif;
+    "Source Sans 3", "Plus Jakarta Sans", "Noto Sans Khmer", system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
   padding: 6px;
   font-size: 0.8rem;
@@ -805,7 +795,7 @@
   width: 210mm;
   min-height: 297mm;
   padding: 14mm 14mm 12mm;
-  font-family: "DM Sans", "Plus Jakarta Sans", "Noto Sans Khmer", sans-serif;
+  font-family: "Source Sans 3", "Plus Jakarta Sans", "Noto Sans Khmer", sans-serif;
   font-size: 9.5pt;
   line-height: 1.45;
   box-sizing: border-box;
