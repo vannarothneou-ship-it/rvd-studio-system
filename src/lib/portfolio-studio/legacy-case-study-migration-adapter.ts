@@ -68,7 +68,7 @@ function collectCloudAssetIds(value: unknown, found = new Set<string>()): Set<st
     value.forEach((item) => collectCloudAssetIds(item, found));
   } else if (value && typeof value === "object") {
     const record = value as Record<string, unknown>;
-    if (typeof record.cloudAssetId === "string") found.add(record.cloudAssetId);
+    if (typeof record["cloudAssetId"] === "string") found.add(record["cloudAssetId"] as string);
     Object.values(record).forEach((item) => collectCloudAssetIds(item, found));
   }
   return found;
@@ -152,7 +152,7 @@ async function verifyCloudAsset(
       !/^image\//i.test(contentType) ||
       contentType.toLowerCase() !== result.asset.mime_type.toLowerCase()
     ) {
-      throw new Error("The R2 object size or MIME type does not match its verified metadata.");
+      throw new Error("R2 verification mismatch (bytes: " + blob.size + "/" + result.asset.size_bytes + ", MIME: " + contentType + "/" + result.asset.mime_type + ").");
     }
   } catch (error) {
     throw new LegacyCaseStudyMigrationError(
