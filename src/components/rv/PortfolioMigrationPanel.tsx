@@ -176,8 +176,8 @@ export function PortfolioMigrationPanel({ db }: { db: DB }) {
         <div className="flex items-start gap-2">
           <ShieldCheck className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
           <p className="text-xs leading-relaxed text-muted-foreground">
-            Uploads are sequential and resumable. SHA-256 matches are reused when the stored size agrees.
-            Migration checkpoints are stored separately from the source databases. No cleanup or deletion operation is included.
+            Uploads are sequential and resumable across reloads. Multipart checkpoints store completed part ETags and SHA-256 checksums; completed parts are re-hashed from the original local source before they are reused. The original is re-read from browser storage, so no re-selection is needed while that source remains available.
+            Full-file SHA-256 deduplication is limited to files up to 32 MB to avoid large memory copies. Migration checkpoints are stored separately from the source databases. No cleanup or deletion operation is included.
           </p>
         </div>
       </div>
