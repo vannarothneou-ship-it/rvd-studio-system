@@ -56,7 +56,7 @@ function getR2Config(env?: Env): R2Config | null {
   const bucket = readEnv(env, "R2_BUCKET_NAME");
   if (!accountId || !accessKeyId || !secretAccessKey || !bucket) return null;
   const endpoint = readEnv(env, "R2_S3_ENDPOINT") ||
-    \`https://\${accountId}.r2.cloudflarestorage.com\`;
+    `https://${accountId}.r2.cloudflarestorage.com`;
   try {
     const parsed = new URL(endpoint);
     if (parsed.protocol !== "https:" || parsed.username || parsed.password) return null;
@@ -85,13 +85,13 @@ function safeFileName(name: string): string {
 
 function encodePath(path: string): string {
   return path.split("/").map((part) => encodeURIComponent(part).replace(/[!'()*]/g, (c) =>
-    \`%\${c.charCodeAt(0).toString(16).toUpperCase()}\`,
+    `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
   )).join("/");
 }
 
 function encodeQuery(value: string): string {
   return encodeURIComponent(value).replace(/[!'()*]/g, (c) =>
-    \`%\${c.charCodeAt(0).toString(16).toUpperCase()}\`,
+    `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
   );
 }
 
@@ -110,7 +110,7 @@ async function hmac(key: ArrayBuffer | Uint8Array, value: string): Promise<Array
 }
 
 async function signingKey(secret: string, date: string): Promise<ArrayBuffer> {
-  const dateKey = await hmac(new TextEncoder().encode(\`AWS4\${secret}\`), date);
+  const dateKey = await hmac(new TextEncoder().encode(`AWS4${secret}`), date);
   const regionKey = await hmac(dateKey, "auto");
   const serviceKey = await hmac(regionKey, "s3");
   return hmac(serviceKey, "aws4_request");
@@ -119,7 +119,7 @@ async function signingKey(secret: string, date: string): Promise<ArrayBuffer> {
 function canonicalQuery(params: Record<string, string>): string {
   return Object.entries(params)
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([key, value]) => \`\${encodeQuery(key)}=\${encodeQuery(value)}\`)
+    .map(([key, value]) => `${encodeQuery(key)}=${encodeQuery(value)}`)
     .join("&");
 }
 
@@ -130,19 +130,19 @@ async function presign(
   ttlSeconds: number,
   contentType?: string,
 ): Promise<string> {
-  const url = new URL(\`/\${encodeURIComponent(cfg.bucket)}/\${encodePath(key)}\`, cfg.endpoint);
+  const url = new URL(`/${encodeURIComponent(cfg.bucket)}/${encodePath(key)}`, cfg.endpoint);
   const now = new Date();
   const amzDate = now.toISOString().replace(/[:-]|\\.\\d{3}/g, "");
   const date = amzDate.slice(0, 8);
-  const scope = \`\${date}/auto/s3/aws4_request\`;
+  const scope = `${date}/auto/s3/aws4_request`;
   const params: Record<string, string> = {
     "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
-    "X-Amz-Credential": \`\${cfg.accessKeyId}/\${scope}\`,
+    "X-Amz-Credential": `${cfg.accessKeyId}/${scope}`,
     "X-Amz-Date": amzDate,
     "X-Amz-Expires": String(ttlSeconds),
     "X-Amz-SignedHeaders": contentType ? "content-type;host" : "host",
   };
-  const headers = contentType ? \`content-type:\${contentType}\\nhost:\${url.host}\\n\` : \`host:\${url.host}\\n\`;
+  const headers = contentType ? `content-type:${contentType}\\nhost:${url.host}\\n` : `host:${url.host}\\n`;
   const signedHeaders = contentType ? "content-type;host" : "host";
   const canonical = [
     method,
@@ -167,8 +167,8 @@ async function verifyUser(
   const url = readEnv(env, "SUPABASE_URL").replace(/\\/+$/, "");
   const anon = readEnv(env, "SUPABASE_ANON_KEY");
   if (!token || !url || !anon) return null;
-  const response = await fetch(\`\${url}/auth/v1/user\`, {
-    headers: { apikey: anon, authorization: \`Bearer \${token}\` },
+  const response = await fetch(`${url}/auth/v1/user`, {
+    headers: { apikey: anon, authorization: `Bearer ${token}` },
     signal: AbortSignal.timeout(8000),
   });
   if (!response.ok) return null;
@@ -178,7 +178,7 @@ async function verifyUser(
 }
 
 function isOwnedKey(userId: string, key: string): boolean {
-  return key.startsWith(\`\${userId}/assets/\`) || key.startsWith(\`\${userId}/decks/\`);
+  return key.startsWith(`${userId}/assets/`) || key.startsWith(`${userId}/decks/`);
 }
 
 export async function handleR2Request(request: Request, env?: unknown): Promise<Response> {
@@ -214,7 +214,7 @@ export async function handleR2Request(request: Request, env?: unknown): Promise<
     const data = parsed.data;
     if (data.action === "createUpload") {
       if (!ALLOWED_TYPES.has(data.contentType)) return json({ ok: false, error: "Unsupported portfolio file type." }, 415);
-      const key = \`\${user.id}/assets/\${data.assetId}/original/\${safeFileName(data.fileName)}\`;
+      const key = `${user.id}/assets/${data.assetId}/original/${safeFileName(data.fileName)}`;
       const ttl = Math.min(Number(readEnv(envObj, "R2_SIGNED_URL_TTL_SECONDS")) || DEFAULT_URL_TTL, MAX_URL_TTL);
       const uploadUrl = await presign(cfg, "PUT", key, ttl, data.contentType);
       return json({
@@ -233,7 +233,7 @@ export async function handleR2Request(request: Request, env?: unknown): Promise<
     if (!isOwnedKey(user.id, data.objectKey)) return json({ ok: false, error: "Object is outside the authenticated user's storage namespace." }, 403);
 
     if (data.action === "completeUpload") {
-      if (!data.objectKey.startsWith(\`\${user.id}/assets/\${data.assetId}/original/\`)) {
+      if (!data.objectKey.startsWith(`${user.id}/assets/${data.assetId}/original/`)) {
         return json({ ok: false, error: "Upload key does not match the asset." }, 400);
       }
       const headUrl = await presign(cfg, "HEAD", data.objectKey, 60);
