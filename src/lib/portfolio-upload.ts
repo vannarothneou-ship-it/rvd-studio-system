@@ -233,7 +233,9 @@ export async function isPortfolioCloudConfigured(): Promise<boolean> {
   if (!token) return false;
   try {
     const storage = new CloudflareR2Storage(async () => getSupabaseSession()?.accessToken ?? null);
-    return (await storage.getStatus()).configured;
+    // Uploads need both R2 credentials and Supabase server configuration:
+    // the object alone is not enough if its metadata cannot be saved under RLS.
+    return (await storage.getStatus()).ready;
   } catch {
     return false;
   }
