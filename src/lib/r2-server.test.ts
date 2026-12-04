@@ -269,6 +269,31 @@ describe("portfolio R2 server", () => {
     expect(fetchSpy.mock.calls[1]?.[1]?.method).toBe("HEAD");
   });
 
+  it("rejects a completed multipart object from a different upload session", async () => {
+    const expectedSizeBytes = 80 * 1024 * 1024;
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: userId }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(null, {
+        status: 200,
+        headers: {
+          "content-length": String(expectedSizeBytes),
+          "x-amz-meta-rv-fingerprint": "b".repeat(64),
+          "x-amz-meta-rv-asset-id": userId,
+          "x-amz-meta-rv-upload-session": "850e8400-e29b-41d4-a716-446655440000",
+        },
+      }));
+    const response = await handleR2Request(request({
+      action: "verifyMultipartObject",
+      assetId: userId,
+      objectKey: `${userId}/assets/${userId}/original/large.psd`,
+      expectedSizeBytes,
+      expectedFingerprint: "b".repeat(64),
+      expectedSessionId: "750e8400-e29b-41d4-a716-446655440000",
+    }), env);
+    expect(response.status).toBe(409);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
   it("rejects a completed multipart object with a mismatched source fingerprint", async () => {
     const expectedSizeBytes = 80 * 1024 * 1024;
     const fetchSpy = vi.spyOn(globalThis, "fetch")
