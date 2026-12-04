@@ -64,7 +64,6 @@ import {
 } from "@/lib/portfolio-upload";
 import { PortfolioMetadataClient, type CreatePortfolioAssetInput, type PortfolioAsset } from "@/lib/portfolio-metadata";
 import { PortfolioDocumentsClient, type DeckAssetRelationship } from "@/lib/portfolio-documents";
-import { CloudflareR2Storage } from "@/lib/r2-client";
 import { getSupabaseSession } from "@/lib/supabase-adapter";
 import {
   buildCaseStudyStudioSnapshot,
@@ -1058,9 +1057,8 @@ export function PortfolioStudio({
       return;
     }
     try {
-      const storage = new CloudflareR2Storage(async () => getSupabaseSession()?.accessToken ?? null);
-      const signedUrl = await storage.getSignedReadUrl(asset.thumbnail_key || asset.preview_key || asset.original_key!, 300);
-      const response = await fetch(signedUrl);
+      const readResult = await client.getAssetById(asset.id, "thumbnail");
+      const response = await fetch(readResult.signedUrl);
       if (!response.ok) throw new Error("Could not download the cloud preview.");
       const blob = await response.blob();
       const file = new File([blob], asset.original_name, { type: blob.type || asset.mime_type });
