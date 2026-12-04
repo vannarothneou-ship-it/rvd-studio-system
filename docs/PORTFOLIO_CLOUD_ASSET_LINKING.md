@@ -28,7 +28,7 @@ The asset UUID is the canonical reference. The editor should request a fresh sig
 
 ## Safe implementation sequence
 
-1. **Add a cloud asset picker** to the Studio Assets panel. It lists the authenticated user's assets, filters to supported image formats, and obtains a fresh signed read URL only when an asset is selected or previewed.
+1. **Cloud asset picker — initial version implemented.** The Studio Assets panel can list up to 100 authenticated-user R2 image assets and import a selected image through a short-lived signed URL. The URL is used only to fetch the image and is not saved. The editor creates a lightweight local preview (maximum 2200 px) and stores the stable `cloudAssetId` on both the library item and placed image block. This keeps the full original in R2 while allowing the existing editor renderer and IndexedDB workflow to continue working.
 2. **Add durable references to the editor model.** Store `cloudAssetId` on the library asset and image block. Keep existing `src` behavior for local assets. Removing an image from a page removes only the document reference, never the source asset.
 3. **Add authenticated single-asset metadata/read resolution.** The server validates the Supabase bearer token, scopes the metadata lookup by the authenticated user, reads `original_key` (or a processed preview key) from the owned asset row, then asks the storage service for a short-lived URL. The browser must not be allowed to supply an arbitrary object key for this operation.
 4. **Make serialization explicit.** Cloud-backed document references serialize as asset IDs, not signed URLs. Existing local media IDs and old snapshots remain readable. If local cached bytes are available, they may remain as a non-authoritative editing cache.
@@ -39,6 +39,13 @@ The asset UUID is the canonical reference. The editor should request a fresh sig
 ## Important migration rule
 
 Do not infer or fabricate a database parent UUID from a legacy document key. Do not backfill relationships until the owner has a persistent parent record and the migration can map each legacy document deterministically. Keep the old IndexedDB and local database data intact until the migrated document can be opened, edited, saved, and exported successfully.
+
+## Current implementation notes
+
+- Cloud picker supports PNG, JPEG, WebP, GIF, and AVIF records with an R2 original key. It loads the first 100 matching records; server-side search and cursor pagination remain future work.
+- The editor preview is a compressed data URL in the existing local studio snapshot. The cloud original remains in R2 and the persisted `cloudAssetId` is the durable reference. This is an intentional lightweight editing cache, not a migration of the source original.
+- Reopening the editor currently relies on that local preview cache. Automatic preview rehydration from `cloudAssetId` after local cache loss is not yet implemented.
+- Cloud asset linking to database deck/case-study relationship tables is still pending because parent deck/case-study persistence and UUID mapping must be implemented first.
 
 ## Completion criteria
 
