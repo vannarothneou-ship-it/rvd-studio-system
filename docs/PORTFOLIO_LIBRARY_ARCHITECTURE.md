@@ -61,7 +61,7 @@ Until credentials and bucket configuration are supplied, the application must re
 
 ## Implementation status (Phase B foundation)
 
-The branch now includes `src/lib/r2-server.ts`, `src/lib/r2-client.ts`, `src/lib/media-storage.ts`, and the `/api/portfolio-storage` route. The server issues user-scoped signed PUT, GET, HEAD, and DELETE URLs, verifies completed single-PUT uploads with HEAD and exact byte-size comparison, and does not expose credentials. The current maximum single upload is 250 MiB. Multipart/resumable upload, derivative generation, upload UI/progress/retry, and database metadata persistence are not yet implemented. Server-side copy is now implemented for user-owned keys and verifies the destination with HEAD. See `docs/PORTFOLIO_R2_SETUP.md` for the required bucket configuration.
+The branch now includes `src/lib/r2-server.ts`, `src/lib/r2-client.ts`, `src/lib/media-storage.ts`, and the `/api/portfolio-storage` route. The server issues user-scoped signed PUT, GET, HEAD, and DELETE URLs, verifies completed single-PUT uploads with HEAD and exact byte-size comparison, and does not expose credentials. The current maximum single upload is 250 MiB. Multipart/resumable upload, derivative generation, upload UI/progress/retry, and integration of the typed metadata client into the Portfolio Studio UI are not yet implemented. Server-side copy is implemented for user-owned keys and verifies the destination with HEAD. The metadata API foundation is documented in Phase C below. See `docs/PORTFOLIO_R2_SETUP.md` for the required bucket configuration.
 
 
 ## Implementation status (Phase C — metadata API)
