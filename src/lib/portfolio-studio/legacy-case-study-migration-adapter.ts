@@ -334,3 +334,44 @@ export async function migrateLegacyCaseStudyToCloud(options: {
     verifiedAssetIds: assetIds,
   };
 }
+
+
+/** Build the runner callback from the current authenticated owner's local records. */
+export function createLegacyCaseStudyMigrationHandler(options: {
+  db: DB;
+  items: ShowcaseWorkItem[];
+  ownerId: string;
+  ownerName: string;
+  dependencies: MigrationDependencies;
+}): (entry: LegacyCaseStudyMigrationEntry) => Promise<{
+  verified: true;
+  cloudDocumentId: string;
+  documentVersion: number;
+}> {
+  return async (entry) => {
+    const item = options.items.find(
+      (candidate) => [candidate.source, candidate.id].join(":") === entry.key,
+    );
+    const localDoc = options.db.caseStudies?.[entry.key];
+    if (!item || !localDoc) {
+      throw new LegacyCaseStudyMigrationError(
+        "The local source item or case-study record is no longer available.",
+        "ambiguous-existing-record",
+      );
+    }
+    const result = await migrateLegacyCaseStudyToCloud({
+      entry,
+      item,
+      localDoc,
+      db: options.db,
+      ownerId: options.ownerId,
+      ownerName: options.ownerName,
+      dependencies: options.dependencies,
+    });
+    return {
+      verified: true,
+      cloudDocumentId: result.cloudDocumentId,
+      documentVersion: result.documentVersion,
+    };
+  };
+}
