@@ -10,7 +10,8 @@ const ALLOWED_TYPES = new Set([
   "image/svg+xml", "application/pdf", "application/postscript",
   "application/illustrator", "application/eps", "application/octet-stream",
   "application/vnd.adobe.illustrator", "application/x-photoshop",
-  "application/vnd.adobe.photoshop", "application/zip",
+  "application/vnd.adobe.photoshop", "image/vnd.adobe.photoshop", "application/zip", "application/x-zip-compressed",
+  "application/dxf", "image/vnd.dxf", "application/acad", "application/x-acad", "application/x-dwg", "image/vnd.dwg", "application/dwg", "application/x-dxf",
 ]);
 
 const requestSchema = z.discriminatedUnion("action", [
