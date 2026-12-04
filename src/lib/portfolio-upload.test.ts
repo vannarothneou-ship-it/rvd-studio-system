@@ -124,6 +124,65 @@ describe("portfolio upload pipeline", () => {
   });
 
 
+  it("creates a fingerprint-bound multipart session and persists each completed part", async () => {
+    setSupabaseSession({
+      accessToken: "test-access-token",
+      refreshToken: "test-refresh-token",
+      expiresIn: 3600,
+      user: { id: userId, email: null },
+    });
+    FakeMultipartXhr.sent = 0;
+    vi.stubGlobal("XMLHttpRequest", FakeMultipartXhr);
+    const file = fakeLargeFile();
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        ok: true,
+        objectKey: userId + "/assets/" + assetId + "/original/resume.psd",
+        uploadId: "fresh-multipart-upload-id",
+        partSizeBytes: 16 * 1024 * 1024,
+      }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, url: "https://r2.example.test/part-1", method: "PUT" }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, url: "https://r2.example.test/part-2", method: "PUT" }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, url: "https://r2.example.test/part-3", method: "PUT" }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, url: "https://r2.example.test/part-4", method: "PUT" }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        ok: true,
+        objectKey: userId + "/assets/" + assetId + "/original/resume.psd",
+        sizeBytes: file.size,
+        etag: "multipart-etag",
+        contentType: file.type,
+      }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        ok: true, data: [{ id: assetId, user_id: userId, original_name: file.name }],
+      }), { status: 200 }));
+    const checkpoints: MultipartUploadCheckpoint[] = [];
+
+    const result = await uploadFileToPortfolioLibrary(file, () => undefined, assetId, {
+      onCheckpoint: (checkpoint) => { checkpoints.push(checkpoint); },
+    });
+
+    expect(result.status).toBe("saved");
+    expect(FakeMultipartXhr.sent).toBe(4);
+    const payloads = fetchSpy.mock.calls.map((call) =>
+      typeof call[1]?.body === "string" ? JSON.parse(call[1].body) : null,
+    );
+    const initiate = payloads.find((payload) => payload?.action === "initiateMultipart");
+    const complete = payloads.find((payload) => payload?.action === "completeMultipart");
+    expect(initiate).toMatchObject({
+      assetId,
+      sizeBytes: file.size,
+      fingerprint: expect.stringMatching(/^[a-f0-9]{64}$/),
+    });
+    expect(complete).toMatchObject({
+      assetId,
+      expectedSizeBytes: file.size,
+      expectedFingerprint: initiate.fingerprint,
+    });
+    expect(complete.parts).toHaveLength(4);
+    expect(checkpoints).toHaveLength(5);
+    expect(checkpoints.at(-1)?.completedParts).toHaveLength(4);
+  });
+
   it("resumes a multipart upload from durable completed-part checkpoints", async () => {
     setSupabaseSession({
       accessToken: "test-access-token",
