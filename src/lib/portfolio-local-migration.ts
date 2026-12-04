@@ -454,10 +454,11 @@ async function loadLocalMigrationDataUrl(item: LocalMigrationItem): Promise<stri
   return value;
 }
 
-async function verifyLocalMigrationAsset(
+export async function verifyLocalMigrationAsset(
   metadata: PortfolioMetadataClient,
   assetId: string,
   expected: { sizeBytes: number; name: string; sha256?: string },
+  fetcher: typeof fetch = fetch,
 ): Promise<void> {
   const result = await metadata.getAssetById(assetId, "original");
   if (
@@ -468,7 +469,7 @@ async function verifyLocalMigrationAsset(
   ) {
     throw new Error("Uploaded asset metadata is not ready or does not match the expected size.");
   }
-  const response = await fetch(result.signedUrl, { method: "GET", cache: "no-store" });
+  const response = await fetcher(result.signedUrl, { method: "GET", cache: "no-store" });
   if (!response.ok) throw new Error("Uploaded R2 object is not readable (HTTP " + response.status + ").");
   const blob = await response.blob();
   const contentType = (response.headers.get("content-type") || blob.type || "").split(";")[0]!.trim().toLowerCase();
