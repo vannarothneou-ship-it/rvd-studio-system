@@ -151,6 +151,12 @@ describe("portfolio upload pipeline", () => {
     };
     const fetchSpy = vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(new Response(JSON.stringify({
+        ok: true, url: "https://r2.example.test/part-3",
+      }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        ok: true, url: "https://r2.example.test/part-4",
+      }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
         ok: true, url: "https://r2.example.test/signed-head",
       }), { status: 200 }))
       .mockResolvedValueOnce(new Response(null, {
