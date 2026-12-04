@@ -73,6 +73,26 @@ describe("portfolio documents API", () => {
     expect(response.status).toBe(404);
   });
 
+  it("finds a case study by its stable local item key within the authenticated owner scope", async () => {
+    const spy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: userId }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify([{
+        id: deckId,
+        user_id: userId,
+        document_data: { itemKey: "studio:project-1" },
+      }]), { status: 200 }));
+    const response = await handlePortfolioDocumentsRequest(request({
+      action: "findCaseStudyByItemKey",
+      itemKey: "studio:project-1",
+    }), env);
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({ ok: true, data: { id: deckId } });
+    const url = new URL(String(spy.mock.calls[1]?.[0]));
+    expect(url.pathname).toContain("/rv_portfolio_case_studies");
+    expect(url.searchParams.get("user_id")).toBe("eq." + userId);
+    expect(url.searchParams.get("document_data->>itemKey")).toBe("eq.studio:project-1");
+  });
+
   it("lists case studies without selecting deck-only columns", async () => {
     const spy = vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(new Response(JSON.stringify({ id: userId }), { status: 200 }))
