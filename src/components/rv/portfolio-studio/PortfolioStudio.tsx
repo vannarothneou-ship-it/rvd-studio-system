@@ -63,6 +63,7 @@ import {
   type PortfolioUploadProgress,
 } from "@/lib/portfolio-upload";
 import { PortfolioMetadataClient, type CreatePortfolioAssetInput, type PortfolioAsset } from "@/lib/portfolio-metadata";
+import { PortfolioDocumentsClient, type DeckAssetRelationship } from "@/lib/portfolio-documents";
 import { CloudflareR2Storage } from "@/lib/r2-client";
 import { getSupabaseSession } from "@/lib/supabase-adapter";
 import {
@@ -159,6 +160,28 @@ type ActivePopover =
   | { kind: "lay"; pageIdx: number; rect: DOMRect }
   | { kind: "more"; pageIdx: number; rect: DOMRect };
 
+function prepareCloudDeckDocument(snapshot: PortfolioProjectSnapshot): { documentData: Record<string, unknown>; assets: DeckAssetRelationship[] } | null {
+  const relationships = new Map<string, DeckAssetRelationship>();
+  let hasLocalOnlyMedia = false;
+  for (const item of snapshot.lib) {
+    if (item.cloudAssetId) relationships.set(item.cloudAssetId, { assetId: item.cloudAssetId, role: "content", slideConfig: { source: "library" } });
+    else if (item.src) hasLocalOnlyMedia = true;
+  }
+  const pages = snapshot.pages.map((page, pageIndex) => ({
+    ...page,
+    blocks: page.blocks.map((block) => {
+      if (block.k !== "img") return block;
+      if (!block.cloudAssetId) { if (block.src) hasLocalOnlyMedia = true; return block; }
+      if (!relationships.has(block.cloudAssetId)) relationships.set(block.cloudAssetId, { assetId: block.cloudAssetId, role: "content", slideConfig: { pageIndex, blockId: block.id } });
+      const { src: _temporaryPreview, ...stableBlock } = block;
+      return stableBlock;
+    }),
+  }));
+  if (hasLocalOnlyMedia || (snapshot.st.bgm === "image" && snapshot.st.bgSrc)) return null;
+  const lib = snapshot.lib.map(({ src: _temporaryPreview, ...item }) => ({ ...item, src: "" }));
+  const { bgSrc: _temporaryBackground, ...stableStyle } = snapshot.st;
+  return { documentData: { ...snapshot, st: stableStyle, lib, pages }, assets: Array.from(relationships.values()) };
+}
 function extractClipboardFiles(data: DataTransfer | null): File[] {
   if (!data) return [];
   const collected: File[] = [];
