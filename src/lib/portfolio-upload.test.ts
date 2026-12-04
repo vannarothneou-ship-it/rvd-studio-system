@@ -177,6 +177,7 @@ describe("portfolio upload pipeline", () => {
       assetId,
       expectedSizeBytes: file.size,
       expectedFingerprint: initiate.fingerprint,
+      expectedSessionId: initiate.sessionId,
     });
     expect(complete.parts).toHaveLength(4);
     expect(checkpoints).toHaveLength(5);
@@ -205,6 +206,7 @@ describe("portfolio upload pipeline", () => {
       fileName: file.name,
       sizeBytes: file.size,
       fingerprint,
+      sessionId: "750e8400-e29b-41d4-a716-446655440000",
       completedParts: [
         { partNumber: 1, etag: "saved-etag-1", sha256: partSha256 },
         { partNumber: 2, etag: "saved-etag-2", sha256: partSha256 },
