@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isAllowedOrigin, readEnv } from "./api-guard";
+import { createR2SignedReadUrl } from "./r2-server";
 
 const MAX_BODY_BYTES = 100_000;
 const uuid = z.string().uuid();
@@ -45,6 +46,7 @@ const assetUpdateSchema = z.object({
 const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("listAssets"), projectId: z.string().max(160).optional(), clientId: z.string().max(160).optional(), limit: z.number().int().min(1).max(100).default(50), offset: z.number().int().min(0).max(100000).default(0) }),
   z.object({ action: z.literal("createAsset"), asset: assetCreateSchema }),
+  z.object({ action: z.literal("getAssetById"), id: uuid, variant: z.enum(["original", "preview", "thumbnail"]).default("preview") }),
   z.object({ action: z.literal("updateAsset"), id: uuid, patch: assetUpdateSchema }),
 ]);
 
@@ -159,6 +161,47 @@ export async function handlePortfolioMetadataRequest(request: Request, env?: unk
       accept: "application/json",
       prefer: "return=representation",
     };
+    if (parsed.data.action === "getAssetById") {
+      const params = new URLSearchParams({
+        select: "id,user_id,title,original_name,mime_type,size_bytes,width,height,storage_provider,original_key,preview_key,thumbnail_key,processing_status",
+        id: "eq." + parsed.data.id,
+        user_id: "eq." + user.id,
+        limit: "1",
+      });
+      const lookup = await fetch(supabaseUrl + "/rest/v1/rv_portfolio_assets?" + params.toString(), {
+        method: "GET",
+        headers: { apikey: anonKey, authorization: "Bearer " + token, accept: "application/json" },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!lookup.ok) return reply({ ok: false, error: "Could not retrieve the portfolio asset." }, 502);
+      const rows = await lookup.json().catch(() => null) as Array<{
+        id: string; user_id: string; title: string; original_name: string; mime_type: string;
+        size_bytes: number; width: number | null; height: number | null; storage_provider: string;
+        original_key: string | null; preview_key: string | null; thumbnail_key: string | null;
+        processing_status: string;
+      }> | null;
+      const asset = Array.isArray(rows) ? rows[0] : undefined;
+      if (!asset || asset.user_id !== user.id) return reply({ ok: false, error: "Portfolio asset was not found." }, 404);
+      if (asset.storage_provider !== "r2") return reply({ ok: false, error: "This asset is not stored in Cloudflare R2." }, 409);
+      const candidates = parsed.data.variant === "original"
+        ? [asset.original_key]
+        : parsed.data.variant === "thumbnail"
+          ? [asset.thumbnail_key, asset.preview_key, asset.original_key]
+          : [asset.preview_key, asset.thumbnail_key, asset.original_key];
+      const objectKey = candidates.find((key): key is string => typeof key === "string" && key.length > 0);
+      if (!objectKey || !objectKey.startsWith(user.id + "/assets/" + asset.id + "/") ||
+          objectKey.split("/").some((part) => part === "." || part === ".." || !part)) {
+        return reply({ ok: false, error: "The requested asset variant is unavailable." }, 404);
+      }
+      const signedUrl = await createR2SignedReadUrl(envObj, objectKey, 300);
+      if (!signedUrl) return reply({ ok: false, error: "Cloudflare R2 is not configured on this server." }, 503);
+      return reply({ ok: true, data: {
+        asset: { id: asset.id, title: asset.title, original_name: asset.original_name, mime_type: asset.mime_type,
+          size_bytes: asset.size_bytes, width: asset.width, height: asset.height, processing_status: asset.processing_status },
+        signedUrl, requestedVariant: parsed.data.variant,
+      } });
+    }
+
     let url = supabaseUrl + "/rest/v1/rv_portfolio_assets";
     let method = "GET";
     let body: string | undefined;
