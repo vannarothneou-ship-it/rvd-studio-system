@@ -4,7 +4,7 @@ import { isAllowedOrigin, readEnv } from "./api-guard";
 const MAX_BODY_BYTES = 100_000;
 const uuid = z.string().uuid();
 const assetCreateSchema = z.object({
-  id: uuid.optional(),
+  id: uuid,
   projectId: z.string().max(160).nullable().optional(),
   clientId: z.string().max(160).nullable().optional(),
   originalName: z.string().trim().min(1).max(512),
@@ -148,6 +148,10 @@ export async function handlePortfolioMetadataRequest(request: Request, env?: unk
       if (parsed.data.clientId) params.set("client_id", "eq." + parsed.data.clientId);
       url += "?" + params.toString();
     } else if (parsed.data.action === "createAsset") {
+      const asset = parsed.data.asset;
+      if (asset.storageProvider === "r2" && (!asset.originalKey || !asset.originalKey.startsWith(user.id + "/assets/" + asset.id + "/original/"))) {
+        return reply({ ok: false, error: "R2 original key must match the authenticated user and asset." }, 400);
+      }
       method = "POST";
       body = JSON.stringify(toDatabaseAsset(parsed.data.asset, user.id));
     } else {
