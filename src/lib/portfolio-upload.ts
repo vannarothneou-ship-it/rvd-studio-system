@@ -79,6 +79,90 @@ function uploadWithProgress(
 }
 
 
+const MULTIPART_THRESHOLD_BYTES = 64 * 1024 * 1024;
+const MULTIPART_CONCURRENCY = 3;
+
+function uploadMultipartPart(
+  url: string,
+  file: Blob,
+  onProgress: (loaded: number) => void,
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", url);
+    xhr.upload.onprogress = (event) => onProgress(event.loaded);
+    xhr.onload = () => {
+      if (xhr.status < 200 || xhr.status >= 300) {
+        reject(new R2StorageError("Multipart part upload failed with status " + xhr.status + ".", xhr.status));
+        return;
+      }
+      const etag = xhr.getResponseHeader("ETag")?.replace(/^"|"$/g, "");
+      if (!etag) {
+        reject(new Error("R2 did not expose the uploaded part ETag. Check the bucket CORS ExposeHeaders setting includes ETag."));
+        return;
+      }
+      resolve(etag);
+    };
+    xhr.onerror = () => reject(new R2StorageError("Network error during multipart upload.", 0));
+    xhr.onabort = () => reject(new R2StorageError("Multipart upload was cancelled.", 0));
+    xhr.send(file);
+  });
+}
+
+async function uploadMultipartParts(
+  storage: CloudflareR2Storage,
+  input: { assetId: string; objectKey: string; uploadId: string; file: File; partSizeBytes: number },
+  onProgress: (loaded: number) => void,
+): Promise<Array<{ partNumber: number; etag: string }>> {
+  const count = Math.ceil(input.file.size / input.partSizeBytes);
+  const loadedByPart = new Array<number>(count).fill(0);
+  const completed = new Array<{ partNumber: number; etag: string }>(count);
+  let nextPart = 0;
+  const report = () => onProgress(loadedByPart.reduce((sum, value) => sum + value, 0));
+
+  const worker = async () => {
+    while (true) {
+      const index = nextPart++;
+      if (index >= count) return;
+      const partNumber = index + 1;
+      const start = index * input.partSizeBytes;
+      const end = Math.min(input.file.size, start + input.partSizeBytes);
+      const blob = input.file.slice(start, end);
+      let lastError: unknown;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        try {
+          const signed = await storage.signMultipartPart({
+            assetId: input.assetId,
+            objectKey: input.objectKey,
+            uploadId: input.uploadId,
+            partNumber,
+          });
+          loadedByPart[index] = 0;
+          report();
+          const etag = await uploadMultipartPart(signed.url, blob, (loaded) => {
+            loadedByPart[index] = Math.min(blob.size, loaded);
+            report();
+          });
+          loadedByPart[index] = blob.size;
+          completed[index] = { partNumber, etag };
+          report();
+          lastError = null;
+          break;
+        } catch (error) {
+          lastError = error;
+          loadedByPart[index] = 0;
+          report();
+        }
+      }
+      if (lastError) throw lastError;
+    }
+  };
+
+  await Promise.all(Array.from({ length: Math.min(MULTIPART_CONCURRENCY, count) }, () => worker()));
+  return completed;
+}
+
+
 export async function isPortfolioCloudConfigured(): Promise<boolean> {
   const token = getSupabaseSession()?.accessToken;
   if (!token) return false;
@@ -110,49 +194,89 @@ export async function uploadFileToPortfolioLibrary(
   const sha256 = await sha256Hex(file);
   onProgress({ fileName: file.name, loaded: 0, total: file.size, percent: 0, stage: "authorizing" });
 
-  let authorization: Awaited<ReturnType<typeof storage.createUpload>> | null = null;
-  let uploadError: unknown = null;
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    authorization = await storage.createUpload({
+  let verified: { key: string; sizeBytes: number; etag?: string | null; contentType?: string | null };
+
+  if (file.size >= MULTIPART_THRESHOLD_BYTES) {
+    const multipart = await storage.initiateMultipart({
       assetId,
       fileName,
       contentType: mimeType,
       sizeBytes: file.size,
-      ...(sha256 ? { sha256 } : {}),
     });
-    onProgress({ fileName: file.name, loaded: 0, total: file.size, percent: 0, stage: "uploading" });
     try {
-      await uploadWithProgress(
-        authorization.uploadUrl,
-        authorization.requiredHeaders,
+      const parts = await uploadMultipartParts(storage, {
+        assetId,
+        objectKey: multipart.objectKey,
+        uploadId: multipart.uploadId,
         file,
-        (loaded, total) => onProgress({
-          fileName: file.name,
-          loaded,
-          total,
-          percent: total > 0 ? Math.min(100, Math.round((loaded / total) * 100)) : 0,
-          stage: "uploading",
-        }),
-      );
-      uploadError = null;
-      break;
+        partSizeBytes: multipart.partSizeBytes,
+      }, (loaded) => onProgress({
+        fileName: file.name,
+        loaded,
+        total: file.size,
+        percent: Math.min(99, Math.round((loaded / file.size) * 100)),
+        stage: "uploading",
+      }));
+      onProgress({ fileName: file.name, loaded: file.size, total: file.size, percent: 100, stage: "verifying" });
+      verified = await storage.completeMultipart({
+        assetId,
+        objectKey: multipart.objectKey,
+        uploadId: multipart.uploadId,
+        expectedSizeBytes: file.size,
+        parts,
+      });
     } catch (error) {
-      uploadError = error;
-      if (attempt === 0) {
-        onProgress({ fileName: file.name, loaded: 0, total: file.size, percent: 0, stage: "authorizing" });
+      await storage.abortMultipart({
+        assetId,
+        objectKey: multipart.objectKey,
+        uploadId: multipart.uploadId,
+      }).catch(() => undefined);
+      throw error;
+    }
+  } else {
+    let authorization: Awaited<ReturnType<typeof storage.createUpload>> | null = null;
+    let uploadError: unknown = null;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      authorization = await storage.createUpload({
+        assetId,
+        fileName,
+        contentType: mimeType,
+        sizeBytes: file.size,
+        ...(sha256 ? { sha256 } : {}),
+      });
+      onProgress({ fileName: file.name, loaded: 0, total: file.size, percent: 0, stage: "uploading" });
+      try {
+        await uploadWithProgress(
+          authorization.uploadUrl,
+          authorization.requiredHeaders,
+          file,
+          (loaded, total) => onProgress({
+            fileName: file.name,
+            loaded,
+            total,
+            percent: total > 0 ? Math.min(100, Math.round((loaded / total) * 100)) : 0,
+            stage: "uploading",
+          }),
+        );
+        uploadError = null;
+        break;
+      } catch (error) {
+        uploadError = error;
+        if (attempt === 0) {
+          onProgress({ fileName: file.name, loaded: 0, total: file.size, percent: 0, stage: "authorizing" });
+        }
       }
     }
+    if (uploadError || !authorization) {
+      throw uploadError instanceof Error ? uploadError : new Error("Upload failed after retry.");
+    }
+    onProgress({ fileName: file.name, loaded: file.size, total: file.size, percent: 100, stage: "verifying" });
+    verified = await storage.verifyUpload({
+      assetId,
+      objectKey: authorization.objectKey,
+      expectedSizeBytes: file.size,
+    });
   }
-  if (uploadError || !authorization) {
-    throw uploadError instanceof Error ? uploadError : new Error("Upload failed after retry.");
-  }
-
-  onProgress({ fileName: file.name, loaded: file.size, total: file.size, percent: 100, stage: "verifying" });
-  const verified = await storage.verifyUpload({
-    assetId,
-    objectKey: authorization.objectKey,
-    expectedSizeBytes: file.size,
-  });
 
   const metadata: CreatePortfolioAssetInput = {
     id: assetId,
