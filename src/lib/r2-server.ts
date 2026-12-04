@@ -31,6 +31,7 @@ const requestSchema = z.discriminatedUnion("action", [
     fileName: z.string().trim().min(1).max(240),
     contentType: z.string().trim().toLowerCase().min(3).max(160),
     sizeBytes: z.number().int().min(MULTIPART_MIN_FILE_SIZE).max(MAX_FILE_BYTES),
+    fingerprint: z.string().regex(/^[a-f0-9]{64}$/i),
   }),
   z.object({
     action: z.literal("signMultipartPart"),
@@ -45,7 +46,15 @@ const requestSchema = z.discriminatedUnion("action", [
     objectKey: z.string().min(10).max(700),
     uploadId: z.string().min(1).max(2048),
     expectedSizeBytes: z.number().int().min(MULTIPART_MIN_FILE_SIZE).max(MAX_FILE_BYTES),
+    expectedFingerprint: z.string().regex(/^[a-f0-9]{64}$/i),
     parts: z.array(z.object({ partNumber: z.number().int().min(1).max(10000), etag: z.string().min(1).max(256) })).min(1).max(10000),
+  }),
+  z.object({
+    action: z.literal("verifyMultipartObject"),
+    assetId: z.string().uuid(),
+    objectKey: z.string().min(10).max(700),
+    expectedSizeBytes: z.number().int().min(MULTIPART_MIN_FILE_SIZE).max(MAX_FILE_BYTES),
+    expectedFingerprint: z.string().regex(/^[a-f0-9]{64}$/i),
   }),
   z.object({
     action: z.literal("abortMultipart"),
@@ -268,8 +277,16 @@ export async function handleR2Request(request: Request, env?: unknown): Promise<
     if (data.action === "initiateMultipart") {
       if (!ALLOWED_TYPES.has(data.contentType)) return json({ ok: false, error: "Unsupported portfolio file type." }, 415);
       const key = `${user.id}/assets/${data.assetId}/original/${safeFileName(data.fileName)}`;
-      const initiateUrl = await presign(cfg, "POST", key, 120, data.contentType, {}, { uploads: "" });
-      const initiated = await fetch(initiateUrl, { method: "POST", headers: { "content-type": data.contentType }, signal: AbortSignal.timeout(15000) });
+      const metadataHeaders = {
+        "x-amz-meta-rv-fingerprint": data.fingerprint,
+        "x-amz-meta-rv-asset-id": data.assetId,
+      };
+      const initiateUrl = await presign(cfg, "POST", key, 120, data.contentType, metadataHeaders, { uploads: "" });
+      const initiated = await fetch(initiateUrl, {
+        method: "POST",
+        headers: { "content-type": data.contentType, ...metadataHeaders },
+        signal: AbortSignal.timeout(15000),
+      });
       const xml = await initiated.text().catch(() => "");
       const uploadId = xml.match(/<UploadId>([\s\S]*?)<\/UploadId>/i)?.[1];
       if (!initiated.ok || !uploadId) return json({ ok: false, error: "R2 could not initiate multipart upload.", providerStatus: initiated.status }, 502);
@@ -300,7 +317,32 @@ export async function handleR2Request(request: Request, env?: unknown): Promise<
       if (!head.ok) return json({ ok: false, error: "Completed multipart object could not be verified.", providerStatus: head.status }, 502);
       const actualSize = Number(head.headers.get("content-length") || 0);
       if (actualSize !== data.expectedSizeBytes) return json({ ok: false, error: "Multipart object size does not match the upload intent.", actualSizeBytes: actualSize }, 409);
+      if (head.headers.get("x-amz-meta-rv-fingerprint") !== data.expectedFingerprint
+        || head.headers.get("x-amz-meta-rv-asset-id") !== data.assetId) {
+        return json({ ok: false, error: "Completed multipart object metadata does not match this upload session." }, 409);
+      }
       return json({ ok: true, verified: true, objectKey: data.objectKey, sizeBytes: actualSize, etag: head.headers.get("etag")?.replace(/^"|"$/g, "") ?? null, contentType: head.headers.get("content-type") });
+    }
+
+    if (data.action === "verifyMultipartObject") {
+      if (!isAssetOriginalKey(user.id, data.assetId, data.objectKey)) return json({ ok: false, error: "Multipart key does not match the asset." }, 400);
+      const headUrl = await presign(cfg, "HEAD", data.objectKey, 60);
+      const head = await fetch(headUrl, { method: "HEAD", signal: AbortSignal.timeout(10000) });
+      if (!head.ok) return json({ ok: false, error: "Previously completed multipart object was not found.", providerStatus: head.status }, head.status === 404 ? 404 : 502);
+      const actualSize = Number(head.headers.get("content-length") || 0);
+      if (actualSize !== data.expectedSizeBytes
+        || head.headers.get("x-amz-meta-rv-fingerprint") !== data.expectedFingerprint
+        || head.headers.get("x-amz-meta-rv-asset-id") !== data.assetId) {
+        return json({ ok: false, error: "Existing object does not match this multipart upload session." }, 409);
+      }
+      return json({
+        ok: true,
+        verified: true,
+        objectKey: data.objectKey,
+        sizeBytes: actualSize,
+        etag: head.headers.get("etag")?.replace(/^"|"$/g, "") ?? null,
+        contentType: head.headers.get("content-type"),
+      });
     }
 
     if (data.action === "abortMultipart") {
