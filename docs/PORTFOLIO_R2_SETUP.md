@@ -33,7 +33,7 @@ Recommended local sequence:
 3. Apply `supabase/migrations/20261204_0001_portfolio_library.sql` to the intended Supabase project using the Supabase SQL editor or your established migration workflow. Review the target project before applying; this is a schema change.
 4. Add the local development origin (normally `http://localhost:3000`) to the bucket CORS AllowedOrigins list, alongside only the exact origins you control.
 5. Run `npm run dev` and sign into the app with the Supabase owner account.
-6. Open `GET http://localhost:3000/api/portfolio-storage`. A response with `configured: true` confirms that the required R2 variables are present, but does not validate token permissions, CORS, or object operations.
+6. Open `GET http://localhost:3000/api/portfolio-storage`. Check `configured` (R2 variables), `supabaseConfigured` (Supabase URL and anon key), and `ready` (both sets of variables present). These are configuration-presence checks only; they do not validate token permissions, the Supabase project/session, CORS, or object operations.
 7. Use the Portfolio Studio upload flow for a small test file first. Confirm upload completion, R2 HEAD verification, and the corresponding `rv_portfolio_assets` metadata row before testing a large multipart file.
 8. For the multipart test, use a non-sensitive disposable file larger than 64 MiB. Confirm part ETags are exposed by CORS, complete-object verification succeeds, and metadata is saved. Then test interruption/resume with a reselected matching source file.
 
