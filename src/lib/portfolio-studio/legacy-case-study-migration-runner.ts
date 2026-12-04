@@ -32,20 +32,29 @@ export async function runLegacyCaseStudyMigration(options: {
   migrateOne: (entry: LegacyCaseStudyMigrationEntry) => Promise<VerifiedLegacyCaseStudyMigration>;
   saveCheckpoint: (checkpoint: LegacyCaseStudyMigrationCheckpoint) => Promise<void>;
   onProgress?: (progress: LegacyCaseStudyMigrationProgress) => void;
+  shouldPause?: () => boolean;
 }): Promise<{
   checkpoint: LegacyCaseStudyMigrationCheckpoint;
   outcomes: LegacyCaseStudyMigrationOutcome[];
   failedKey: string | null;
+  failedState: string | null;
   error: string | null;
+  paused: boolean;
 }> {
   const completed = new Set(options.checkpoint.completedKeys);
   const outcomes: LegacyCaseStudyMigrationOutcome[] = [];
   const candidates = options.entries.filter((entry) => entry.status === "ready");
   let failedKey: string | null = null;
+  let failedState: string | null = null;
   let errorMessage: string | null = null;
+  let paused = false;
   let checkpointUpdatedAt = options.checkpoint.updatedAt;
 
   for (const entry of options.entries) {
+    if (options.shouldPause?.()) {
+      paused = true;
+      break;
+    }
     if (entry.status === "already-synced") {
       outcomes.push({ status: "skipped", key: entry.key, reason: "already-synced" });
       continue;
@@ -92,6 +101,10 @@ export async function runLegacyCaseStudyMigration(options: {
       });
     } catch (error) {
       failedKey = entry.key;
+      failedState =
+        error && typeof error === "object" && "state" in error && typeof error.state === "string"
+          ? error.state
+          : null;
       errorMessage = error instanceof Error ? error.message : "Case-study migration failed.";
       break;
     }
@@ -105,6 +118,8 @@ export async function runLegacyCaseStudyMigration(options: {
     },
     outcomes,
     failedKey,
+    failedState,
     error: errorMessage,
+    paused,
   };
 }
