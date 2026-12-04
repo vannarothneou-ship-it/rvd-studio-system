@@ -109,6 +109,12 @@ describe("case-study-adapter", () => {
     expect(prepared?.assets).toEqual([
       expect.objectContaining({ assetId: cloudAssetId, role: "cover" }),
     ]);
+    expect(prepared?.documentVersion).toBe(1);
+    expect(prepareCloudCaseStudyDocument(withImage, {
+      ...doc,
+      cloudDocumentId: "650e8400-e29b-41d4-a716-446655440000",
+      cloudDocumentVersion: 4,
+    })?.documentVersion).toBe(5);
     const serialized = JSON.stringify(prepared?.documentData);
     expect(serialized).not.toContain("data:image");
     expect(serialized).not.toContain("blob:");
