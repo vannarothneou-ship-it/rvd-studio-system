@@ -25,6 +25,11 @@ const LazyPortfolioGallerySection = lazy(() =>
     default: m.PortfolioGallerySection,
   })),
 );
+const LazyPortfolioLibrary = lazy(() =>
+  import("@/components/rv/PortfolioLibrary").then((m) => ({
+    default: m.PortfolioLibrary,
+  })),
+);
 const LazyPortfolioStudio = lazy(() =>
   import("@/components/rv/portfolio-studio/PortfolioStudio").then((m) => ({
     default: m.PortfolioStudio,
@@ -36,9 +41,9 @@ const LazyCaseStudyBuilder = lazy(() =>
   })),
 );
 
-type PortfolioView = "summary" | "gallery" | "studio";
+type PortfolioView = "summary" | "gallery" | "library" | "studio";
 function isPortfolioView(value: unknown): value is PortfolioView {
-  return value === "summary" || value === "gallery" || value === "studio";
+  return value === "summary" || value === "gallery" || value === "library" || value === "studio";
 }
 
 export const Route = createFileRoute("/portfolio")({
@@ -162,6 +167,7 @@ function PortfolioPage() {
             options={[
               { id: "summary", label: "Summary" },
               { id: "gallery", label: "Gallery" },
+              { id: "library", label: "Cloud Library" },
               { id: "studio", label: "Deck Studio" },
             ]}
           />
@@ -250,6 +256,10 @@ function PortfolioPage() {
           </Suspense>
           </WorkflowComponentBoundary>
         </div>
+      ) : view === "library" ? (
+        <Suspense fallback={<SkeletonCard lines={6} className="h-[520px]" />}>
+          <LazyPortfolioLibrary />
+        </Suspense>
       ) : (
         <WorkflowComponentBoundary name="portfolio_deck_studio">
           <Suspense fallback={<SkeletonCard lines={6} className="h-[520px]" />}>

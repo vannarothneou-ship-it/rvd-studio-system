@@ -1,0 +1,75 @@
+# Cloudflare R2 setup for RothVan Portfolio Storage
+
+The application now exposes an authenticated server endpoint at `/api/portfolio-storage`. It returns a configuration status without exposing secrets and signs narrowly scoped object operations only after validating the Supabase access token.
+
+## 1. Create a private bucket
+
+Create a Cloudflare R2 bucket (suggested name: `rothvan-portfolio`). Keep public access disabled. Use a dedicated R2 API token with Object Read & Write permissions scoped to this bucket.
+
+Configure these server-side environment variables in Vercel (Production, Preview, and Development as appropriate):
+
+- `R2_ACCOUNT_ID`
+- `R2_ACCESS_KEY_ID`
+- `R2_SECRET_ACCESS_KEY`
+- `R2_BUCKET_NAME`
+- `R2_S3_ENDPOINT` (optional; defaults to `https://<account-id>.r2.cloudflarestorage.com`)
+- `R2_SIGNED_URL_TTL_SECONDS` (optional; server clamps this to 30–900 seconds)
+
+Keep all credentials server-side. Do not use a `VITE_` prefix and do not commit actual values.
+
+## 2. Configure bucket CORS
+
+Add a CORS rule for the exact application origins that will upload and preview private assets. Example policy (replace the origin with the real production and preview origins you use):
+
+```json
+[
+  {
+    "AllowedOrigins": [
+      "https://rvd-studio-system.vercel.app"
+    ],
+    "AllowedMethods": ["GET", "HEAD", "PUT", "DELETE"],
+    "AllowedHeaders": ["Content-Type", "Authorization", "x-amz-*"],
+    "ExposeHeaders": ["ETag", "Content-Length", "Content-Type"],
+    "MaxAgeSeconds": 3600
+  }
+]
+```
+
+Only add preview origins that you control. Avoid a wildcard origin for a private portfolio bucket.
+
+## 3. Current upload flow
+
+1. The browser sends an upload intent to the application endpoint using its Supabase access token.
+2. The server validates the token with Supabase Auth and creates a user-scoped object key.
+3. The server returns a short-lived signed PUT URL; credentials never leave the server.
+4. The browser sends the original file directly to R2 with the signed Content-Type header.
+5. The browser calls upload completion; the server performs a signed HEAD request and verifies the actual byte count.
+6. The client may then persist the verified key and metadata in Supabase under the user's RLS policy.
+
+The current direct single-request upload ceiling is 250 MiB. Multipart/resumable uploads, image/PDF derivative workers, and a complete upload progress/retry UI remain follow-on implementation work. Server-side copy is available for moving or duplicating user-owned objects within the same bucket; the destination is verified with HEAD. Do not use this single-PUT path for larger files.
+
+## 4. Verify configuration
+
+Call `GET /api/portfolio-storage` from the application. It reports `configured: false` until all required server variables are present. A configured response confirms that the required variable values exist; it does not prove that the bucket, API token permissions, or CORS policy are valid. The first successful signed upload and HEAD verification is the operational check.
+
+## 5. Deletion safety
+
+The current endpoint can issue a short-lived DELETE URL only for a key inside the authenticated user's asset/deck namespace. The UI must require explicit confirmation and must not invoke object deletion when removing a deck, collection, or case study. Source originals and derivatives must be deleted independently.
+
+
+## 6. Portfolio metadata prerequisite
+
+Apply `supabase/migrations/20261204_0001_portfolio_library.sql` before calling `POST /api/portfolio-metadata`. The endpoint supports listing, creating, and updating asset metadata. It uses the authenticated user's JWT for PostgREST requests rather than a service-role key, preserving the database owner-only RLS policy. The client implementation is in `src/lib/portfolio-metadata.ts`; UI integration and legacy IndexedDB migration are separate follow-up steps.
+
+
+## 7. Portfolio Studio integration behavior
+
+When a signed-in owner uploads files in Portfolio Studio and the R2 environment is configured:
+- The original file is sent directly to the private R2 bucket using a short-lived signed PUT URL.
+- Upload progress is shown in the Studio toolbar; transient PUT failures are retried once with a newly signed URL.
+- The server verifies the uploaded object and exact byte count before Supabase metadata is created.
+- Asset metadata defaults to private, permission unknown, and draft.
+- If metadata persistence fails after R2 verification, a local retry queue retains the non-secret metadata payload and the toolbar exposes a retry action.
+- The editor retains an optimized local working copy in IndexedDB. This is separate from the untouched cloud original.
+
+The current R2 limit is 250 MiB per file. The existing local editor processing limit remains 15 MiB; files larger than that can be stored as cloud originals but will not be placed into the current canvas. The metadata retry queue is device-local and best-effort, so keep the browser profile until pending metadata records have been retried.

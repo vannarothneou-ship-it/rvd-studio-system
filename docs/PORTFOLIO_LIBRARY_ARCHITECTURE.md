@@ -57,3 +57,37 @@ Set these as server-side environment variables (never prefix with `VITE_`):
 The R2 bucket must have CORS rules for the deployed application origin, `PUT`, `GET`, `HEAD`, and required headers. Keep the bucket private; do not enable public bucket access for the portfolio.
 
 Until credentials and bucket configuration are supplied, the application must report R2 as not configured and must not claim that an upload has synchronized to cloud storage.
+
+
+## Implementation status (Phase B foundation)
+
+The branch now includes `src/lib/r2-server.ts`, `src/lib/r2-client.ts`, `src/lib/media-storage.ts`, and the `/api/portfolio-storage` route. The server issues user-scoped signed PUT, GET, HEAD, and DELETE URLs, verifies completed single-PUT uploads with HEAD and exact byte-size comparison, and does not expose credentials. The current maximum single upload is 250 MiB. Multipart/resumable upload, derivative generation, upload UI/progress/retry, and integration of the typed metadata client into the Portfolio Studio UI are not yet implemented. Server-side copy is implemented for user-owned keys and verifies the destination with HEAD. The metadata API foundation is documented in Phase C below. See `docs/PORTFOLIO_R2_SETUP.md` for the required bucket configuration.
+
+
+## Implementation status (Phase C — metadata API)
+
+The branch now includes `src/lib/portfolio-metadata-server.ts` and `src/lib/portfolio-metadata.ts`. The API supports owner-scoped asset listing, creation, and metadata updates. It verifies the Supabase access token, forwards the user's JWT to PostgREST so database RLS remains the authorization boundary, assigns `user_id` server-side, bounds request bodies, and rejects R2 object keys outside the authenticated user's asset namespace. Asset defaults remain private, permission unknown, and draft. The API does not delete R2 objects when metadata changes.
+
+The typed client is available but is not yet wired into the Portfolio Studio upload/import UI. Apply `20261204_0001_portfolio_library.sql` in Supabase before using these metadata actions. The endpoint is additive and does not change the ledger snapshot sync path.
+
+
+## Implementation status (Phase D — Portfolio Studio upload integration)
+
+Portfolio Studio now uses the R2 upload pipeline when the owner has an active in-memory Supabase session and R2 is configured. Original bytes upload directly from the browser to a short-lived signed R2 URL. The server verifies the stored byte count with HEAD before the metadata API creates a private, draft asset record. The editor continues to use its local IndexedDB media cache for responsive editing; standalone deck images are now prepared as optimized local copies instead of embedding the full source image as the editor working copy.
+
+The toolbar shows per-file upload progress. Direct PUT uploads retry once with a fresh signed URL. If R2 verification succeeds but the metadata API is unavailable, the metadata payload is retained in a local retry queue (no access token is stored there) and the toolbar offers a metadata retry action. Metadata inserts use the stable asset UUID as an idempotency key, so retrying an uncertain request does not create duplicate records.
+
+The R2 original upload supports files up to 250 MiB. The current local editor processing path remains capped at 15 MiB; larger files can be preserved in the cloud library but are not attached to the current canvas/editor session. R2 must be configured and the Supabase migration applied for this cloud workflow to activate. Without those prerequisites, the existing local workflow remains available.
+
+
+## Implementation status (Phase E — Cloud Portfolio Library interface)
+
+A dedicated **Cloud Library** view is now available under Portfolio, alongside Summary, Gallery, and Deck Studio. It reads the authenticated owner's asset metadata through the existing metadata API and provides:
+- Search across title, original filename, description, design notes, industry, extension, and MIME type.
+- Filters for file type, client, project, visibility, and publication status.
+- Asset count, image count, and total original storage size.
+- Per-asset detail editor for title, description, design notes, industry, project year, linked client/project, visibility, permission status, publication status, and featured state.
+- Short-lived signed URL access for private image previews and original downloads. Existing thumbnail/preview object keys are preferred when present; the original is used as a fallback.
+- Explicit empty/loading/error feedback. This UI does not delete objects or publish anything automatically.
+
+The list API returns up to 100 assets per request and now supports bounded offset pagination; the Cloud Library loads additional pages on demand. Search and filters are applied client-side to assets loaded so far. Taxonomy/tag management, server-generated thumbnails, and bulk actions remain future work. Preview access requires the R2 object and valid signed-read configuration. Permission status is surfaced prominently: changing visibility does not itself make an asset public, and users should only mark rights as approved after confirming authorization.
