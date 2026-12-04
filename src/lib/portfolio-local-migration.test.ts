@@ -24,6 +24,7 @@ describe("portfolio local migration data conversion", () => {
       assetId: "650e8400-e29b-41d4-a716-446655440000",
       objectKey: "550e8400-e29b-41d4-a716-446655440000/assets/650e8400-e29b-41d4-a716-446655440000/original/large.psd",
       uploadId: "opaque-r2-upload-id",
+      sessionId: "750e8400-e29b-41d4-a716-446655440000",
       partSizeBytes: 16 * 1024 * 1024,
       fileName: "large.psd",
       sizeBytes: 80 * 1024 * 1024,
