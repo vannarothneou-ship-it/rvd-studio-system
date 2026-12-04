@@ -57,3 +57,8 @@ Set these as server-side environment variables (never prefix with `VITE_`):
 The R2 bucket must have CORS rules for the deployed application origin, `PUT`, `GET`, `HEAD`, and required headers. Keep the bucket private; do not enable public bucket access for the portfolio.
 
 Until credentials and bucket configuration are supplied, the application must report R2 as not configured and must not claim that an upload has synchronized to cloud storage.
+
+
+## Implementation status (Phase B foundation)
+
+The branch now includes `src/lib/r2-server.ts`, `src/lib/r2-client.ts`, `src/lib/media-storage.ts`, and the `/api/portfolio-storage` route. The server issues user-scoped signed PUT, GET, HEAD, and DELETE URLs, verifies completed single-PUT uploads with HEAD and exact byte-size comparison, and does not expose credentials. The current maximum single upload is 250 MiB. Multipart/resumable upload, server-side copy, derivative generation, upload UI/progress/retry, and database metadata persistence are not yet implemented. See `docs/PORTFOLIO_R2_SETUP.md` for the required bucket configuration.
