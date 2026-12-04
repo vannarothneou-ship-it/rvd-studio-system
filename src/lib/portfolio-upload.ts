@@ -377,6 +377,7 @@ export async function uploadFileToPortfolioLibrary(
           objectKey: multipart.objectKey,
           uploadId: multipart.uploadId,
           expectedSizeBytes: file.size,
+          expectedFingerprint: fingerprint,
           parts,
         });
       }
