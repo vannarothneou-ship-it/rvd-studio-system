@@ -125,7 +125,7 @@ function setup() {
     db: {} as DB,
     documents,
     metadata,
-    fetcher: vi.fn().mockResolvedValue(new Response(new Blob(["image"], { type: "image/png" }), {
+    fetcher: vi.fn().mockResolvedValue(new Response("image", {
       status: 200,
       headers: { "content-type": "image/png" },
     })),
