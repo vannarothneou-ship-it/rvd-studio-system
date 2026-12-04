@@ -2,6 +2,7 @@ import type { DB, DesignMedia } from "@/lib/domain/types";
 import { PortfolioMetadataClient, type CreatePortfolioAssetInput } from "./portfolio-metadata";
 import { getSupabaseSession } from "./supabase-adapter";
 import { retryPortfolioMetadataSave, uploadFileToPortfolioLibrary, type PortfolioUploadProgress } from "./portfolio-upload";
+import { CloudflareR2Storage } from "./r2-client";
 import type { PortfolioProjectSnapshot } from "@/lib/portfolio-studio/types";
 
 const MEDIA_DB = "rv-design-media-v1";
@@ -426,6 +427,12 @@ export async function migrateLocalPortfolioInventory(
       options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "checking" });
 
       if (prior?.status === "metadata-pending" && prior.metadata) {
+        if (!prior.objectKey) throw new Error("The pending upload has no recorded R2 object key.");
+        const storage = new CloudflareR2Storage(async () => getSupabaseSession()?.accessToken ?? null);
+        const object = await storage.headObject(prior.objectKey);
+        if (object.sizeBytes !== prior.sizeBytes) {
+          throw new Error("The pending R2 object failed its size verification.");
+        }
         const asset = await retryPortfolioMetadataSave(prior.metadata);
         await saveLocalMigrationCheckpoint({
           key: item.key,
@@ -447,8 +454,13 @@ export async function migrateLocalPortfolioInventory(
       const existing = await metadata.findAssetBySha256(sha256);
 
       if (existing) {
-        if (existing.size_bytes !== file.size) {
-          throw new Error("A matching SHA-256 record has a different file size; migration was stopped to avoid unsafe reuse.");
+        if (existing.size_bytes !== file.size || !existing.original_key) {
+          throw new Error("A matching SHA-256 record has inconsistent size or no original object key; migration was stopped to avoid unsafe reuse.");
+        }
+        const storage = new CloudflareR2Storage(async () => getSupabaseSession()?.accessToken ?? null);
+        const object = await storage.headObject(existing.original_key);
+        if (object.sizeBytes !== file.size) {
+          throw new Error("The matching R2 object is missing or has an unexpected size.");
         }
         await saveLocalMigrationCheckpoint({
           key: item.key,
@@ -458,6 +470,7 @@ export async function migrateLocalPortfolioInventory(
           assetId: existing.id,
           sha256,
           sizeBytes: file.size,
+          objectKey: existing.original_key,
         });
         result.verified += 1;
         options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "verified" });
@@ -500,6 +513,7 @@ export async function migrateLocalPortfolioInventory(
         assetId: uploaded.asset.id,
         sha256,
         sizeBytes: file.size,
+        objectKey: uploaded.asset.original_key ?? undefined,
       });
       result.verified += 1;
       options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "verified" });
