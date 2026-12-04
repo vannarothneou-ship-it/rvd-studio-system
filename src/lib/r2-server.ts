@@ -280,7 +280,7 @@ export async function handleR2Request(request: Request, env?: unknown): Promise<
     }
 
     if (data.action === "completeMultipart") {
-      if (!data.objectKey.startsWith(`${user.id}/assets/${data.assetId}/original/`)) return json({ ok: false, error: "Multipart key does not match the asset." }, 400);
+      if (!isAssetOriginalKey(user.id, data.assetId, data.objectKey)) return json({ ok: false, error: "Multipart key does not match the asset." }, 400);
       const ordered = [...data.parts].sort((a, b) => a.partNumber - b.partNumber);
       if (ordered.some((part, index) => part.partNumber !== index + 1 || !/^[\w+/=.-]+$/.test(part.etag.replace(/^"|"$/g, "")))) {
         return json({ ok: false, error: "Multipart parts must be contiguous and have valid ETags." }, 400);
