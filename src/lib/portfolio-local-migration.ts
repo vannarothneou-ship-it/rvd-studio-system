@@ -224,7 +224,7 @@ export async function inventoryLocalPortfolioMedia(db: DB): Promise<LocalMigrati
         const inline = references.find((entry) => entry.media.dataUrl)?.media.dataUrl;
         const value = typeof stored.value === "string" ? stored.value : inline;
         const parsed = parseDataUrl(value);
-        if (!stored.ok || (blobIdSet.has(id) && typeof stored.value !== "string" && !parseDataUrl(inline)) || !parsed) {
+        if (!parsed) {
           if (!stored.ok || blobIdSet.has(id)) unreadableMediaBlobIds.push(id);
           else missingMediaBlobIds.push(id);
           continue;
