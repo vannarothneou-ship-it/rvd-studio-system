@@ -23,7 +23,7 @@ export type PortfolioUploadResult =
   | { status: "saved"; asset: PortfolioAsset }
   | { status: "metadata-pending"; metadata: CreatePortfolioAssetInput; objectKey: string; error: string };
 
-async function sha256Hex(file: File): Promise<string | undefined> {
+export async function getPortfolioFileSha256(file: File): Promise<string | undefined> {
   // Keep hashing bounded: arrayBuffer() duplicates the complete file in memory.
   // Large originals remain uploadable and are verified by object key + exact size.
   if (file.size > MAX_IN_MEMORY_HASH_BYTES) return undefined;
@@ -243,7 +243,7 @@ export async function uploadFileToPortfolioLibrary(
   const assetId = stableAssetId || crypto.randomUUID();
   const mimeType = fileMimeType(file);
   const fileName = safeFileName(file.name);
-  const sha256 = await sha256Hex(file);
+  const sha256 = await getPortfolioFileSha256(file);
   onProgress({ fileName: file.name, loaded: 0, total: file.size, percent: 0, stage: "authorizing" });
 
   let verified: { key: string; sizeBytes: number; etag?: string | null; contentType?: string | null };
