@@ -38,6 +38,7 @@ const requestSchema = z.discriminatedUnion("action", [
     objectKey: z.string().min(10).max(700),
     expiresInSeconds: z.number().int().min(30).max(MAX_URL_TTL).optional(),
   }),
+  z.object({ action: z.literal("signHead"), objectKey: z.string().min(10).max(700) }),
 ]);
 
 type Env = Record<string, unknown> | undefined;
@@ -249,6 +250,11 @@ export async function handleR2Request(request: Request, env?: unknown): Promise<
         etag: head.headers.get("etag")?.replace(/^"|"$/g, "") ?? null,
         contentType: head.headers.get("content-type"),
       });
+    }
+
+    if (data.action === "signHead") {
+      const url = await presign(cfg, "HEAD", data.objectKey, 60);
+      return json({ ok: true, url, method: "HEAD" });
     }
 
     if (data.action === "signRead" || data.action === "signDelete") {
