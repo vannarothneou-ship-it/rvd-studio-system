@@ -102,7 +102,7 @@ export class PortfolioMetadataClient {
     return body.data as T;
   }
 
-  async listAssets(filters: { projectId?: string; clientId?: string; limit?: number } = {}): Promise<PortfolioAsset[]> {
+  async listAssets(filters: { projectId?: string; clientId?: string; limit?: number; offset?: number } = {}): Promise<PortfolioAsset[]> {
     return this.request<PortfolioAsset[]>({ action: "listAssets", ...filters });
   }
 
