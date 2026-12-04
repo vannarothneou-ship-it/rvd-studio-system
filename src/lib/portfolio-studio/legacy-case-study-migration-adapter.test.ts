@@ -239,4 +239,122 @@ describe("migrateLegacyCaseStudyToCloud", () => {
       },
     })).rejects.toMatchObject({ state: "document-verification-failed" });
   });
+
+  it("classifies an existing cloud version newer than the local link without overwriting", async () => {
+    const state = setup();
+    state.documents.findCaseStudyByItemKey.mockResolvedValue(cloudRecord({ document_version: 3 }));
+    const localDoc = { ...state.localDoc, cloudDocumentVersion: 2 } as CaseStudyDoc;
+
+    await expect(migrateLegacyCaseStudyToCloud({
+      ...state,
+      localDoc,
+      ownerId,
+      ownerName: "RothVan Design",
+      dependencies: {
+        documents: state.documents as never,
+        metadata: state.metadata as never,
+        fetcher: state.fetcher,
+      },
+    })).rejects.toMatchObject({ state: "cloud-newer" });
+
+    expect(state.documents.saveCaseStudy).not.toHaveBeenCalled();
+  });
+
+  it("classifies a local link newer than the existing cloud version without overwriting", async () => {
+    const state = setup();
+    state.documents.findCaseStudyByItemKey.mockResolvedValue(cloudRecord({ document_version: 1 }));
+    const localDoc = { ...state.localDoc, cloudDocumentVersion: 2 } as CaseStudyDoc;
+
+    await expect(migrateLegacyCaseStudyToCloud({
+      ...state,
+      localDoc,
+      ownerId,
+      ownerName: "RothVan Design",
+      dependencies: {
+        documents: state.documents as never,
+        metadata: state.metadata as never,
+        fetcher: state.fetcher,
+      },
+    })).rejects.toMatchObject({ state: "local-newer" });
+
+    expect(state.documents.saveCaseStudy).not.toHaveBeenCalled();
+  });
+
+  it("does not create a document when the R2 object byte count differs from metadata", async () => {
+    const state = setup();
+    state.fetcher.mockResolvedValue(new Response("longer image", {
+      status: 200,
+      headers: { "content-type": "image/png" },
+    }));
+
+    await expect(migrateLegacyCaseStudyToCloud({
+      ...state,
+      ownerId,
+      ownerName: "RothVan Design",
+      dependencies: {
+        documents: state.documents as never,
+        metadata: state.metadata as never,
+        fetcher: state.fetcher,
+      },
+    })).rejects.toMatchObject({ state: "asset-verification-failed" });
+
+    expect(state.documents.saveCaseStudy).not.toHaveBeenCalled();
+  });
+
+  it("does not create a document when the R2 object is unavailable", async () => {
+    const state = setup();
+    state.fetcher.mockResolvedValue(new Response("not found", { status: 404 }));
+
+    await expect(migrateLegacyCaseStudyToCloud({
+      ...state,
+      ownerId,
+      ownerName: "RothVan Design",
+      dependencies: {
+        documents: state.documents as never,
+        metadata: state.metadata as never,
+        fetcher: state.fetcher,
+      },
+    })).rejects.toMatchObject({ state: "asset-verification-failed" });
+
+    expect(state.documents.saveCaseStudy).not.toHaveBeenCalled();
+  });
+
+  it("does not checkpoint a cloud save when fetching the saved document back fails", async () => {
+    const state = setup();
+    state.documents.getCaseStudy.mockRejectedValue(new Error("temporary read failure"));
+
+    await expect(migrateLegacyCaseStudyToCloud({
+      ...state,
+      ownerId,
+      ownerName: "RothVan Design",
+      dependencies: {
+        documents: state.documents as never,
+        metadata: state.metadata as never,
+        fetcher: state.fetcher,
+      },
+    })).rejects.toMatchObject({ state: "document-verification-failed" });
+
+    expect(state.documents.saveCaseStudy).toHaveBeenCalledTimes(1);
+    expect(state.documents.getCaseStudy).toHaveBeenCalledWith(documentId);
+  });
+
+  it("refuses a cloud record whose stable key does not match the requested item", async () => {
+    const state = setup();
+    state.documents.findCaseStudyByItemKey.mockResolvedValue(
+      cloudRecord({ document_data: { ...documentData, itemKey: "studio:another-item" } }),
+    );
+
+    await expect(migrateLegacyCaseStudyToCloud({
+      ...state,
+      ownerId,
+      ownerName: "RothVan Design",
+      dependencies: {
+        documents: state.documents as never,
+        metadata: state.metadata as never,
+        fetcher: state.fetcher,
+      },
+    })).rejects.toMatchObject({ state: "ambiguous-existing-record" });
+
+    expect(state.documents.saveCaseStudy).not.toHaveBeenCalled();
+  });
 });
