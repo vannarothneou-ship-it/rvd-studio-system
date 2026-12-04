@@ -70,6 +70,7 @@ import {
   buildCaseStudyStudioSnapshot,
   buildSocialCaptionFromSnapshot,
   snapshotToCaseStudyDoc,
+  prepareCloudCaseStudyDocument,
 } from "@/lib/portfolio-studio/case-study-adapter";
 import {
   exportPortfolioPdf,
@@ -803,10 +804,59 @@ export function PortfolioStudio({
                 };
           return saveCaseStudy(withMedia, doc);
         });
+      }
+
+      let saveMessage = "Case study saved locally";
+      if (await isPortfolioCloudConfigured()) {
+        const prepared = prepareCloudCaseStudyDocument(snapshot, doc);
+        if (!prepared) {
+          saveMessage = "Saved on this device · upload local-only media before cloud sync";
+        } else {
+          try {
+            const documents = new PortfolioDocumentsClient(async () => getSupabaseSession()?.accessToken ?? null);
+            const cloudId = await documents.saveCaseStudy({
+              id: prepared.id,
+              slug: prepared.slug,
+              title: prepared.title,
+              description: prepared.description,
+              summary: prepared.summary,
+              projectId: null,
+              clientId: null,
+              featuredAssetId: prepared.featuredAssetId,
+              permissionStatus: "unknown",
+              publicationStatus: "draft",
+              documentVersion: 1,
+              documentData: prepared.documentData,
+              assets: prepared.assets,
+            });
+            const key = caseStudyKey(doc.source, doc.itemId);
+            setDB((current) => {
+              const savedDoc = current.caseStudies?.[key] ?? doc;
+              return {
+                ...current,
+                caseStudies: {
+                  ...(current.caseStudies ?? {}),
+                  [key]: { ...savedDoc, cloudDocumentId: cloudId },
+                },
+              };
+            });
+            saveMessage = "Saved locally and synced to Cloud Library";
+          } catch {
+            saveMessage = "Case study saved locally · cloud sync needs attention";
+            toast.error("Case study saved locally, but Cloud Library sync failed.");
+          }
+        }
+      }
+
+      setIsDirty(false);
+      setStatusMessage(saveMessage);
+      if (saveMessage === "Saved locally and synced to Cloud Library") {
+        toast.success(`Saved case study for ${activeItem.title}`);
+      } else if (saveMessage.startsWith("Saved on this device")) {
+        toast("Case study saved locally. Upload its remaining local images to sync it.");
+      } else if (saveMessage === "Case study saved locally") {
         toast.success(`Saved case study for ${activeItem.title}`);
       }
-      setIsDirty(false);
-      setStatusMessage("Case study saved");
       return;
     }
 
