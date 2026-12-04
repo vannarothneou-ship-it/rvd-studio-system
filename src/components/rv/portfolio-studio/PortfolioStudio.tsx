@@ -421,7 +421,7 @@ export function PortfolioStudio({
               [targetItem.source, targetItem.id].join(":"),
             );
             const data = remote?.document_data;
-            const remoteSnapshot = data?.studioSnapshot;
+            const remoteSnapshot = data?.["studioSnapshot"];
             if (
               remote &&
               data &&
@@ -430,25 +430,25 @@ export function PortfolioStudio({
               !Array.isArray(remoteSnapshot) &&
               Array.isArray((remoteSnapshot as Partial<PortfolioProjectSnapshot>).pages)
             ) {
-              const theme = data.theme === "paper" || data.theme === "slate" ? data.theme : "obsidian";
+              const theme = data["theme"] === "paper" || data["theme"] === "slate" ? data["theme"] : "obsidian";
               const allowedAspects = ["sheet", "social-4x5", "square-1x1", "slide-16x9", "story-9x16"];
-              const aspect = typeof data.aspect === "string" && allowedAspects.includes(data.aspect)
-                ? data.aspect as CaseStudyDoc["aspect"]
+              const aspect = typeof data["aspect"] === "string" && allowedAspects.includes(data["aspect"])
+                ? data["aspect"] as CaseStudyDoc["aspect"]
                 : "slide-16x9";
               documentToHydrate = {
                 id: caseStudyKey(targetItem.source, targetItem.id),
                 itemId: targetItem.id,
                 source: targetItem.source,
-                title: typeof data.title === "string" ? data.title : targetItem.title,
-                subtitle: typeof data.subtitle === "string" ? data.subtitle : "",
-                projectGroup: typeof data.projectGroup === "string" ? data.projectGroup : targetItem.projectGroup,
-                designType: typeof data.designType === "string" ? data.designType : targetItem.designType,
-                preparedBy: typeof data.preparedBy === "string" ? data.preparedBy : "",
+                title: typeof data["title"] === "string" ? data["title"] : targetItem.title,
+                subtitle: typeof data["subtitle"] === "string" ? data["subtitle"] : "",
+                projectGroup: typeof data["projectGroup"] === "string" ? data["projectGroup"] : targetItem.projectGroup,
+                designType: typeof data["designType"] === "string" ? data["designType"] : targetItem.designType,
+                preparedBy: typeof data["preparedBy"] === "string" ? data["preparedBy"] : "",
                 theme,
                 aspect,
                 blocks: [],
                 pages: [],
-                showFooter: data.showFooter !== false,
+                showFooter: data["showFooter"] !== false,
                 studioSnapshot: remoteSnapshot,
                 cloudDocumentId: remote.id,
                 cloudDocumentVersion: remote.document_version,
