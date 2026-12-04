@@ -116,14 +116,6 @@ export function LegacyCaseStudyMigrationReview({ open, db, items, ownerName, onC
       });
       return;
     }
-    if (!(await isPortfolioCloudConfigured())) {
-      setSummary({
-        migrated: 0, skipped: 0, failed: 1, conflicts: 0, failedKey: null,
-        error: "Cloud portfolio storage is not configured. No migration writes were attempted.",
-      });
-      return;
-    }
-
     runLockRef.current = true;
     pauseRequestedRef.current = false;
     setPausePending(false);
@@ -131,20 +123,27 @@ export function LegacyCaseStudyMigrationReview({ open, db, items, ownerName, onC
     setRunning(true);
     setSummary(null);
     setCheckpointError(null);
-    const selected = new Set(selectedKeys);
-    const entries: LegacyCaseStudyMigrationEntry[] = eligibleEntries.filter((entry) => selected.has(entry.key));
-    const tokenProvider = async () => getSupabaseSession()?.accessToken ?? null;
-    const documents = new PortfolioDocumentsClient(tokenProvider);
-    const metadata = new PortfolioMetadataClient(tokenProvider);
-    const migrateOne = createLegacyCaseStudyMigrationHandler({
-      db,
-      items,
-      ownerId: session.user.id,
-      ownerName,
-      dependencies: { documents, metadata },
-    });
 
     try {
+      if (!(await isPortfolioCloudConfigured())) {
+        setSummary({
+          migrated: 0, skipped: 0, failed: 1, conflicts: 0, failedKey: null,
+          error: "Cloud portfolio storage is not configured. No migration writes were attempted.",
+        });
+        return;
+      }
+      const selected = new Set(selectedKeys);
+      const entries: LegacyCaseStudyMigrationEntry[] = eligibleEntries.filter((entry) => selected.has(entry.key));
+      const tokenProvider = async () => getSupabaseSession()?.accessToken ?? null;
+      const documents = new PortfolioDocumentsClient(tokenProvider);
+      const metadata = new PortfolioMetadataClient(tokenProvider);
+      const migrateOne = createLegacyCaseStudyMigrationHandler({
+        db,
+        items,
+        ownerId: session.user.id,
+        ownerName,
+        dependencies: { documents, metadata },
+      });
       let checkpoint: LegacyCaseStudyMigrationCheckpoint;
       try {
         checkpoint = readCheckpoint(session.user.id, validKeys);
