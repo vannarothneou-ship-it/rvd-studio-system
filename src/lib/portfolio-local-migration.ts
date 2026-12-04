@@ -350,20 +350,24 @@ export async function listLocalMigrationCheckpoints(): Promise<LocalMigrationChe
   });
 }
 
-export function dataUrlToFile(dataUrl: string, name: string): File {
-  const parsed = parseDataUrl(dataUrl);
-  if (!parsed) throw new Error("The local migration source is not a valid data URL.");
+export function dataUrlToBytes(dataUrl: string): Uint8Array {
+  if (!parseDataUrl(dataUrl)) throw new Error("The local migration source is not a valid data URL.");
   const comma = dataUrl.indexOf(",");
   const header = dataUrl.slice(0, comma);
   const payload = dataUrl.slice(comma + 1);
-  let bytes: Uint8Array;
-  if (/;base64/i.test(header)) {
-    const binary = atob(payload);
-    bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
-  } else {
-    bytes = new TextEncoder().encode(decodeURIComponent(payload));
-  }
-  return new File([bytes], name, { type: parsed.mimeType });
+  const decoded = /;base64/i.test(header)
+    ? Uint8Array.from(atob(payload), (character) => character.charCodeAt(0))
+    : new TextEncoder().encode(decodeURIComponent(payload));
+  const bytes = new Uint8Array(decoded.byteLength);
+  bytes.set(decoded);
+  return bytes;
+}
+
+export function dataUrlToFile(dataUrl: string, name: string): File {
+  const parsed = parseDataUrl(dataUrl);
+  if (!parsed) throw new Error("The local migration source is not a valid data URL.");
+  const bytes = dataUrlToBytes(dataUrl);
+  return new File([bytes.buffer], name, { type: parsed.mimeType });
 }
 
 
@@ -481,7 +485,7 @@ export async function migrateLocalPortfolioInventory(
           sourceId: item.sourceId,
           status: "verified",
           assetId: asset.id,
-          sha256: prior.metadata.sha256,
+          ...(prior.metadata.sha256 ? { sha256: prior.metadata.sha256 } : {}),
           sizeBytes: item.sizeBytes,
           objectKey: prior.objectKey,
         });
@@ -549,7 +553,7 @@ export async function migrateLocalPortfolioInventory(
           sourceId: item.sourceId,
           status: "metadata-pending",
           assetId: uploaded.metadata.id,
-          sha256: uploaded.metadata.sha256,
+          ...(uploaded.metadata.sha256 ? { sha256: uploaded.metadata.sha256 } : {}),
           sizeBytes: file.size,
           metadata: uploaded.metadata,
           objectKey: uploaded.objectKey,
@@ -568,7 +572,7 @@ export async function migrateLocalPortfolioInventory(
         assetId: uploaded.asset.id,
         sha256,
         sizeBytes: file.size,
-        objectKey: uploaded.asset.original_key ?? undefined,
+        ...(uploaded.asset.original_key ? { objectKey: uploaded.asset.original_key } : {}),
       });
       await options.onVerified?.(item, uploaded.asset.id);
       result.verified += 1;
