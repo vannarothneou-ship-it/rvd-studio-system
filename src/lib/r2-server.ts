@@ -300,6 +300,14 @@ export async function handleR2Request(request: Request, env?: unknown): Promise<
   return json({ ok: false, error: "Unsupported R2 operation." }, 400);
 }
 
+/** Create a short-lived read URL for a key resolved from an authenticated database record. */
+export async function createR2SignedReadUrl(env: unknown, objectKey: string, expiresInSeconds = DEFAULT_URL_TTL): Promise<string | null> {
+  const envObj = env && typeof env === "object" ? env as Env : undefined;
+  const cfg = getR2Config(envObj);
+  if (!cfg || !objectKey || objectKey.length > 700) return null;
+  const ttl = Math.max(30, Math.min(Math.floor(expiresInSeconds), MAX_URL_TTL));
+  return presign(cfg, "GET", objectKey, ttl);
+}
 export function getR2ConfigurationStatus(env?: unknown): { configured: boolean; provider: "cloudflare-r2" } {
   const envObj = env && typeof env === "object" ? env as Env : undefined;
   return { configured: Boolean(getR2Config(envObj)), provider: "cloudflare-r2" };
