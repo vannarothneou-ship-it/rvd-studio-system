@@ -329,7 +329,7 @@ export async function handleR2Request(request: Request, env?: unknown): Promise<
     if ("objectKey" in data && !isOwnedKey(user.id, data.objectKey)) return json({ ok: false, error: "Object key is invalid or outside the authenticated user storage namespace." }, 403);
 
     if (data.action === "completeUpload") {
-      if (!isAssetOriginalKey(user.id, data.assetId, data.objectKey)) return json({ ok: false, error: "Multipart key does not match the asset." }, 400);
+      if (!isAssetOriginalKey(user.id, data.assetId, data.objectKey)) {
         return json({ ok: false, error: "Upload key does not match the asset." }, 400);
       }
       const headUrl = await presign(cfg, "HEAD", data.objectKey, 60);
