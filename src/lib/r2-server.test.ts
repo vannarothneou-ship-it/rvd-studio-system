@@ -133,4 +133,29 @@ describe("portfolio R2 server", () => {
     expect(fetchSpy).toHaveBeenCalledTimes(2);
     expect(fetchSpy.mock.calls[1]?.[1]?.method).toBe("HEAD");
   });
+  it("copies only user-owned objects and verifies the destination", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: userId }), { status: 200 }))
+      .mockResolvedValueOnce(new Response("<CopyObjectResult/>", { status: 200 }))
+      .mockResolvedValueOnce(new Response(null, { status: 200, headers: { "content-length": "1024", etag: "\"copied\"", "content-type": "image/png" } }));
+    const response = await handleR2Request(request({
+      action: "copyObject",
+      sourceKey: `${userId}/assets/source/original/logo.png`,
+      destinationKey: `${userId}/assets/source/preview/logo.webp`,
+    }), env);
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({ ok: true, key: `${userId}/assets/source/preview/logo.webp`, sizeBytes: 1024, etag: "copied" });
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
+    expect(fetchSpy.mock.calls[1]?.[1]?.method).toBe("PUT");
+    expect((fetchSpy.mock.calls[1]?.[1]?.headers as Record<string, string>)["x-amz-copy-source"]).toContain("/rothvan-portfolio/");
+  });
+
+  it("rejects object keys containing traversal segments", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(JSON.stringify({ id: userId }), { status: 200 }));
+    const response = await handleR2Request(request({
+      action: "signRead",
+      objectKey: `${userId}/assets/../../other-user/private.png`,
+    }), env);
+    expect(response.status).toBe(403);
+  });
 });
