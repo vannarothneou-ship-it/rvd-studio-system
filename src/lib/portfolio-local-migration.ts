@@ -23,7 +23,6 @@ export type LocalMigrationItem = {
   name: string;
   mimeType: string;
   sizeBytes: number;
-  dataUrl: string;
   references: string[];
 };
 
@@ -123,42 +122,30 @@ async function openDatabase(name: string): Promise<IDBDatabase | null> {
   });
 }
 
-async function readAllMediaBlobs(): Promise<Map<string, unknown> | null> {
-  const db = await openDatabase(MEDIA_DB);
-  if (!db) return null;
-  if (!db.objectStoreNames.contains(MEDIA_STORE)) {
-    db.close();
-    return new Map();
-  }
+async function listMediaBlobIds(db: IDBDatabase): Promise<string[] | null> {
+  if (!db.objectStoreNames.contains(MEDIA_STORE)) return [];
   return new Promise((resolve) => {
     try {
-      const tx = db.transaction(MEDIA_STORE, "readonly");
-      const store = tx.objectStore(MEDIA_STORE);
-      const keysRequest = store.getAllKeys();
-      const valuesRequest = store.getAll();
-      tx.oncomplete = () => {
-        const entries = new Map<string, unknown>();
-        const keys = keysRequest.result ?? [];
-        const values = valuesRequest.result ?? [];
-        keys.forEach((key, index) => entries.set(String(key), values[index]));
-        db.close();
-        resolve(entries);
-      };
-      tx.onerror = () => {
-        db.close();
-        resolve(null);
-      };
-      tx.onabort = () => {
-        db.close();
-        resolve(null);
-      };
+      const request = db.transaction(MEDIA_STORE, "readonly").objectStore(MEDIA_STORE).getAllKeys();
+      request.onsuccess = () => resolve(Array.isArray(request.result) ? request.result.map(String).filter(Boolean) : []);
+      request.onerror = () => resolve(null);
     } catch {
-      db.close();
       resolve(null);
     }
   });
 }
 
+async function readMediaBlobValue(db: IDBDatabase, id: string): Promise<{ ok: boolean; value?: unknown }> {
+  return new Promise((resolve) => {
+    try {
+      const request = db.transaction(MEDIA_STORE, "readonly").objectStore(MEDIA_STORE).get(id);
+      request.onsuccess = () => resolve({ ok: true, value: request.result });
+      request.onerror = () => resolve({ ok: false });
+    } catch {
+      resolve({ ok: false });
+    }
+  });
+}
 async function readStudioSnapshot(): Promise<Partial<PortfolioProjectSnapshot> | null> {
   const db = await openDatabase(STUDIO_DB);
   if (!db) return null;
@@ -199,7 +186,6 @@ function collectStudioDataUrls(snapshot: Partial<PortfolioProjectSnapshot>): Loc
       name: label.slice(0, 512) || "Portfolio Studio image",
       mimeType: parsed.mimeType,
       sizeBytes: parsed.sizeBytes,
-      dataUrl: value as string,
       references: ["portfolio-studio:" + id],
     });
   };
@@ -223,43 +209,48 @@ function collectStudioDataUrls(snapshot: Partial<PortfolioProjectSnapshot>): Loc
  */
 export async function inventoryLocalPortfolioMedia(db: DB): Promise<LocalMigrationInventory> {
   const refs = mediaReferences(db);
-  const blobs = await readAllMediaBlobs();
   const missingMediaBlobIds: string[] = [];
   const orphanMediaBlobIds: string[] = [];
   const unreadableMediaBlobIds: string[] = [];
   const items: LocalMigrationItem[] = [];
-  const totalBlobIds = blobs ? new Set(blobs.keys()) : new Set<string>();
+  const mediaDb = await openDatabase(MEDIA_DB);
+  const blobIds = mediaDb ? await listMediaBlobIds(mediaDb) : null;
+  const blobIdSet = new Set(blobIds ?? []);
 
-  if (blobs) {
-    for (const [id, references] of refs) {
-      const stored = blobs.get(id);
-      const value = typeof stored === "string" ? stored : references.find((entry) => entry.media.dataUrl)?.media.dataUrl;
-      if (typeof value !== "string" || !parseDataUrl(value)) {
-        if (totalBlobIds.has(id)) unreadableMediaBlobIds.push(id);
-        else missingMediaBlobIds.push(id);
-        continue;
+  if (mediaDb && blobIds) {
+    try {
+      for (const [id, references] of refs) {
+        const stored = blobIdSet.has(id) ? await readMediaBlobValue(mediaDb, id) : { ok: true, value: undefined };
+        const inline = references.find((entry) => entry.media.dataUrl)?.media.dataUrl;
+        const value = typeof stored.value === "string" ? stored.value : inline;
+        const parsed = parseDataUrl(value);
+        if (!stored.ok || (blobIdSet.has(id) && typeof stored.value !== "string" && !parseDataUrl(inline)) || !parsed) {
+          if (!stored.ok || blobIdSet.has(id)) unreadableMediaBlobIds.push(id);
+          else missingMediaBlobIds.push(id);
+          continue;
+        }
+        const media = references[0]!.media;
+        items.push({
+          key: "studio-media:" + id,
+          source: "studio-media",
+          sourceId: id,
+          name: media.name || id,
+          mimeType: media.mimeType || parsed.mimeType,
+          sizeBytes: parsed.sizeBytes,
+          references: references.map((entry) => entry.reference),
+        });
       }
-      const parsed = parseDataUrl(value)!;
-      const media = references[0]!.media;
-      items.push({
-        key: "studio-media:" + id,
-        source: "studio-media",
-        sourceId: id,
-        name: media.name || id,
-        mimeType: media.mimeType || parsed.mimeType,
-        sizeBytes: parsed.sizeBytes,
-        dataUrl: value,
-        references: references.map((entry) => entry.reference),
-      });
-    }
-    for (const id of totalBlobIds) {
-      if (!refs.has(id)) orphanMediaBlobIds.push(id);
+      for (const id of blobIdSet) {
+        if (!refs.has(id)) orphanMediaBlobIds.push(id);
+      }
+    } finally {
+      mediaDb.close();
     }
   } else {
     for (const [id, references] of refs) {
       const inline = references.find((entry) => entry.media.dataUrl)?.media.dataUrl;
       const parsed = parseDataUrl(inline);
-      if (!parsed || typeof inline !== "string") {
+      if (!parsed) {
         missingMediaBlobIds.push(id);
         continue;
       }
@@ -271,7 +262,6 @@ export async function inventoryLocalPortfolioMedia(db: DB): Promise<LocalMigrati
         name: media.name || id,
         mimeType: media.mimeType || parsed.mimeType,
         sizeBytes: parsed.sizeBytes,
-        dataUrl: inline,
         references: references.map((entry) => entry.reference),
       });
     }
@@ -294,7 +284,6 @@ export async function inventoryLocalPortfolioMedia(db: DB): Promise<LocalMigrati
     totalBytes: allItems.reduce((sum, item) => sum + item.sizeBytes, 0),
   };
 }
-
 function openJournal(): Promise<IDBDatabase> {
   if (typeof indexedDB === "undefined") {
     return Promise.reject(new Error("IndexedDB is unavailable."));
@@ -427,6 +416,42 @@ export type LocalMigrationResult = {
  * Upload a read-only inventory sequentially. Each completed item is checkpointed
  * in a separate IndexedDB database, so reloads and retries never alter source data.
  */
+async function loadLocalMigrationDataUrl(item: LocalMigrationItem): Promise<string> {
+  if (item.source === "studio-media") {
+    const mediaDb = await openDatabase(MEDIA_DB);
+    if (mediaDb) {
+      try {
+        const result = await readMediaBlobValue(mediaDb, item.sourceId);
+        if (typeof result.value === "string" && parseDataUrl(result.value)) return result.value;
+      } finally {
+        mediaDb.close();
+      }
+    }
+    const current = getDB();
+    const media = [
+      ...current.projects.flatMap((project) => project.media ?? []),
+      ...(current.workTasks ?? []).flatMap((task) => task.media ?? []),
+      ...(current.reminders ?? []).flatMap((reminder) => reminder.media ?? []),
+    ].find((entry) => entry.id === item.sourceId);
+    if (media?.dataUrl && parseDataUrl(media.dataUrl)) return media.dataUrl;
+    throw new Error("The original local media blob is no longer available. Rescan the local library.");
+  }
+
+  const snapshot = await readStudioSnapshot();
+  if (!snapshot) throw new Error("The Portfolio Studio snapshot is no longer available. Rescan the local library.");
+  const [kind, ...idParts] = item.sourceId.split(":");
+  const sourceId = idParts.join(":");
+  const value = kind === "library"
+    ? snapshot.lib?.find((asset) => asset.id === sourceId)?.src
+    : kind === "block"
+      ? snapshot.pages?.flatMap((page) => page.blocks ?? []).find((block) => block.id === sourceId && block.k === "img")?.src
+      : undefined;
+  if (typeof value !== "string" || !parseDataUrl(value)) {
+    throw new Error("The original Portfolio Studio image is no longer available. Rescan the local library.");
+  }
+  return value;
+}
+
 export async function migrateLocalPortfolioInventory(
   inventory: LocalMigrationInventory,
   options: {
@@ -495,7 +520,7 @@ export async function migrateLocalPortfolioInventory(
         continue;
       }
 
-      const file = dataUrlToFile(item.dataUrl, item.name);
+      const dataUrl = await loadLocalMigrationDataUrl(item);\n      const file = dataUrlToFile(dataUrl, item.name);\n      if (file.size !== item.sizeBytes) throw new Error("The local source changed after inventory. Rescan before migrating this file.");
       const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
       const sha256 = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
       pendingSha256 = sha256;
