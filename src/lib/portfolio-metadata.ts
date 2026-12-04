@@ -119,6 +119,10 @@ export class PortfolioMetadataClient {
     return this.request<PortfolioAssetReadResult>({ action: "getAssetById", id, variant });
   }
 
+  async findAssetBySha256(sha256: string): Promise<PortfolioAsset | null> {
+    return this.request<PortfolioAsset | null>({ action: "findAssetBySha256", sha256 });
+  }
+
   async createAsset(input: CreatePortfolioAssetInput): Promise<PortfolioAsset> {
     const rows = await this.request<PortfolioAsset[]>({ action: "createAsset", asset: input });
     if (!Array.isArray(rows) || !rows[0]) throw new PortfolioMetadataError("The portfolio asset was not returned after saving.", 502);
