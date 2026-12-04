@@ -161,6 +161,7 @@ describe("portfolio R2 server", () => {
       contentType: "application/vnd.adobe.photoshop",
       sizeBytes: 80 * 1024 * 1024,
       fingerprint: "a".repeat(64),
+      sessionId: "750e8400-e29b-41d4-a716-446655440000",
     }), env);
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({
@@ -175,6 +176,7 @@ describe("portfolio R2 server", () => {
     expect(fetchSpy.mock.calls[1]?.[1]?.headers).toMatchObject({
       "x-amz-meta-rv-fingerprint": "a".repeat(64),
       "x-amz-meta-rv-asset-id": userId,
+      "x-amz-meta-rv-upload-session": "750e8400-e29b-41d4-a716-446655440000",
     });
   });
 
@@ -210,6 +212,7 @@ describe("portfolio R2 server", () => {
           "content-type": "application/vnd.adobe.photoshop",
           "x-amz-meta-rv-fingerprint": "a".repeat(64),
           "x-amz-meta-rv-asset-id": userId,
+          "x-amz-meta-rv-upload-session": "750e8400-e29b-41d4-a716-446655440000",
         },
       }));
     const response = await handleR2Request(request({
@@ -219,6 +222,7 @@ describe("portfolio R2 server", () => {
       uploadId: "upload-token-123",
       expectedSizeBytes,
       expectedFingerprint: "a".repeat(64),
+      expectedSessionId: "750e8400-e29b-41d4-a716-446655440000",
       parts: [1, 2, 3, 4, 5].map((partNumber) => ({ partNumber, etag: `part-etag-${partNumber}` })),
     }), env);
     expect(response.status).toBe(200);
@@ -243,6 +247,7 @@ describe("portfolio R2 server", () => {
           "content-type": "application/vnd.adobe.photoshop",
           "x-amz-meta-rv-fingerprint": "b".repeat(64),
           "x-amz-meta-rv-asset-id": userId,
+          "x-amz-meta-rv-upload-session": "750e8400-e29b-41d4-a716-446655440000",
         },
       }));
     const response = await handleR2Request(request({
@@ -251,6 +256,7 @@ describe("portfolio R2 server", () => {
       objectKey: `${userId}/assets/${userId}/original/large.psd`,
       expectedSizeBytes,
       expectedFingerprint: "b".repeat(64),
+      expectedSessionId: "750e8400-e29b-41d4-a716-446655440000",
     }), env);
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({
@@ -273,6 +279,7 @@ describe("portfolio R2 server", () => {
           "content-length": String(expectedSizeBytes),
           "x-amz-meta-rv-fingerprint": "c".repeat(64),
           "x-amz-meta-rv-asset-id": userId,
+          "x-amz-meta-rv-upload-session": "750e8400-e29b-41d4-a716-446655440000",
         },
       }));
     const response = await handleR2Request(request({
@@ -281,6 +288,7 @@ describe("portfolio R2 server", () => {
       objectKey: `${userId}/assets/${userId}/original/large.psd`,
       expectedSizeBytes,
       expectedFingerprint: "d".repeat(64),
+      expectedSessionId: "750e8400-e29b-41d4-a716-446655440000",
     }), env);
     expect(response.status).toBe(409);
     expect(fetchSpy).toHaveBeenCalledTimes(2);
@@ -314,6 +322,7 @@ describe("portfolio R2 server", () => {
       uploadId: "upload-token-123",
       expectedSizeBytes: 80 * 1024 * 1024,
       expectedFingerprint: "e".repeat(64),
+      expectedSessionId: "750e8400-e29b-41d4-a716-446655440000",
       parts: [{ partNumber: 1, etag: "abc123" }, { partNumber: 3, etag: "def456" }],
     }), env);
     expect(response.status).toBe(400);
