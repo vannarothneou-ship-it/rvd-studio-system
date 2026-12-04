@@ -508,7 +508,7 @@ export function PortfolioStudio({
     return () => {
       cancelled = true;
     };
-  }, [hydrated, sourceSignature]);
+  }, [hydrated, sourceSignature, snapshot.lib, snapshot.pages]);
 
   // Record undo history + autosave (Master Deck only) / track dirty state (Project mode)
   const saveTimerRef = useRef<number | null>(null);
