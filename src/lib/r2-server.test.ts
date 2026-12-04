@@ -313,6 +313,7 @@ describe("portfolio R2 server", () => {
       objectKey: `${userId}/assets/${userId}/original/large.psd`,
       uploadId: "upload-token-123",
       expectedSizeBytes: 80 * 1024 * 1024,
+      expectedFingerprint: "e".repeat(64),
       parts: [{ partNumber: 1, etag: "abc123" }, { partNumber: 3, etag: "def456" }],
     }), env);
     expect(response.status).toBe(400);
