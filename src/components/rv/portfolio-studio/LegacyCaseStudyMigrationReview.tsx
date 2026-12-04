@@ -167,7 +167,12 @@ export function LegacyCaseStudyMigrationReview({ open, db, items, ownerName, onC
       await withOwnerMigrationLock(session.user.id, async () => {
         const selected = new Set(selectedKeys);
         const entries: LegacyCaseStudyMigrationEntry[] = eligibleEntries.filter((entry) => selected.has(entry.key));
-        const tokenProvider = async () => getSupabaseSession()?.accessToken ?? null;
+        const tokenProvider = async () => {
+          const active = getSupabaseSession();
+          return active?.accessToken && active.user.id === session.user.id
+            ? active.accessToken
+            : null;
+        };
         const documents = new PortfolioDocumentsClient(tokenProvider);
         const metadata = new PortfolioMetadataClient(tokenProvider);
         const migrateOne = createLegacyCaseStudyMigrationHandler({
