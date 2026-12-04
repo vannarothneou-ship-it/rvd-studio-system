@@ -122,6 +122,7 @@ export class CloudflareR2Storage implements PortfolioObjectStorage {
     contentType: string;
     sizeBytes: number;
     fingerprint: string;
+    sessionId: string;
   }): Promise<{ objectKey: string; uploadId: string; partSizeBytes: number }> {
     return this.request<{ objectKey: string; uploadId: string; partSizeBytes: number }>({
       action: "initiateMultipart",
@@ -147,6 +148,7 @@ export class CloudflareR2Storage implements PortfolioObjectStorage {
     uploadId: string;
     expectedSizeBytes: number;
     expectedFingerprint: string;
+    expectedSessionId: string;
     parts: Array<{ partNumber: number; etag: string; sha256: string }>;
   }): Promise<StorageObjectMetadata> {
     const result = await this.request<{
@@ -168,6 +170,7 @@ export class CloudflareR2Storage implements PortfolioObjectStorage {
     objectKey: string;
     expectedSizeBytes: number;
     expectedFingerprint: string;
+    expectedSessionId: string;
   }): Promise<StorageObjectMetadata> {
     const result = await this.request<{
       objectKey: string;
