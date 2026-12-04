@@ -48,7 +48,7 @@ describe("portfolio metadata API", () => {
     const [url, options] = spy.mock.calls[1]!;
     expect(String(url)).toContain("user_id=eq.");
     expect(new URL(String(url)).searchParams.get("user_id")).toBe("eq." + userId);
-    expect((options?.headers as Record<string, string>).authorization).toBe("Bearer valid-user-token");
+    expect((options?.headers as Record<string, string>)["authorization"]).toBe("Bearer valid-user-token");
   });
 
   it("rejects R2 keys that do not match the authenticated user and asset", async () => {
