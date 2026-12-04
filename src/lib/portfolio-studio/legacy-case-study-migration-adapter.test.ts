@@ -75,7 +75,7 @@ function setup() {
         title: "Image",
         original_name: "image.png",
         mime_type: "image/png",
-        size_bytes: 128,
+        size_bytes: 5,
         width: 10,
         height: 10,
         processing_status: "ready",
