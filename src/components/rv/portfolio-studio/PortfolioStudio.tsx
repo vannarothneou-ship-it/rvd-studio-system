@@ -451,6 +451,7 @@ export function PortfolioStudio({
                 showFooter: data.showFooter !== false,
                 studioSnapshot: remoteSnapshot,
                 cloudDocumentId: remote.id,
+                cloudDocumentVersion: remote.document_version,
                 updatedAt: remote.updated_at,
               };
             }
@@ -884,7 +885,7 @@ export function PortfolioStudio({
               featuredAssetId: prepared.featuredAssetId,
               permissionStatus: "unknown",
               publicationStatus: "draft",
-              documentVersion: 1,
+              documentVersion: prepared.documentVersion,
               documentData: prepared.documentData,
               assets: prepared.assets,
             });
@@ -895,7 +896,7 @@ export function PortfolioStudio({
                 ...current,
                 caseStudies: {
                   ...(current.caseStudies ?? {}),
-                  [key]: { ...savedDoc, cloudDocumentId: cloudId },
+                  [key]: { ...savedDoc, cloudDocumentId: cloudId, cloudDocumentVersion: prepared.documentVersion },
                 },
               };
             });
