@@ -58,7 +58,7 @@ describe("portfolio documents API", () => {
     await expect(response.json()).resolves.toMatchObject({ ok: true, data: deckId });
     expect(String(spy.mock.calls[1]?.[0])).toContain("/rpc/rv_portfolio_save_deck");
     const options = spy.mock.calls[1]?.[1];
-    expect((options?.headers as Record<string, string>).authorization).toBe("Bearer valid-user-token");
+    expect((options?.headers as Record<string, string>)["authorization"]).toBe("Bearer valid-user-token");
     const sent = JSON.parse(String(options?.body));
     expect(sent.p_id).toBeNull();
     expect(sent.p_project_id).toBe("legacy-project-key");
@@ -80,7 +80,7 @@ describe("portfolio documents API", () => {
     const response = await handlePortfolioDocumentsRequest(request({ action: "listCaseStudies" }), env);
     expect(response.status).toBe(200);
     const url = new URL(String(spy.mock.calls[1]?.[0]));
-    expect(url.searchParams.get("select")).not.toContain("status,");
+    expect(url.searchParams.get("select")?.split(",")).not.toContain("status");
     expect(url.searchParams.get("select")).toContain("publication_status");
   });
 });
