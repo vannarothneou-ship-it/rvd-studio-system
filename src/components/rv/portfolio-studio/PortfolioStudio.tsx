@@ -89,7 +89,6 @@ import {
   hydrateProjectSnapshot,
   loadPortfolioStudioState,
   parsePortfolioProjectJson,
-  readImageFileAsDataUrl,
   renderBlurredBackgroundDataUrl,
   savePortfolioStudioState,
 } from "@/lib/portfolio-studio/persistence";
@@ -738,16 +737,24 @@ export function PortfolioStudio({
           setIsDirty(true);
         }
       } else {
-        const imageFiles = incoming.filter((f) => f.type.startsWith("image/"));
+        const imageFiles = incoming.filter((f) =>
+          f.type.startsWith("image/") || /\\.(png|jpe?g|webp|gif|svg|avif)$/i.test(f.name),
+        );
         for (const file of imageFiles) {
-          const src = await readImageFileAsDataUrl(file);
-          if (src) {
-            addedImages.push({
-              id: uid6(),
-              src,
-              label: file.name,
-              source: "upload",
-            });
+          try {
+            // Keep an optimized editor copy in IndexedDB; the untouched original is stored in R2 above.
+            const media = await processDesignMediaFile(file);
+            const src = (await loadMediaBlob(media.id)) || media.dataUrl;
+            if (src) {
+              addedImages.push({
+                id: uid6(),
+                src,
+                label: file.name,
+                source: "upload",
+              });
+            }
+          } catch (err) {
+            toast.error(err instanceof Error ? err.message : `Could not prepare ${file.name} for the deck.`);
           }
         }
       }
