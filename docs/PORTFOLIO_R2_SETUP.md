@@ -46,7 +46,7 @@ Only add preview origins that you control. Avoid a wildcard origin for a private
 5. The browser calls upload completion; the server performs a signed HEAD request and verifies the actual byte count.
 6. The client may then persist the verified key and metadata in Supabase under the user's RLS policy.
 
-The current direct single-request upload ceiling is 250 MiB. Multipart/resumable uploads, server-side object copy, image/PDF derivative workers, and a complete upload progress/retry UI remain follow-on implementation work. Do not use this single-PUT path for larger files.
+The current direct single-request upload ceiling is 250 MiB. Multipart/resumable uploads, image/PDF derivative workers, and a complete upload progress/retry UI remain follow-on implementation work. Server-side copy is available for moving or duplicating user-owned objects within the same bucket; the destination is verified with HEAD. Do not use this single-PUT path for larger files.
 
 ## 4. Verify configuration
 
