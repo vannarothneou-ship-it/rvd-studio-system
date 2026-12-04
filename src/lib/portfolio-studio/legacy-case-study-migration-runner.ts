@@ -45,6 +45,7 @@ export async function runLegacyCaseStudyMigration(options: {
   const outcomes: LegacyCaseStudyMigrationOutcome[] = [];
   const candidates = options.entries.filter((entry) => entry.status === "ready");
   let failedKey: string | null = null;
+  let migratedThisRun = 0;
   let failedState: string | null = null;
   let errorMessage: string | null = null;
   let paused = false;
@@ -87,6 +88,7 @@ export async function runLegacyCaseStudyMigration(options: {
       await options.saveCheckpoint(nextCheckpoint);
       checkpointUpdatedAt = nextCheckpoint.updatedAt;
       completed.add(entry.key);
+      migratedThisRun += 1;
       outcomes.push({
         status: "migrated",
         key: entry.key,
@@ -94,7 +96,7 @@ export async function runLegacyCaseStudyMigration(options: {
         documentVersion: result.documentVersion,
       });
       options.onProgress?.({
-        current: completed.size,
+        current: migratedThisRun,
         total: candidates.length,
         entry,
         outcomes: [...outcomes],
