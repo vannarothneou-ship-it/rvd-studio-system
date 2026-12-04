@@ -44,13 +44,13 @@ Do not infer or fabricate a database parent UUID from a legacy document key. Do 
 
 - Cloud picker supports PNG, JPEG, WebP, GIF, and AVIF records with an R2 original key. It loads the first 100 matching records; server-side search and cursor pagination remain future work.
 - The editor preview is a compressed data URL in the existing local studio snapshot. The cloud original remains in R2 and the persisted `cloudAssetId` is the durable reference. This is an intentional lightweight editing cache, not a migration of the source original.
-- Reopening the editor currently relies on that local preview cache. Automatic preview rehydration from `cloudAssetId` after local cache loss is not yet implemented.
+- **Missing-preview recovery — initial version implemented.** On opening a deck or case study, the editor scans cloud-backed library items and image blocks for missing/non-data-URL previews, fetches the authenticated user's first 100 asset metadata rows, resolves only matching owned R2 assets, requests short-lived signed read URLs, and rebuilds lightweight local previews. Recovered previews are written back through the existing autosave path. Signed URLs are never stored. Recovery is best-effort: unavailable objects do not block the document from opening. Assets beyond the first 100 metadata rows may not be recovered yet; cursor-based lookup by asset ID is a follow-up.
 - Cloud asset linking to database deck/case-study relationship tables is still pending because parent deck/case-study persistence and UUID mapping must be implemented first.
 
 ## Completion criteria
 
 - A cloud asset can be selected from the Studio panel without re-uploading it.
-- Reopening a deck or case study resolves fresh signed URLs from stable asset IDs.
+- Reopening a deck or case study recovers missing local previews from stable asset IDs (currently within the first 100 metadata rows).
 - Persisted document data contains no R2 signed URL.
 - Reordering/removing a placed image updates only the document relationship.
 - Local-only assets and existing snapshots still work.
