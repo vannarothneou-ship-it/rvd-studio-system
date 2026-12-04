@@ -548,7 +548,7 @@ export async function migrateLocalPortfolioInventory(
           sourceId: item.sourceId,
           status: "verified",
           assetId: existing.id,
-          sha256,
+          ...(sha256 ? { sha256 } : {}),
           sizeBytes: file.size,
           objectKey: existing.original_key,
         });
