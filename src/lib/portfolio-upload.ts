@@ -7,6 +7,9 @@ import {
 } from "./portfolio-metadata";
 
 const MAX_PORTFOLIO_FILE_BYTES = 250 * 1024 * 1024;
+// WebCrypto digest() requires the complete input buffer. Avoid a second full-size
+// allocation for large design files; their R2 upload is still verified by HEAD size.
+const MAX_IN_MEMORY_HASH_BYTES = 32 * 1024 * 1024;
 
 export type PortfolioUploadProgress = {
   fileName: string;
@@ -21,6 +24,9 @@ export type PortfolioUploadResult =
   | { status: "metadata-pending"; metadata: CreatePortfolioAssetInput; objectKey: string; error: string };
 
 async function sha256Hex(file: File): Promise<string | undefined> {
+  // Keep hashing bounded: arrayBuffer() duplicates the complete file in memory.
+  // Large originals remain uploadable and are verified by object key + exact size.
+  if (file.size > MAX_IN_MEMORY_HASH_BYTES) return undefined;
   try {
     if (typeof crypto === "undefined" || !crypto.subtle) return undefined;
     const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
