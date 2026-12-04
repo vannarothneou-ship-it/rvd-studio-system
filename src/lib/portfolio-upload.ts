@@ -158,7 +158,11 @@ async function uploadMultipartParts(
     }
   };
 
-  await Promise.all(Array.from({ length: Math.min(MULTIPART_CONCURRENCY, count) }, () => worker()));
+  const results = await Promise.allSettled(
+    Array.from({ length: Math.min(MULTIPART_CONCURRENCY, count) }, () => worker()),
+  );
+  const failed = results.find((result): result is PromiseRejectedResult => result.status === "rejected");
+  if (failed) throw failed.reason;
   return completed;
 }
 
