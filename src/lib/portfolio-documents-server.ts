@@ -8,14 +8,14 @@ const deckAssets = z.array(z.object({
   assetId: uuid.optional(),
   caseStudyId: uuid.optional(),
   role: relationshipRole.default("content"),
-  slideConfig: z.record(z.unknown()).default({}),
+  slideConfig: z.record(z.string(), z.unknown()).default({}),
 }).strict().refine((value) => Boolean(value.assetId) !== Boolean(value.caseStudyId))).max(500);
 const caseStudyAssets = z.array(z.object({
   assetId: uuid,
   role: z.enum(["cover", "hero", "gallery", "detail", "deliverable"]).default("gallery"),
   caption: z.string().max(1000).default(""),
 }).strict()).max(500);
-const documentData = z.record(z.unknown());
+const documentData = z.record(z.string(), z.unknown());
 
 const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("listDecks"), limit: z.number().int().min(1).max(100).default(50), offset: z.number().int().min(0).max(100000).default(0) }),
