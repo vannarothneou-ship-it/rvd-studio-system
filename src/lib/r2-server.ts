@@ -281,6 +281,7 @@ export async function handleR2Request(request: Request, env?: unknown): Promise<
 
     if (data.action === "completeMultipart") {
       if (!isAssetOriginalKey(user.id, data.assetId, data.objectKey)) return json({ ok: false, error: "Multipart key does not match the asset." }, 400);
+      if (data.parts.length !== Math.ceil(data.expectedSizeBytes / MULTIPART_PART_SIZE)) return json({ ok: false, error: "Multipart part count does not match the expected file size." }, 400);
       const ordered = [...data.parts].sort((a, b) => a.partNumber - b.partNumber);
       if (ordered.some((part, index) => part.partNumber !== index + 1 || !/^[\w+/=.-]+$/.test(part.etag.replace(/^"|"$/g, "")))) {
         return json({ ok: false, error: "Multipart parts must be contiguous and have valid ETags." }, 400);
@@ -300,7 +301,7 @@ export async function handleR2Request(request: Request, env?: unknown): Promise<
     }
 
     if (data.action === "abortMultipart") {
-      if (!data.objectKey.startsWith(`${user.id}/assets/${data.assetId}/original/`)) return json({ ok: false, error: "Multipart key does not match the asset." }, 400);
+      if (!isAssetOriginalKey(user.id, data.assetId, data.objectKey)) return json({ ok: false, error: "Multipart key does not match the asset." }, 400);
       const abortUrl = await presign(cfg, "DELETE", data.objectKey, 120, undefined, {}, { uploadId: data.uploadId });
       const aborted = await fetch(abortUrl, { method: "DELETE", signal: AbortSignal.timeout(15000) });
       if (!aborted.ok) return json({ ok: false, error: "R2 could not abort the multipart upload.", providerStatus: aborted.status }, 502);
@@ -328,7 +329,7 @@ export async function handleR2Request(request: Request, env?: unknown): Promise<
     if ("objectKey" in data && !isOwnedKey(user.id, data.objectKey)) return json({ ok: false, error: "Object key is invalid or outside the authenticated user storage namespace." }, 403);
 
     if (data.action === "completeUpload") {
-      if (!data.objectKey.startsWith(`${user.id}/assets/${data.assetId}/original/`)) {
+      if (!isAssetOriginalKey(user.id, data.assetId, data.objectKey)) return json({ ok: false, error: "Multipart key does not match the asset." }, 400);
         return json({ ok: false, error: "Upload key does not match the asset." }, 400);
       }
       const headUrl = await presign(cfg, "HEAD", data.objectKey, 60);
