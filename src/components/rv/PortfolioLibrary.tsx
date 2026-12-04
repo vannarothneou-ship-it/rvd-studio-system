@@ -154,7 +154,7 @@ export function PortfolioLibrary() {
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
           <label className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <input className="field h-10 w-full" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search titles, filenames, descriptions, industries…" className="pl-9" aria-label="Search cloud portfolio assets" />
+            <input className="field h-10 w-full pl-9" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search titles, filenames, descriptions, industries…" aria-label="Search cloud portfolio assets" />
           </label>
           <div className="flex flex-wrap gap-2">
             <select aria-label="Filter by file type" className="field h-10 min-w-[110px]" value={kindFilter} onChange={(event) => setKindFilter(event.target.value)}>
