@@ -1,0 +1,51 @@
+# Cloud Asset References in Portfolio Studio
+
+## Purpose
+
+Connect the Cloud Portfolio Library to Deck Studio and Case Study Studio without copying large originals into document JSON, persisting expiring signed URLs, or deleting source media when a document is edited.
+
+## Current behavior and constraints
+
+- Portfolio Studio uploads originals to R2 when cloud storage is configured, then creates an asset row in `rv_portfolio_assets`.
+- The editor separately creates a lightweight local working copy in IndexedDB. Current image blocks refer to the working copy through `src` strings.
+- The master deck document is saved in the browser's `pfstudio` IndexedDB store. It does not currently have a persistent `rv_portfolio_decks.id`.
+- Case-study documents are currently stored in the app's existing local DB snapshot. Their legacy identifiers are application keys, not UUIDs from `rv_portfolio_case_studies`.
+- `rv_portfolio_deck_assets` and `rv_portfolio_case_study_assets` require the UUID of a persisted parent deck or case study. A local deck snapshot key or legacy case-study key must not be sent as that UUID.
+- R2 object keys are stable references; signed read URLs are short-lived credentials and must never be stored in a deck/case-study snapshot.
+
+## Required document reference contract
+
+A studio image reference should distinguish these concepts:
+
+| Field | Purpose | Persistence |
+|---|---|---|
+| `cloudAssetId` | Stable UUID of `rv_portfolio_assets` row | Persist |
+| `cloudObjectKey` | Private R2 object key, only if required for server-side resolution | Prefer server lookup by asset ID; do not expose in public exports |
+| `src` | Current editor display URL or local blob/data URL | Runtime/cache only for cloud-backed assets |
+| `localMediaId` | Existing IndexedDB media record ID | Persist for backward compatibility |
+
+The asset UUID is the canonical reference. The editor should request a fresh signed read URL when it hydrates or previews a cloud-backed asset. Never persist a signed URL in IndexedDB, localStorage, a case-study snapshot, a deck JSONB layout, or an exported metadata record.
+
+## Safe implementation sequence
+
+1. **Add a cloud asset picker** to the Studio Assets panel. It lists the authenticated user's assets, filters to supported image formats, and obtains a fresh signed read URL only when an asset is selected or previewed.
+2. **Add durable references to the editor model.** Store `cloudAssetId` on the library asset and image block. Keep existing `src` behavior for local assets. Removing an image from a page removes only the document reference, never the source asset.
+3. **Add authenticated single-asset metadata/read resolution.** The server validates the Supabase bearer token, scopes the metadata lookup by the authenticated user, reads `original_key` (or a processed preview key) from the owned asset row, then asks the storage service for a short-lived URL. The browser must not be allowed to supply an arbitrary object key for this operation.
+4. **Make serialization explicit.** Cloud-backed document references serialize as asset IDs, not signed URLs. Existing local media IDs and old snapshots remain readable. If local cached bytes are available, they may remain as a non-authoritative editing cache.
+5. **Persist parent documents before relationship rows.** Create or resolve a real UUID in `rv_portfolio_decks` / `rv_portfolio_case_studies` first. Only then upsert ordered rows in `rv_portfolio_deck_assets` / `rv_portfolio_case_study_assets`. Keep legacy local documents working until a verified migration is complete.
+6. **Use ordered, idempotent relationship writes.** Validate every asset ID against the authenticated owner, bound the number of links, enforce allowed role values, and use deterministic sort order. Updating a relationship must never delete or mutate the source asset.
+7. **Test recovery and privacy.** Cover cross-user asset IDs, missing assets, expired signed URLs, local-only snapshots, mixed local/cloud assets, reorder operations, and removal of a link without deleting the original.
+
+## Important migration rule
+
+Do not infer or fabricate a database parent UUID from a legacy document key. Do not backfill relationships until the owner has a persistent parent record and the migration can map each legacy document deterministically. Keep the old IndexedDB and local database data intact until the migrated document can be opened, edited, saved, and exported successfully.
+
+## Completion criteria
+
+- A cloud asset can be selected from the Studio panel without re-uploading it.
+- Reopening a deck or case study resolves fresh signed URLs from stable asset IDs.
+- Persisted document data contains no R2 signed URL.
+- Reordering/removing a placed image updates only the document relationship.
+- Local-only assets and existing snapshots still work.
+- Cross-user asset references are rejected server-side.
+- CI typecheck, lint, tests, and production build pass before merge.
