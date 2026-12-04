@@ -66,7 +66,6 @@ import { PortfolioMetadataClient, type CreatePortfolioAssetInput, type Portfolio
 import { PortfolioDocumentsClient, type DeckAssetRelationship } from "@/lib/portfolio-documents";
 import { migratePortfolioDeckToCloud, type PortfolioMigrationProgress } from "@/lib/portfolio-migration";
 import { getSupabaseSession } from "@/lib/supabase-adapter";
-import { buildLegacyCaseStudyMigrationInventory } from "@/lib/portfolio-studio/legacy-case-study-migration";
 import {
   buildCaseStudyStudioSnapshot,
   buildSocialCaptionFromSnapshot,
@@ -137,6 +136,7 @@ import {
 import { StudioLeftPanel, type LeftSidebarTab } from "./StudioLeftPanel";
 import { StudioRightPanel, type RightSidebarTab } from "./StudioRightPanel";
 import { TemplateThumb } from "./TemplateThumb";
+import { LegacyCaseStudyMigrationReview } from "./LegacyCaseStudyMigrationReview";
 
 export interface PortfolioProjectContext {
   item: ShowcaseWorkItem;
@@ -3121,91 +3121,13 @@ export function PortfolioStudio({
         </Portal>
       )}
 
-      {migrationPreviewOpen && (
-        <div
-          className="fixed inset-0 z-[140] flex items-center justify-center bg-black/65 p-3 sm:p-6"
-          role="presentation"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setMigrationPreviewOpen(false);
-          }}
-        >
-          <section
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="legacy-migration-title"
-            className="flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl"
-          >
-            <div className="flex items-start justify-between gap-3 border-b border-border px-4 py-4 sm:px-5">
-              <div className="min-w-0">
-                <h2 id="legacy-migration-title" className="text-base font-semibold text-foreground">Legacy case study migration review</h2>
-                <p className="mt-1 text-xs text-muted-foreground">Read-only inventory. No uploads, cloud writes, or local changes happen in this preview.</p>
-              </div>
-              <button type="button" onClick={() => setMigrationPreviewOpen(false)} aria-label="Close migration review" className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border text-muted-foreground hover:bg-surface-2">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            {(() => {
-              const inventory = buildLegacyCaseStudyMigrationInventory(db, showcaseItems);
-              const stats = [
-                { label: "Total", value: inventory.total },
-                { label: "Ready", value: inventory.ready },
-                { label: "Local media", value: inventory.localMedia },
-                { label: "Missing source", value: inventory.missingSource },
-                { label: "Already synced", value: inventory.alreadySynced },
-              ];
-              return (
-                <>
-                  <div className="grid grid-cols-2 gap-2 border-b border-border p-4 sm:grid-cols-5">
-                    {stats.map((stat) => (
-                      <div key={stat.label} className="rounded-xl border border-border bg-surface-2 px-3 py-2">
-                        <p className="text-[0.68rem] text-muted-foreground">{stat.label}</p>
-                        <p className="mt-0.5 text-xl font-semibold tabular-nums text-foreground">{stat.value}</p>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
-                    {inventory.entries.length === 0 ? (
-                      <div className="rounded-xl border border-dashed border-border px-4 py-10 text-center">
-                        <p className="text-sm font-medium text-foreground">No saved legacy case studies found</p>
-                        <p className="mt-1 text-xs text-muted-foreground">New case studies can continue using the existing save and cloud-sync workflow.</p>
-                      </div>
-                    ) : (
-                      <div className="space-y-2">
-                        {inventory.entries.map((entry) => (
-                          <article key={entry.key} className="rounded-xl border border-border px-3 py-3">
-                            <div className="flex flex-wrap items-start justify-between gap-2">
-                              <div className="min-w-0">
-                                <p className="truncate text-sm font-medium text-foreground">{entry.title}</p>
-                                <p className="mt-0.5 text-[0.68rem] text-muted-foreground">{entry.source === "studio" ? "Studio project" : "Work task"} · {entry.itemId}</p>
-                              </div>
-                              <span className={cn(
-                                "rounded-full border px-2 py-1 text-[0.65rem] font-medium",
-                                entry.status === "ready" ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" :
-                                entry.status === "already-synced" ? "border-border bg-surface-2 text-muted-foreground" :
-                                "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
-                              )}>
-                                {entry.status === "already-synced" ? "Already synced" : entry.status === "local-media" ? "Local media" : entry.status === "missing-source" ? "Missing source" : "Ready"}
-                              </span>
-                            </div>
-                            <p className="mt-2 text-xs text-muted-foreground">{entry.reason}</p>
-                            <p className="mt-1 text-[0.68rem] text-muted-foreground tabular-nums">
-                              {entry.cloudMediaCount} cloud image{entry.cloudMediaCount === 1 ? "" : "s"} · {entry.localMediaCount} local image{entry.localMediaCount === 1 ? "" : "s"}
-                            </p>
-                          </article>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3 sm:px-5">
-                    <p className="max-w-xl text-[0.68rem] text-muted-foreground">Ready means the source and cloud asset IDs are present; a future migration step must still verify access and the saved cloud document. Local originals are retained.</p>
-                    <button type="button" onClick={() => setMigrationPreviewOpen(false)} className="min-h-[36px] rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground hover:opacity-90">Close review</button>
-                  </div>
-                </>
-              );
-            })()}
-          </section>
-        </div>
-      )}
+      <LegacyCaseStudyMigrationReview
+        open={migrationPreviewOpen}
+        db={db}
+        items={showcaseItems}
+        ownerName={db.settings.ownerName}
+        onClose={() => setMigrationPreviewOpen(false)}
+      />
 
       {/* Export Dialog & Fullscreen Preview */}
       <PortfolioExportModal
