@@ -150,8 +150,11 @@ export async function handlePortfolioDocumentsRequest(request: Request, env?: un
     const data = parsed.data;
     if (data.action === "listDecks" || data.action === "listCaseStudies") {
       const table = data.action === "listDecks" ? "rv_portfolio_decks" : "rv_portfolio_case_studies";
+      const select = data.action === "listDecks"
+        ? "id,title,description,project_id,client_id,document_version,status,created_at,updated_at"
+        : "id,title,description,project_id,client_id,document_version,publication_status,created_at,updated_at";
       const params = new URLSearchParams({
-        select: "id,title,description,project_id,client_id,document_version,status,publication_status,created_at,updated_at",
+        select,
         user_id: "eq." + user.id,
         order: "updated_at.desc,id.desc",
         limit: String(data.limit),
