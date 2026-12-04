@@ -38,6 +38,8 @@ function dateLabel(value: string): string {
 export function PortfolioLibrary() {
   const db = useDB((state) => state);
   const [assets, setAssets] = useState<PortfolioAsset[]>([]);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [query, setQuery] = useState("");
@@ -55,8 +57,9 @@ export function PortfolioLibrary() {
     if (!quiet) setLoading(true);
     else setRefreshing(true);
     try {
-      const rows = await metadataClient().listAssets({ limit: 100 });
+      const rows = await metadataClient().listAssets({ limit: 100, offset: 0 });
       setAssets(rows);
+      setHasMore(rows.length === 100);
       setSelected((current) => current ? rows.find((item) => item.id === current.id) ?? null : null);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not load the cloud library.");
@@ -65,6 +68,23 @@ export function PortfolioLibrary() {
       setRefreshing(false);
     }
   }, []);
+
+  const loadMoreAssets = useCallback(async () => {
+    if (loadingMore || !hasMore) return;
+    setLoadingMore(true);
+    try {
+      const rows = await metadataClient().listAssets({ limit: 100, offset: assets.length });
+      setAssets((current) => {
+        const seen = new Set(current.map((asset) => asset.id));
+        return [...current, ...rows.filter((asset) => !seen.has(asset.id))];
+      });
+      setHasMore(rows.length === 100);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not load more cloud assets.");
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [assets.length, hasMore, loadingMore]);
 
   useEffect(() => { void loadAssets(); }, [loadAssets]);
 
@@ -220,6 +240,15 @@ export function PortfolioLibrary() {
               </button>
             );
           })}
+        </div>
+      )}
+
+      {!loading && hasMore && (
+        <div className="flex justify-center">
+          <Btn type="button" onClick={() => void loadMoreAssets()} disabled={loadingMore} className="min-h-10 rounded-lg px-5">
+            {loadingMore ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+            {loadingMore ? "Loading…" : "Load 100 more assets"}
+          </Btn>
         </div>
       )}
 
