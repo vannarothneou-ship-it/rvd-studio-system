@@ -45,6 +45,7 @@ export type LocalMigrationInventory = {
   orphanMediaBlobIds: string[];
   unreadableMediaBlobIds: string[];
   studioSnapshotFound: boolean;
+  scanSupported: boolean;
   totalBytes: number;
 };
 
@@ -278,6 +279,7 @@ export async function inventoryLocalPortfolioMedia(db: DB): Promise<LocalMigrati
     orphanMediaBlobIds,
     unreadableMediaBlobIds,
     studioSnapshotFound: studioSnapshot !== null,
+    scanSupported: typeof indexedDB !== "undefined" && typeof indexedDB.databases === "function",
     totalBytes: allItems.reduce((sum, item) => sum + item.sizeBytes, 0),
   };
 }
@@ -358,7 +360,7 @@ export type LocalMigrationProgress = {
   index: number;
   total: number;
   item: LocalMigrationItem;
-  stage: "checking" | "uploading" | "saving" | "verified" | "failed" | "skipped";
+  stage: "checking" | "uploading" | "saving" | "verified" | "failed" | "skipped" | "metadata-pending";
   upload?: PortfolioUploadProgress;
 };
 
