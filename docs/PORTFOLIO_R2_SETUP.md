@@ -77,3 +77,12 @@ When a signed-in owner uploads files in Portfolio Studio and the R2 environment 
 - The editor retains an optimized local working copy in IndexedDB. This is separate from the untouched cloud original.
 
 The current R2 limit is 250 MiB per file (single PUT below 64 MiB; multipart at or above 64 MiB). Full-file SHA-256 deduplication is limited to files up to 32 MiB to avoid large memory copies; larger files use per-part SHA-256 checksums for multipart recovery and are not cross-asset deduplicated by full-file hash. The existing local editor processing limit remains 15 MiB; files larger than that can be stored as cloud originals but will not be placed into the current canvas. The metadata retry queue is device-local and best-effort, so keep the browser profile until pending metadata records have been retried.
+
+## 4. Incomplete multipart upload cleanup
+
+Cloudflare R2 automatically aborts incomplete multipart uploads after **7 days** by default. This limits the lifetime of abandoned part data if a browser is closed, a device is lost, or the local migration journal is no longer available. The client also makes a best-effort abort request when a multipart upload fails before a durable recovery checkpoint has been saved.
+
+If you configure custom bucket lifecycle rules, preserve an equivalent `abortMultipartUploadsTransition` rule with an age of 7 days (604800 seconds) or less. Lifecycle configuration updates can replace the bucket's existing rules, so review and preserve any unrelated rules before changing them. Do not add an object-expiration rule to the `/<user-id>/assets/` prefix: that would delete completed portfolio originals, not just incomplete uploads.
+
+The browser journal is a recovery aid, not the cleanup authority. R2's lifecycle policy is the final cleanup mechanism for incomplete sessions. A stale journal entry may refer to an upload that R2 has already expired; in that case, the upload must be restarted rather than treated as a completed object.
+
