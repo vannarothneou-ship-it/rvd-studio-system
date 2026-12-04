@@ -501,8 +501,26 @@ export async function migrateLocalPortfolioInventory(
     throw new Error("Sign in to Cloud Sync before migrating local portfolio media.");
   }
 
-  const journalPrefix = session.user.id + ":v1:";
-  const checkpoints = new Map(
+  const lockManager = (navigator as Navigator & {
+    locks?: {
+      request<T>(
+        name: string,
+        options: { mode: "exclusive"; ifAvailable: true },
+        callback: (lock: unknown | null) => Promise<T>,
+      ): Promise<T>;
+    };
+  }).locks;
+  if (!lockManager?.request) {
+    throw new Error("This browser does not support safe concurrent local-media migration locking.");
+  }
+
+  return lockManager.request(
+    "rvd:local-portfolio-media-migration:" + session.user.id,
+    { mode: "exclusive", ifAvailable: true },
+    async (lock) => {
+      if (!lock) throw new Error("A local-media migration is already running in another tab.");
+      const journalPrefix = session.user.id + ":v1:";
+      const checkpoints = new Map(
     (await listLocalMigrationCheckpoints())
       .filter((checkpoint) => checkpoint.key.startsWith(journalPrefix))
       .map((checkpoint) => [checkpoint.key, checkpoint]),
@@ -722,5 +740,7 @@ export async function migrateLocalPortfolioInventory(
     }
   }
 
-  return result;
+      return result;
+    },
+  );
 }
