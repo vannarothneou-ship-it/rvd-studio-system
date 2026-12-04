@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Check, Download, FileImage, FileText, Filter, FolderOpen, Loader2, RefreshCw, Search, Star, X } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
+import { Btn } from "@/components/rv/ui";
 import { Input } from "@/components/ui/input";
 import { getSupabaseSession } from "@/lib/supabase-adapter";
 import {
@@ -154,7 +154,7 @@ export function PortfolioLibrary() {
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
           <label className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search titles, filenames, descriptions, industries…" className="pl-9" aria-label="Search cloud portfolio assets" />
+            <input className="field h-10 w-full" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search titles, filenames, descriptions, industries…" className="pl-9" aria-label="Search cloud portfolio assets" />
           </label>
           <div className="flex flex-wrap gap-2">
             <select aria-label="Filter by file type" className="field h-10 min-w-[110px]" value={kindFilter} onChange={(event) => setKindFilter(event.target.value)}>
@@ -166,9 +166,9 @@ export function PortfolioLibrary() {
             <select aria-label="Filter by publication status" className="field h-10 min-w-[120px]" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
               <option value="all">All status</option><option value="draft">Draft</option><option value="published">Published</option><option value="archived">Archived</option>
             </select>
-            <Button type="button" variant="outline" size="icon" onClick={() => void loadAssets(true)} disabled={loading || refreshing} aria-label="Refresh library">
+            <Btn type="button" onClick={() => void loadAssets(true)} disabled={loading || refreshing} aria-label="Refresh library" className="h-10 w-10 rounded-lg p-0">
               {refreshing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-            </Button>
+            </Btn>
           </div>
         </div>
         <p className="mt-2 text-xs text-muted-foreground">{filtered.length} of {assets.length} assets · newest first</p>
@@ -270,8 +270,8 @@ function AssetDetails({
       <header className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-border bg-background/95 px-4 py-3 backdrop-blur">
         <div className="min-w-0"><p className="text-xs text-muted-foreground">Cloud asset details</p><h2 id="portfolio-asset-title" className="truncate text-base font-semibold">{asset.title || asset.original_name}</h2></div>
         <div className="flex shrink-0 items-center gap-2">
-          <Button type="button" variant="outline" size="sm" onClick={onDownload} disabled={!asset.original_key}><Download className="mr-1.5 h-4 w-4" />Original</Button>
-          <Button type="button" variant="ghost" size="icon" onClick={onClose} aria-label="Close asset details"><X className="h-4 w-4" /></Button>
+          <Btn type="button" onClick={onDownload} disabled={!asset.original_key} className="min-h-9 rounded-lg px-3 py-2 text-xs"><Download className="mr-1.5 h-4 w-4" />Original</Btn>
+          <Btn type="button" onClick={onClose} aria-label="Close asset details" className="h-9 w-9 rounded-lg p-0"><X className="h-4 w-4" /></Btn>
         </div>
       </header>
       <div className="grid gap-5 p-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] md:p-5">
@@ -287,16 +287,16 @@ function AssetDetails({
           </dl>
         </div>
         <div className="space-y-3">
-          <label className="block space-y-1"><span className="text-xs font-medium">Asset title</span><Input value={title} onChange={(event) => setTitle(event.target.value)} maxLength={240} /></label>
+          <label className="block space-y-1"><span className="text-xs font-medium">Asset title</span><input className="field h-10 w-full" value={title} onChange={(event) => setTitle(event.target.value)} maxLength={240} /></label>
           <label className="block space-y-1"><span className="text-xs font-medium">Description</span><textarea value={description} onChange={(event) => setDescription(event.target.value)} maxLength={5000} rows={3} className="field min-h-20 w-full resize-y" placeholder="What is this asset and where was it used?" /></label>
           <label className="block space-y-1"><span className="text-xs font-medium">Design notes</span><textarea value={designNotes} onChange={(event) => setDesignNotes(event.target.value)} maxLength={5000} rows={3} className="field min-h-20 w-full resize-y" placeholder="Materials, concept, production details…" /></label>
           <div className="grid grid-cols-2 gap-3">
-            <label className="block space-y-1"><span className="text-xs font-medium">Industry</span><Input value={industry} onChange={(event) => setIndustry(event.target.value)} maxLength={120} placeholder="e.g. Hospitality" /></label>
-            <label className="block space-y-1"><span className="text-xs font-medium">Project year</span><Input inputMode="numeric" value={projectYear} onChange={(event) => setProjectYear(event.target.value)} placeholder="2026" /></label>
+            <label className="block space-y-1"><span className="text-xs font-medium">Industry</span><input className="field h-10 w-full" value={industry} onChange={(event) => setIndustry(event.target.value)} maxLength={120} placeholder="e.g. Hospitality" /></label>
+            <label className="block space-y-1"><span className="text-xs font-medium">Project year</span><input className="field h-10 w-full" inputMode="numeric" value={projectYear} onChange={(event) => setProjectYear(event.target.value)} placeholder="2026" /></label>
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <label className="block space-y-1"><span className="text-xs font-medium">Client ID (optional)</span><Input value={clientId} onChange={(event) => setClientId(event.target.value)} maxLength={160} placeholder="Link to client record" /></label>
-            <label className="block space-y-1"><span className="text-xs font-medium">Project ID (optional)</span><Input value={projectId} onChange={(event) => setProjectId(event.target.value)} maxLength={160} placeholder="Link to project record" /></label>
+            <label className="block space-y-1"><span className="text-xs font-medium">Client ID (optional)</span><input className="field h-10 w-full" value={clientId} onChange={(event) => setClientId(event.target.value)} maxLength={160} placeholder="Link to client record" /></label>
+            <label className="block space-y-1"><span className="text-xs font-medium">Project ID (optional)</span><input className="field h-10 w-full" value={projectId} onChange={(event) => setProjectId(event.target.value)} maxLength={160} placeholder="Link to project record" /></label>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <label className="block space-y-1"><span className="text-xs font-medium">Visibility</span><select className="field h-10 w-full" value={visibility} onChange={(event) => setVisibility(event.target.value as typeof visibility)}><option value="private">Private</option><option value="portfolio">Portfolio</option><option value="client-specific">Client-specific</option></select></label>
@@ -306,8 +306,8 @@ function AssetDetails({
           <label className="flex items-center gap-2 rounded-lg border border-border px-3 py-2.5 text-sm"><input type="checkbox" checked={featured} onChange={(event) => setFeatured(event.target.checked)} className="h-4 w-4 accent-primary" /><Star className="h-4 w-4" />Feature this asset</label>
           {permissionStatus !== "approved" && visibility !== "private" && <p className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-2.5 text-xs text-muted-foreground">This asset is marked for sharing, but permission is not approved. Confirm usage rights before publishing or sharing with clients.</p>}
           <div className="flex justify-end gap-2 border-t border-border pt-3">
-            <Button type="button" variant="outline" onClick={onClose}>Close</Button>
-            <Button type="button" onClick={() => void submit()} disabled={saving || !title.trim()}>{saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Check className="mr-2 h-4 w-4" />}Save details</Button>
+            <Btn type="button" onClick={onClose}>Close</Btn>
+            <Btn type="button" variant="gold" onClick={() => void submit()} disabled={saving || !title.trim()}>{saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Check className="mr-2 h-4 w-4" />}Save details</Btn>
           </div>
         </div>
       </div>
