@@ -160,6 +160,7 @@ describe("portfolio R2 server", () => {
       fileName: "large-design.psd",
       contentType: "application/vnd.adobe.photoshop",
       sizeBytes: 80 * 1024 * 1024,
+      fingerprint: "a".repeat(64),
     }), env);
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({
@@ -171,6 +172,10 @@ describe("portfolio R2 server", () => {
     expect(fetchSpy).toHaveBeenCalledTimes(2);
     expect(String(fetchSpy.mock.calls[1]?.[0])).toContain("uploads=");
     expect(fetchSpy.mock.calls[1]?.[1]?.method).toBe("POST");
+    expect(fetchSpy.mock.calls[1]?.[1]?.headers).toMatchObject({
+      "x-amz-meta-rv-fingerprint": "a".repeat(64),
+      "x-amz-meta-rv-asset-id": userId,
+    });
   });
 
   it("signs only parts for the authenticated asset namespace", async () => {
@@ -199,7 +204,13 @@ describe("portfolio R2 server", () => {
       .mockResolvedValueOnce(new Response("<CompleteMultipartUploadResult/>", { status: 200 }))
       .mockResolvedValueOnce(new Response(null, {
         status: 200,
-        headers: { "content-length": String(expectedSizeBytes), etag: '"multipart-final"', "content-type": "application/vnd.adobe.photoshop" },
+        headers: {
+          "content-length": String(expectedSizeBytes),
+          etag: '"multipart-final"',
+          "content-type": "application/vnd.adobe.photoshop",
+          "x-amz-meta-rv-fingerprint": "a".repeat(64),
+          "x-amz-meta-rv-asset-id": userId,
+        },
       }));
     const response = await handleR2Request(request({
       action: "completeMultipart",
@@ -207,6 +218,7 @@ describe("portfolio R2 server", () => {
       objectKey: `${userId}/assets/${userId}/original/large.psd`,
       uploadId: "upload-token-123",
       expectedSizeBytes,
+      expectedFingerprint: "a".repeat(64),
       parts: [1, 2, 3, 4, 5].map((partNumber) => ({ partNumber, etag: `part-etag-${partNumber}` })),
     }), env);
     expect(response.status).toBe(200);
@@ -217,6 +229,38 @@ describe("portfolio R2 server", () => {
     expect(fetchSpy.mock.calls[1]?.[1]?.method).toBe("POST");
     expect(String(fetchSpy.mock.calls[1]?.[1]?.body)).toContain('<ETag>"part-etag-1"</ETag>');
     expect(fetchSpy.mock.calls[2]?.[1]?.method).toBe("HEAD");
+  });
+
+  it("verifies a previously completed multipart object against its fingerprint", async () => {
+    const expectedSizeBytes = 80 * 1024 * 1024;
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: userId }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(null, {
+        status: 200,
+        headers: {
+          "content-length": String(expectedSizeBytes),
+          etag: '"multipart-final"',
+          "content-type": "application/vnd.adobe.photoshop",
+          "x-amz-meta-rv-fingerprint": "b".repeat(64),
+          "x-amz-meta-rv-asset-id": userId,
+        },
+      }));
+    const response = await handleR2Request(request({
+      action: "verifyMultipartObject",
+      assetId: userId,
+      objectKey: `${userId}/assets/${userId}/original/large.psd`,
+      expectedSizeBytes,
+      expectedFingerprint: "b".repeat(64),
+    }), env);
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      ok: true,
+      verified: true,
+      sizeBytes: expectedSizeBytes,
+      etag: "multipart-final",
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(fetchSpy.mock.calls[1]?.[1]?.method).toBe("HEAD");
   });
 
   it("aborts a multipart upload only inside the authenticated asset namespace", async () => {
