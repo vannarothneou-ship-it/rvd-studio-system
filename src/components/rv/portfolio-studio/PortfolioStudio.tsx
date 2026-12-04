@@ -261,7 +261,27 @@ export function PortfolioStudio({
 
   const [statusMessage, setStatusMessage] = useState("Ready");
   const [cloudUploadProgress, setCloudUploadProgress] = useState<PortfolioUploadProgress | null>(null);
-  const [pendingCloudMetadata, setPendingCloudMetadata] = useState<CreatePortfolioAssetInput[]>([]);
+  const [pendingCloudMetadata, setPendingCloudMetadata] = useState<CreatePortfolioAssetInput[]>(() => {
+    if (typeof window === "undefined") return [];
+    try {
+      const saved = window.localStorage.getItem("rvd-portfolio-metadata-retry-v1");
+      const parsed: unknown = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed as CreatePortfolioAssetInput[] : [];
+    } catch {
+      return [];
+    }
+  });
+  useEffect(() => {
+    try {
+      if (pendingCloudMetadata.length > 0) {
+        window.localStorage.setItem("rvd-portfolio-metadata-retry-v1", JSON.stringify(pendingCloudMetadata));
+      } else {
+        window.localStorage.removeItem("rvd-portfolio-metadata-retry-v1");
+      }
+    } catch {
+      // Metadata retry queue is a convenience; the verified R2 original remains safe if local storage is unavailable.
+    }
+  }, [pendingCloudMetadata]);
   const [blurredBgUrl, setBlurredBgUrl] = useState<string | null>(null);
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [exportBusy, setExportBusy] = useState(false);
@@ -740,6 +760,9 @@ export function PortfolioStudio({
           toast.success(
             `Attached ${addedMedia.length} file${addedMedia.length === 1 ? "" : "s"}`,
           );
+        } else if (cloudSaved > 0) {
+          setStatusMessage(`Saved ${cloudSaved} original${cloudSaved === 1 ? "" : "s"} to the cloud library`);
+          toast.success(`Saved ${cloudSaved} original${cloudSaved === 1 ? "" : "s"} to the cloud library. Large files are available in the library but were not added to this editor session.`);
         }
         return;
       }
