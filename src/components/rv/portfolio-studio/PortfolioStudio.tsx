@@ -450,28 +450,29 @@ export function PortfolioStudio({
     void (async () => {
       try {
         const metadata = new PortfolioMetadataClient(async () => getSupabaseSession()?.accessToken ?? null);
-        const assets = await metadata.listAssets({ limit: 100, offset: 0 });
-        const owned = new Map(assets
-          .filter((asset) => asset.storage_provider === "r2" && Boolean(asset.original_key))
-          .map((asset) => [asset.id, asset]));
         const recovered = new Map<string, string>();
+        const unavailable: string[] = [];
 
         for (const [assetId] of referenced) {
           if (cancelled) return;
-          const asset = owned.get(assetId);
-          if (!asset?.original_key || !/^image\/(png|jpeg|webp|gif|avif)$/i.test(asset.mime_type)) continue;
           try {
-            const storage = new CloudflareR2Storage(async () => getSupabaseSession()?.accessToken ?? null);
-            const key = asset.thumbnail_key || asset.preview_key || asset.original_key;
-            const signedUrl = await storage.getSignedReadUrl(key, 300);
-            const response = await fetch(signedUrl);
-            if (!response.ok) continue;
+            const result = await metadata.getAssetById(assetId, "thumbnail");
+            if (!/^image\/(png|jpeg|webp|gif|avif)$/i.test(result.asset.mime_type)) continue;
+            let response = await fetch(result.signedUrl);
+            // Refresh the short-lived URL once if it has expired.
+            if ([401, 403, 410].includes(response.status)) {
+              const refreshed = await metadata.getAssetById(assetId, "thumbnail");
+              response = await fetch(refreshed.signedUrl);
+            }
+            if (!response.ok) { unavailable.push(assetId); continue; }
             const blob = await response.blob();
-            const file = new File([blob], asset.original_name, { type: blob.type || asset.mime_type });
+            const file = new File([blob], result.asset.original_name, { type: blob.type || result.asset.mime_type });
             const preview = await readImageFileAsDataUrl(file);
             if (preview) recovered.set(assetId, preview);
+            else unavailable.push(assetId);
           } catch {
-            // A missing/deleted cloud object should not prevent the local document opening.
+            unavailable.push(assetId);
+            // Missing, deleted, or inaccessible cloud assets must not prevent the document from opening.
           }
         }
 
@@ -498,7 +499,11 @@ export function PortfolioStudio({
             })),
           };
         });
-        setStatusMessage("Recovered missing cloud image previews");
+        setStatusMessage(
+          unavailable.length > 0
+            ? "Recovered " + recovered.size + " of " + referenced.size + " cloud previews · " + unavailable.length + " unavailable"
+            : "Recovered " + recovered.size + " cloud image preview" + (recovered.size === 1 ? "" : "s"),
+        );
       } catch {
         cloudRecoveryRunsRef.current.delete(runKey);
         // Keep the document usable; the user can still browse and re-import from Cloud Library.
