@@ -121,6 +121,7 @@ export class CloudflareR2Storage implements PortfolioObjectStorage {
     fileName: string;
     contentType: string;
     sizeBytes: number;
+    fingerprint: string;
   }): Promise<{ objectKey: string; uploadId: string; partSizeBytes: number }> {
     return this.request<{ objectKey: string; uploadId: string; partSizeBytes: number }>({
       action: "initiateMultipart",
@@ -145,7 +146,8 @@ export class CloudflareR2Storage implements PortfolioObjectStorage {
     objectKey: string;
     uploadId: string;
     expectedSizeBytes: number;
-    parts: Array<{ partNumber: number; etag: string }>;
+    expectedFingerprint: string;
+    parts: Array<{ partNumber: number; etag: string; sha256: string }>;
   }): Promise<StorageObjectMetadata> {
     const result = await this.request<{
       objectKey: string;
@@ -153,6 +155,26 @@ export class CloudflareR2Storage implements PortfolioObjectStorage {
       etag?: string | null;
       contentType?: string | null;
     }>({ action: "completeMultipart", ...input });
+    return {
+      key: result.objectKey,
+      sizeBytes: result.sizeBytes,
+      ...(result.etag !== undefined ? { etag: result.etag } : {}),
+      ...(result.contentType !== undefined ? { contentType: result.contentType } : {}),
+    };
+  }
+
+  async verifyMultipartObject(input: {
+    assetId: string;
+    objectKey: string;
+    expectedSizeBytes: number;
+    expectedFingerprint: string;
+  }): Promise<StorageObjectMetadata> {
+    const result = await this.request<{
+      objectKey: string;
+      sizeBytes: number;
+      etag?: string | null;
+      contentType?: string | null;
+    }>({ action: "verifyMultipartObject", ...input });
     return {
       key: result.objectKey,
       sizeBytes: result.sizeBytes,
