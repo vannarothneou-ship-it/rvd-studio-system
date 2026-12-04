@@ -1,0 +1,59 @@
+# Portfolio Library Architecture
+
+## Storage boundary
+
+- Supabase PostgreSQL owns portfolio metadata, classifications, relationships, deck documents, and export records.
+- Cloudflare R2 owns original media and generated derivatives. R2 buckets remain private.
+- Browser code never receives R2 access keys, the Supabase service-role key, or permanent public object URLs.
+- The existing Supabase attachment flow remains the storage path for legacy application attachments until a separately tested migration is approved.
+- The existing Dexie database remains the local application/offline layer. The legacy `rv-design-media-v1` and `pfstudio` databases must be treated as migration sources and must not be cleared during upload or migration.
+
+## Object key convention
+
+Use user-scoped opaque paths; do not put client names or sensitive project names in object keys.
+
+```text
+<user-uuid>/assets/<asset-uuid>/original/<safe-filename>
+<user-uuid>/assets/<asset-uuid>/preview/<variant>.webp
+<user-uuid>/assets/<asset-uuid>/thumbnail/<variant>.webp
+<user-uuid>/decks/<deck-uuid>/exports/<export-uuid>.pdf
+```
+
+All keys are generated server-side. The server must derive the user UUID from a validated Supabase bearer token, not from a client-supplied user ID. Before issuing a signed URL it must validate MIME type, file size, asset ID, operation, and ownership. Signed URLs are short-lived and scoped to one object and one HTTP method.
+
+## Upload lifecycle
+
+1. Client validates the file and computes SHA-256 where practical.
+2. Authenticated request obtains a short-lived signed PUT URL and a server-generated object key.
+3. Browser uploads bytes directly to R2; large uploads use multipart upload with resumable part state.
+4. A completion request performs an authenticated object HEAD and compares size and content metadata with the upload intent.
+5. Client inserts or updates metadata through Supabase using the user's JWT and RLS.
+6. Processing jobs generate previews and thumbnails; original objects are immutable.
+7. Asset is marked ready only after derivatives and metadata are verified.
+
+A failed upload must remain in a recoverable pending/failed state. Cleanup is a separate explicit operation and must never delete a source original as a side effect of deleting a deck, collection, case study, or derivative.
+
+## Metadata model
+
+The additive migration `20261204_0001_portfolio_library.sql` creates user-owned normalized tables for assets, categories, tags, case studies, collections, decks, and exports. PDF pages are child asset records linked to their source PDF by `source_asset_id` and `page_number`. Large binaries are never stored in JSONB.
+
+The unique per-user SHA-256 index is the duplicate guard for original files. The application should catch unique conflicts and offer reuse of the existing asset rather than creating a second R2 object.
+
+## Privacy defaults
+
+New assets default to private, permission unknown, draft, and not featured. Deck generation excludes private, restricted, and unapproved work unless the owner explicitly selects an item and confirms its intended client use. Explicit selection must not silently change the asset's publication or permission metadata.
+
+## Required server configuration
+
+Set these as server-side environment variables (never prefix with `VITE_`):
+
+- `R2_ACCOUNT_ID`
+- `R2_ACCESS_KEY_ID`
+- `R2_SECRET_ACCESS_KEY`
+- `R2_BUCKET_NAME`
+- `R2_S3_ENDPOINT` (optional override; default is the account's Cloudflare R2 S3 endpoint)
+- `R2_SIGNED_URL_TTL_SECONDS` (optional, bounded by server policy)
+
+The R2 bucket must have CORS rules for the deployed application origin, `PUT`, `GET`, `HEAD`, and required headers. Keep the bucket private; do not enable public bucket access for the portfolio.
+
+Until credentials and bucket configuration are supplied, the application must report R2 as not configured and must not claim that an upload has synchronized to cloud storage.
