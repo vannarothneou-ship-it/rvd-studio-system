@@ -99,6 +99,35 @@ function assertDocumentIdentity(
   }
 }
 
+function assertPersistedRelationships(
+  record: PortfolioDocumentRecord,
+  expected: Array<{ assetId: string; role?: string; caption?: string }>,
+): void {
+  const actual = record.assets ?? [];
+  if (actual.length !== expected.length) {
+    throw new LegacyCaseStudyMigrationError(
+      "The persisted media relationship count does not match the prepared document.",
+      "document-verification-failed",
+    );
+  }
+  for (let index = 0; index < expected.length; index += 1) {
+    const wanted = expected[index]!;
+    const found = actual[index];
+    if (
+      !found ||
+      found.asset_id !== wanted.assetId ||
+      found.role !== (wanted.role || "gallery") ||
+      found.caption !== (wanted.caption || "") ||
+      found.sort_order !== index
+    ) {
+      throw new LegacyCaseStudyMigrationError(
+        "A persisted media relationship does not match its asset, role, caption, or order.",
+        "document-verification-failed",
+      );
+    }
+  }
+}
+
 async function verifyCloudAsset(
   metadata: MigrationDependencies["metadata"],
   assetId: string,
@@ -207,9 +236,20 @@ export async function migrateLegacyCaseStudyToCloud(options: {
     await verifyCloudAsset(dependencies.metadata, assetId, fetcher);
   }
 
-  const existing = await dependencies.documents.findCaseStudyByItemKey(itemKey);
-  if (existing) {
+  const existingMatch = await dependencies.documents.findCaseStudyByItemKey(itemKey);
+  if (existingMatch) {
+    let existing: PortfolioDocumentRecord;
+    try {
+      existing = await dependencies.documents.getCaseStudy(existingMatch.id);
+    } catch (error) {
+      throw new LegacyCaseStudyMigrationError(
+        "An existing case study was found but could not be reopened for relationship verification: " +
+          (error instanceof Error ? error.message : "Unknown fetch-back error"),
+        "document-verification-failed",
+      );
+    }
     assertDocumentIdentity(existing, ownerId, itemKey);
+    assertPersistedRelationships(existing, prepared.assets);
     if (
       existing.document_data["source"] !== item.source ||
       existing.document_data["itemId"] !== item.id
@@ -310,6 +350,7 @@ export async function migrateLegacyCaseStudyToCloud(options: {
   }
   try {
     assertDocumentIdentity(reopened, ownerId, itemKey);
+    assertPersistedRelationships(reopened, prepared.assets);
     const reopenedAssetIds = collectCloudAssetIds(reopened.document_data);
     const allRelationshipsPersisted = assetIds.every((id) => reopenedAssetIds.has(id));
     if (
