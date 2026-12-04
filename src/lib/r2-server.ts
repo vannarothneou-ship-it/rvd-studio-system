@@ -32,6 +32,7 @@ const requestSchema = z.discriminatedUnion("action", [
     contentType: z.string().trim().toLowerCase().min(3).max(160),
     sizeBytes: z.number().int().min(MULTIPART_MIN_FILE_SIZE).max(MAX_FILE_BYTES),
     fingerprint: z.string().regex(/^[a-f0-9]{64}$/i),
+    sessionId: z.string().uuid(),
   }),
   z.object({
     action: z.literal("signMultipartPart"),
@@ -47,6 +48,7 @@ const requestSchema = z.discriminatedUnion("action", [
     uploadId: z.string().min(1).max(2048),
     expectedSizeBytes: z.number().int().min(MULTIPART_MIN_FILE_SIZE).max(MAX_FILE_BYTES),
     expectedFingerprint: z.string().regex(/^[a-f0-9]{64}$/i),
+    expectedSessionId: z.string().uuid(),
     parts: z.array(z.object({ partNumber: z.number().int().min(1).max(10000), etag: z.string().min(1).max(256) })).min(1).max(10000),
   }),
   z.object({
@@ -55,6 +57,7 @@ const requestSchema = z.discriminatedUnion("action", [
     objectKey: z.string().min(10).max(700),
     expectedSizeBytes: z.number().int().min(MULTIPART_MIN_FILE_SIZE).max(MAX_FILE_BYTES),
     expectedFingerprint: z.string().regex(/^[a-f0-9]{64}$/i),
+    expectedSessionId: z.string().uuid(),
   }),
   z.object({
     action: z.literal("abortMultipart"),
@@ -280,6 +283,7 @@ export async function handleR2Request(request: Request, env?: unknown): Promise<
       const metadataHeaders = {
         "x-amz-meta-rv-fingerprint": data.fingerprint,
         "x-amz-meta-rv-asset-id": data.assetId,
+        "x-amz-meta-rv-upload-session": data.sessionId,
       };
       const initiateUrl = await presign(cfg, "POST", key, 120, data.contentType, metadataHeaders, { uploads: "" });
       const initiated = await fetch(initiateUrl, {
@@ -318,7 +322,8 @@ export async function handleR2Request(request: Request, env?: unknown): Promise<
       const actualSize = Number(head.headers.get("content-length") || 0);
       if (actualSize !== data.expectedSizeBytes) return json({ ok: false, error: "Multipart object size does not match the upload intent.", actualSizeBytes: actualSize }, 409);
       if (head.headers.get("x-amz-meta-rv-fingerprint") !== data.expectedFingerprint
-        || head.headers.get("x-amz-meta-rv-asset-id") !== data.assetId) {
+        || head.headers.get("x-amz-meta-rv-asset-id") !== data.assetId
+        || head.headers.get("x-amz-meta-rv-upload-session") !== data.expectedSessionId) {
         return json({ ok: false, error: "Completed multipart object metadata does not match this upload session." }, 409);
       }
       return json({ ok: true, verified: true, objectKey: data.objectKey, sizeBytes: actualSize, etag: head.headers.get("etag")?.replace(/^"|"$/g, "") ?? null, contentType: head.headers.get("content-type") });
