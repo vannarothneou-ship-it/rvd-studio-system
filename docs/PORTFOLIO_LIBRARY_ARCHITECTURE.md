@@ -69,3 +69,12 @@ The branch now includes `src/lib/r2-server.ts`, `src/lib/r2-client.ts`, `src/lib
 The branch now includes `src/lib/portfolio-metadata-server.ts` and `src/lib/portfolio-metadata.ts`. The API supports owner-scoped asset listing, creation, and metadata updates. It verifies the Supabase access token, forwards the user's JWT to PostgREST so database RLS remains the authorization boundary, assigns `user_id` server-side, bounds request bodies, and rejects R2 object keys outside the authenticated user's asset namespace. Asset defaults remain private, permission unknown, and draft. The API does not delete R2 objects when metadata changes.
 
 The typed client is available but is not yet wired into the Portfolio Studio upload/import UI. Apply `20261204_0001_portfolio_library.sql` in Supabase before using these metadata actions. The endpoint is additive and does not change the ledger snapshot sync path.
+
+
+## Implementation status (Phase D — Portfolio Studio upload integration)
+
+Portfolio Studio now uses the R2 upload pipeline when the owner has an active in-memory Supabase session and R2 is configured. Original bytes upload directly from the browser to a short-lived signed R2 URL. The server verifies the stored byte count with HEAD before the metadata API creates a private, draft asset record. The editor continues to use its local IndexedDB media cache for responsive editing; standalone deck images are now prepared as optimized local copies instead of embedding the full source image as the editor working copy.
+
+The toolbar shows per-file upload progress. Direct PUT uploads retry once with a fresh signed URL. If R2 verification succeeds but the metadata API is unavailable, the metadata payload is retained in a local retry queue (no access token is stored there) and the toolbar offers a metadata retry action. Metadata inserts use the stable asset UUID as an idempotency key, so retrying an uncertain request does not create duplicate records.
+
+The R2 original upload supports files up to 250 MiB. The current local editor processing path remains capped at 15 MiB; larger files can be preserved in the cloud library but are not attached to the current canvas/editor session. R2 must be configured and the Supabase migration applied for this cloud workflow to activate. Without those prerequisites, the existing local workflow remains available.
