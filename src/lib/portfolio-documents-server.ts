@@ -33,6 +33,7 @@ const actionSchema = z.discriminatedUnion("action", [
   }),
   z.object({ action: z.literal("listCaseStudies"), limit: z.number().int().min(1).max(100).default(50), offset: z.number().int().min(0).max(100000).default(0) }),
   z.object({ action: z.literal("getCaseStudy"), id: uuid }),
+  z.object({ action: z.literal("findCaseStudyByItemKey"), itemKey: z.string().trim().min(1).max(200) }),
   z.object({
     action: z.literal("saveCaseStudy"),
     id: uuid.nullable().optional(),
@@ -173,6 +174,20 @@ export async function handlePortfolioDocumentsRequest(request: Request, env?: un
       const rows = Array.isArray(result.data) ? result.data : [];
       if (!rows[0]) return reply({ ok: false, error: "Portfolio document was not found." }, 404);
       return reply({ ok: true, data: rows[0] });
+    }
+
+    if (data.action === "findCaseStudyByItemKey") {
+      const params = new URLSearchParams({
+        select: "*",
+        user_id: "eq." + user.id,
+        "document_data->>itemKey": "eq." + data.itemKey,
+        order: "updated_at.desc,id.desc",
+        limit: "1",
+      });
+      const result = await call(supabaseUrl + "/rest/v1/rv_portfolio_case_studies?" + params.toString());
+      if (!result.response.ok) return reply({ ok: false, error: "Could not find the cloud case study." }, 502);
+      const rows = Array.isArray(result.data) ? result.data : [];
+      return reply({ ok: true, data: rows[0] ?? null });
     }
 
     if (data.action === "saveDeck") {

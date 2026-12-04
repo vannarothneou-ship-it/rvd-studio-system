@@ -3,6 +3,7 @@ import {
   buildCaseStudyStudioSnapshot,
   buildSocialCaptionFromSnapshot,
   snapshotToCaseStudyDoc,
+  prepareCloudCaseStudyDocument,
 } from "./case-study-adapter";
 import type { DB, DesignMedia } from "@/lib/domain/types";
 import { migrateAndValidateDB, type ShowcaseWorkItem } from "@/lib/store";
@@ -70,6 +71,67 @@ describe("case-study-adapter", () => {
       db,
     });
     expect(second.snapshot.pages.length).toBe(snapshot.pages.length);
+  });
+
+  it("serializes case studies with stable cloud asset IDs and defers local-only media", async () => {
+    const cloudAssetId = "550e8400-e29b-41d4-a716-446655440000";
+    const cloudMedia = sampleMedia.map((media) => ({ ...media, cloudAssetId }));
+    const cloudItem = { ...sampleItem, media: cloudMedia };
+    const db: DB = migrateAndValidateDB({});
+    const { snapshot } = await buildCaseStudyStudioSnapshot({
+      item: cloudItem,
+      mediaList: cloudMedia,
+      db,
+    });
+    expect(snapshot.lib[0]?.cloudAssetId).toBe(cloudAssetId);
+
+    const withImage = {
+      ...snapshot,
+      pages: snapshot.pages.map((page, index) => index === 0 ? {
+        ...page,
+        blocks: [...page.blocks, {
+          id: "cloud-image",
+          k: "img" as const,
+          g: { L: [0, 0, 4, 4] as [number, number, number, number] },
+          src: snapshot.lib[0]!.src,
+          cloudAssetId,
+        }],
+      } : page),
+    };
+    const doc = snapshotToCaseStudyDoc({
+      snapshot: withImage,
+      item: cloudItem,
+      mediaList: cloudMedia,
+      ownerName: "RothVan",
+    });
+    const prepared = prepareCloudCaseStudyDocument(withImage, doc);
+    expect(prepared).not.toBeNull();
+    expect(prepared?.assets).toEqual([
+      expect.objectContaining({ assetId: cloudAssetId, role: "cover" }),
+    ]);
+    expect(prepared?.documentVersion).toBe(1);
+    expect(prepareCloudCaseStudyDocument(withImage, {
+      ...doc,
+      cloudDocumentId: "650e8400-e29b-41d4-a716-446655440000",
+      cloudDocumentVersion: 4,
+    })?.documentVersion).toBe(5);
+    const serialized = JSON.stringify(prepared?.documentData);
+    expect(serialized).not.toContain("data:image");
+    expect(serialized).not.toContain("blob:");
+    expect(serialized).toContain(cloudAssetId);
+
+    const localOnly = await buildCaseStudyStudioSnapshot({
+      item: sampleItem,
+      mediaList: sampleMedia,
+      db,
+    });
+    const localDoc = snapshotToCaseStudyDoc({
+      snapshot: localOnly.snapshot,
+      item: sampleItem,
+      mediaList: sampleMedia,
+      ownerName: "RothVan",
+    });
+    expect(prepareCloudCaseStudyDocument(localOnly.snapshot, localDoc)).toBeNull();
   });
 
   it("generates social captions cleanly from snapshot blocks", async () => {

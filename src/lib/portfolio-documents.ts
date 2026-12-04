@@ -91,6 +91,10 @@ export class PortfolioDocumentsClient {
     return this.request({ action: "getCaseStudy", id });
   }
 
+  async findCaseStudyByItemKey(itemKey: string): Promise<PortfolioDocumentRecord | null> {
+    return this.request({ action: "findCaseStudyByItemKey", itemKey });
+  }
+
   async saveCaseStudy(input: {
     id?: string | null;
     slug: string;

@@ -70,6 +70,7 @@ import {
   buildCaseStudyStudioSnapshot,
   buildSocialCaptionFromSnapshot,
   snapshotToCaseStudyDoc,
+  prepareCloudCaseStudyDocument,
 } from "@/lib/portfolio-studio/case-study-adapter";
 import {
   exportPortfolioPdf,
@@ -411,18 +412,78 @@ export function PortfolioStudio({
     };
 
     if (targetItem) {
-      void buildCaseStudyStudioSnapshot({
-        item: targetItem,
-        existingDoc: targetDoc,
-        mediaList: targetItem.media,
-        db: currentDb,
-      }).then(({ snapshot: projectSnap }) => {
+      void (async () => {
+        let documentToHydrate = targetDoc;
+        if (!documentToHydrate && await isPortfolioCloudConfigured()) {
+          try {
+            const documents = new PortfolioDocumentsClient(async () => getSupabaseSession()?.accessToken ?? null);
+            const remote = await documents.findCaseStudyByItemKey(
+              [targetItem.source, targetItem.id].join(":"),
+            );
+            const data = remote?.document_data;
+            const remoteSnapshot = data?.["studioSnapshot"];
+            if (
+              remote &&
+              data &&
+              remoteSnapshot &&
+              typeof remoteSnapshot === "object" &&
+              !Array.isArray(remoteSnapshot) &&
+              Array.isArray((remoteSnapshot as Partial<PortfolioProjectSnapshot>).pages)
+            ) {
+              const theme = data["theme"] === "paper" || data["theme"] === "slate" ? data["theme"] : "obsidian";
+              const allowedAspects = ["sheet", "social-4x5", "square-1x1", "slide-16x9", "story-9x16"];
+              const aspect = typeof data["aspect"] === "string" && allowedAspects.includes(data["aspect"])
+                ? data["aspect"] as CaseStudyDoc["aspect"]
+                : "slide-16x9";
+              documentToHydrate = {
+                id: caseStudyKey(targetItem.source, targetItem.id),
+                itemId: targetItem.id,
+                source: targetItem.source,
+                title: typeof data["title"] === "string" ? data["title"] : targetItem.title,
+                subtitle: typeof data["subtitle"] === "string" ? data["subtitle"] : "",
+                projectGroup: typeof data["projectGroup"] === "string" ? data["projectGroup"] : targetItem.projectGroup,
+                designType: typeof data["designType"] === "string" ? data["designType"] : targetItem.designType,
+                preparedBy: typeof data["preparedBy"] === "string" ? data["preparedBy"] : "",
+                theme,
+                aspect,
+                blocks: [],
+                pages: [],
+                showFooter: data["showFooter"] !== false,
+                studioSnapshot: remoteSnapshot,
+                cloudDocumentId: remote.id,
+                cloudDocumentVersion: remote.document_version,
+                updatedAt: remote.updated_at,
+              };
+            }
+          } catch {
+            // Keep the local/auto-built case-study path usable when cloud lookup is unavailable.
+          }
+        }
+
+        const { snapshot: projectSnap } = await buildCaseStudyStudioSnapshot({
+          item: targetItem,
+          existingDoc: documentToHydrate,
+          mediaList: targetItem.media,
+          db: currentDb,
+        });
+        if (!targetDoc && documentToHydrate?.cloudDocumentId) {
+          const recoveredDoc = snapshotToCaseStudyDoc({
+            snapshot: projectSnap,
+            item: targetItem,
+            existingDoc: documentToHydrate,
+            mediaList: targetItem.media,
+            ownerName: projectContext?.ownerName || currentDb.settings.ownerName,
+          });
+          setDB((current) => saveCaseStudy(current, recoveredDoc));
+        }
         finishHydration(
           projectSnap,
           [...targetItem.media],
-          targetDoc ? "Loaded saved case study" : "Prepared case study",
+          documentToHydrate?.cloudDocumentId
+            ? "Loaded cloud case study"
+            : targetDoc ? "Loaded saved case study" : "Prepared case study",
         );
-      });
+      })();
     } else {
       void (async () => {
         const localSaved = await loadPortfolioStudioState();
@@ -803,10 +864,59 @@ export function PortfolioStudio({
                 };
           return saveCaseStudy(withMedia, doc);
         });
+      }
+
+      let saveMessage = "Case study saved locally";
+      if (await isPortfolioCloudConfigured()) {
+        const prepared = prepareCloudCaseStudyDocument(snapshot, doc);
+        if (!prepared) {
+          saveMessage = "Saved on this device · upload local-only media before cloud sync";
+        } else {
+          try {
+            const documents = new PortfolioDocumentsClient(async () => getSupabaseSession()?.accessToken ?? null);
+            const cloudId = await documents.saveCaseStudy({
+              id: prepared.id,
+              slug: prepared.slug,
+              title: prepared.title,
+              description: prepared.description,
+              summary: prepared.summary,
+              projectId: null,
+              clientId: null,
+              featuredAssetId: prepared.featuredAssetId,
+              permissionStatus: "unknown",
+              publicationStatus: "draft",
+              documentVersion: prepared.documentVersion,
+              documentData: prepared.documentData,
+              assets: prepared.assets,
+            });
+            const key = caseStudyKey(doc.source, doc.itemId);
+            setDB((current) => {
+              const savedDoc = current.caseStudies?.[key] ?? doc;
+              return {
+                ...current,
+                caseStudies: {
+                  ...(current.caseStudies ?? {}),
+                  [key]: { ...savedDoc, cloudDocumentId: cloudId, cloudDocumentVersion: prepared.documentVersion },
+                },
+              };
+            });
+            saveMessage = "Saved locally and synced to Cloud Library";
+          } catch {
+            saveMessage = "Case study saved locally · cloud sync needs attention";
+            toast.error("Case study saved locally, but Cloud Library sync failed.");
+          }
+        }
+      }
+
+      setIsDirty(false);
+      setStatusMessage(saveMessage);
+      if (saveMessage === "Saved locally and synced to Cloud Library") {
+        toast.success(`Saved case study for ${activeItem.title}`);
+      } else if (saveMessage.startsWith("Saved on this device")) {
+        toast("Case study saved locally. Upload its remaining local images to sync it.");
+      } else if (saveMessage === "Case study saved locally") {
         toast.success(`Saved case study for ${activeItem.title}`);
       }
-      setIsDirty(false);
-      setStatusMessage("Case study saved");
       return;
     }
 

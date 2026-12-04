@@ -53,6 +53,7 @@ const THEME_TO_PRESET: Record<CaseStudyTheme, string> = {
 function convertBlockListToGridPage(
   blocks: CaseStudyBlock[],
   imageUrlByMediaId: Map<string, string>,
+  cloudAssetIdByMediaId: Map<string, string>,
 ): PortfolioBlock[] {
   const out: PortfolioBlock[] = [];
   let yL = 0;
@@ -186,6 +187,7 @@ function convertBlockListToGridPage(
           P: [0, Math.min(11, Math.max(8, yP)), 12, 7.2],
         },
         ...(src ? { src } : {}),
+        ...(mid && cloudAssetIdByMediaId.get(mid) ? { cloudAssetId: cloudAssetIdByMediaId.get(mid) } : {}),
         ...(b.imageFit === "contain" ? { fit: true } : {}),
         ...(b.imageZoom && b.imageZoom !== 1
           ? { zoom: Math.round(b.imageZoom * 100) }
@@ -207,12 +209,14 @@ function convertBlockListToGridPage(
           k: "img",
           g: { L: [14.5, gYL, 9.5, 5.8], P: [0, gYP, 6, 6] },
           ...(src0 ? { src: src0 } : {}),
+          ...(ids[0] && cloudAssetIdByMediaId.get(ids[0]) ? { cloudAssetId: cloudAssetIdByMediaId.get(ids[0]) } : {}),
         },
         {
           id: uid6(),
           k: "img",
           g: { L: [14.5, gYL + 6.1, 9.5, 5.9], P: [6, gYP, 6, 6] },
           ...(src1 ? { src: src1 } : {}),
+          ...(ids[1] && cloudAssetIdByMediaId.get(ids[1]) ? { cloudAssetId: cloudAssetIdByMediaId.get(ids[1]) } : {}),
         },
       );
       yP += 6.2;
@@ -237,6 +241,9 @@ export async function buildCaseStudyStudioSnapshot(options: {
 }> {
   const { item, existingDoc, mediaList, db } = options;
   const resolvedUrlMap = new Map<string, string>();
+  const cloudAssetIdByMediaId = new Map<string, string>(
+    mediaList.filter((media) => media.cloudAssetId).map((media): [string, string] => [media.id, media.cloudAssetId!]),
+  );
   const lib: PortfolioImageAsset[] = [];
 
   for (const m of mediaList) {
@@ -249,6 +256,7 @@ export async function buildCaseStudyStudioSnapshot(options: {
         src: blobUrl,
         label: m.name.replace(/\.[^.]+$/, ""),
         source: "studio",
+        ...(m.cloudAssetId ? { cloudAssetId: m.cloudAssetId } : {}),
       });
     }
   }
@@ -277,8 +285,16 @@ export async function buildCaseStudyStudioSnapshot(options: {
     const savedLibById = new Map((saved.lib ?? []).map((a) => [a.id, a]));
     const mergedLib: PortfolioImageAsset[] = [...lib];
     for (const asset of saved.lib ?? []) {
-      if (!mergedLib.some((x) => x.id === asset.id || x.src === asset.src)) {
+      const existingIndex = mergedLib.findIndex((x) => x.id === asset.id || (asset.src && x.src === asset.src));
+      if (existingIndex < 0) {
         mergedLib.push(asset);
+      } else {
+        const current = mergedLib[existingIndex]!;
+        mergedLib[existingIndex] = {
+          ...asset,
+          ...current,
+          cloudAssetId: current.cloudAssetId || asset.cloudAssetId,
+        };
       }
     }
     const mergedUrlById = new Map(mergedLib.map((a) => [a.id, a.src]));
@@ -317,7 +333,7 @@ export async function buildCaseStudyStudioSnapshot(options: {
       : [{ id: uid(), title: "Page 1", blocks: sourceDoc.blocks }];
 
   const gridPages: PortfolioPage[] = docPages.map((pg) => {
-    const blocks = convertBlockListToGridPage(pg.blocks, resolvedUrlMap);
+    const blocks = convertBlockListToGridPage(pg.blocks, resolvedUrlMap, cloudAssetIdByMediaId);
     // Ensure at least one clean hero showcase page if empty
     if (blocks.length === 0) {
       return {
@@ -341,6 +357,7 @@ export async function buildCaseStudyStudioSnapshot(options: {
             k: "img",
             g: { L: [13, 0, 11, 12], P: [0, 4, 12, 9] },
             ...(lib[0]?.src ? { src: lib[0].src } : {}),
+            ...(lib[0]?.cloudAssetId ? { cloudAssetId: lib[0].cloudAssetId } : {}),
           },
         ],
       };
@@ -395,8 +412,10 @@ export function snapshotToCaseStudyDoc(options: {
 
   const srcToMediaId = new Map<string, string>();
   const srcToAssetId = new Map<string, string>();
+  const srcToCloudAssetId = new Map<string, string>();
   for (const a of snapshot.lib) {
     srcToAssetId.set(a.src, a.id);
+    if (a.cloudAssetId) srcToCloudAssetId.set(a.src, a.cloudAssetId);
     if (a.id.startsWith("rv-")) {
       srcToMediaId.set(a.src, a.id.slice(3));
     }
@@ -453,12 +472,16 @@ export function snapshotToCaseStudyDoc(options: {
     ...snapshot,
     st: { ...BASE_STYLE, ...snapshot.st },
     lib: snapshot.lib.map((a) =>
-      a.id.startsWith("rv-") ? { ...a, src: "" } : a,
+      a.cloudAssetId || a.id.startsWith("rv-") ? { ...a, src: "" } : a,
     ),
     pages: snapshot.pages.map((pg) => ({
       ...pg,
       blocks: pg.blocks.map((b) => {
         if (b.k !== "img" || !b.src) return b;
+        const cloudAssetId = b.cloudAssetId || srcToCloudAssetId.get(b.src);
+        if (cloudAssetId) {
+          return { ...b, src: "", cloudAssetId };
+        }
         const assetId = srcToAssetId.get(b.src);
         if (assetId && assetId.startsWith("rv-")) {
           return { ...b, src: assetId };
@@ -486,7 +509,114 @@ export function snapshotToCaseStudyDoc(options: {
     blocks: legacyPages[0]?.blocks ?? [],
     pages: legacyPages,
     studioSnapshot: leanSnapshot,
+    ...(existingDoc?.cloudDocumentId ? { cloudDocumentId: existingDoc.cloudDocumentId } : {}),
+    ...(existingDoc?.cloudDocumentVersion ? { cloudDocumentVersion: existingDoc.cloudDocumentVersion } : {}),
     updatedAt: new Date().toISOString(),
+  };
+}
+
+
+/**
+ * Prepare a case study for durable cloud storage. Only stable asset UUIDs are
+ * serialized; local previews, blob/data URLs and local-only media defer sync.
+ */
+export function prepareCloudCaseStudyDocument(
+  snapshot: PortfolioProjectSnapshot,
+  doc: CaseStudyDoc,
+): {
+  id: string | null;
+  documentVersion: number;
+  slug: string;
+  title: string;
+  description: string;
+  summary: string;
+  featuredAssetId: string | null;
+  documentData: Record<string, unknown>;
+  assets: Array<{ assetId: string; role: "cover" | "hero" | "gallery"; caption: string }>;
+} | null {
+  const cloudAssetIdBySrc = new Map<string, string>(
+    snapshot.lib.filter((asset) => asset.cloudAssetId && asset.src).map((asset): [string, string] => [asset.src, asset.cloudAssetId!]),
+  );
+  const relationships = new Map<string, { assetId: string; role: "cover" | "hero" | "gallery"; caption: string }>();
+  let hasLocalOnlyMedia = false;
+
+  for (const asset of snapshot.lib) {
+    if (asset.cloudAssetId) {
+      relationships.set(asset.cloudAssetId, {
+        assetId: asset.cloudAssetId,
+        role: relationships.size === 0 ? "cover" : "gallery",
+        caption: asset.label || "",
+      });
+    } else if (asset.src) {
+      hasLocalOnlyMedia = true;
+    }
+  }
+
+  const pages = snapshot.pages.map((page) => ({
+    ...page,
+    blocks: page.blocks.map((block) => {
+      if (block.k !== "img") return block;
+      const cloudAssetId = block.cloudAssetId || (block.src ? cloudAssetIdBySrc.get(block.src) : undefined);
+      if (block.src && !cloudAssetId) hasLocalOnlyMedia = true;
+      if (!cloudAssetId) {
+        const { src: _localPreview, ...stableBlock } = block;
+        return stableBlock;
+      }
+      if (!relationships.has(cloudAssetId)) {
+        relationships.set(cloudAssetId, {
+          assetId: cloudAssetId,
+          role: relationships.size === 0 ? "cover" : "gallery",
+          caption: "",
+        });
+      }
+      const { src: _temporaryPreview, ...stableBlock } = block;
+      return { ...stableBlock, cloudAssetId };
+    }),
+  }));
+
+  if (hasLocalOnlyMedia || (snapshot.st.bgm === "image" && snapshot.st.bgSrc)) return null;
+
+  const documentData = {
+    schemaVersion: 1,
+    itemKey: [doc.source, doc.itemId].join(":"),
+    source: doc.source,
+    itemId: doc.itemId,
+    title: doc.title,
+    subtitle: doc.subtitle,
+    projectGroup: doc.projectGroup,
+    designType: doc.designType,
+    preparedBy: doc.preparedBy || "",
+    theme: doc.theme,
+    aspect: doc.aspect,
+    showFooter: doc.showFooter !== false,
+    studioSnapshot: (() => {
+      const { bgSrc: _temporaryBackground, ...stableStyle } = snapshot.st;
+      return {
+        ...snapshot,
+        st: stableStyle,
+        lib: snapshot.lib.map((asset) => ({ ...asset, src: "" })),
+        pages,
+      };
+    })(),
+  };
+  const slugBase = [doc.title, doc.source, doc.itemId].join("-")
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 180)
+    .replace(/-+$/g, "");
+  const assets = Array.from(relationships.values());
+  return {
+    id: doc.cloudDocumentId || null,
+    documentVersion: Math.max(1, (doc.cloudDocumentVersion || 0) + 1),
+    slug: slugBase || ["case-study", doc.source].join("-"),
+    title: doc.title.trim() || "Untitled case study",
+    description: doc.subtitle || "",
+    summary: doc.subtitle || "",
+    featuredAssetId: assets[0]?.assetId || null,
+    documentData,
+    assets,
   };
 }
 
