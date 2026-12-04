@@ -177,6 +177,8 @@ export async function handlePortfolioMetadataRequest(request: Request, env?: unk
         }
       }
       method = "POST";
+      url += "?on_conflict=id";
+      headers.prefer = "resolution=merge-duplicates,return=representation";
       body = JSON.stringify(toDatabaseAsset(parsed.data.asset, user.id));
     } else {
       method = "PATCH";
