@@ -480,6 +480,7 @@ export async function migrateLocalPortfolioInventory(
           assetId: asset.id,
           sha256: prior.metadata.sha256,
           sizeBytes: item.sizeBytes,
+          objectKey: prior.objectKey,
         });
         await options.onVerified?.(item, asset.id);
         result.verified += 1;
@@ -560,16 +561,33 @@ export async function migrateLocalPortfolioInventory(
       options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "verified" });
     } catch (error) {
       const message = error instanceof Error ? error.message : "Local media migration failed.";
-      await saveLocalMigrationCheckpoint({
-        key: item.key,
-        source: item.source,
-        sourceId: item.sourceId,
-        status: "failed",
-        sizeBytes: item.sizeBytes,
-        error: message,
-      });
-      result.failed += 1;
-      options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "failed" });
+      if (prior?.status === "metadata-pending" && prior.metadata && prior.objectKey) {
+        await saveLocalMigrationCheckpoint({
+          key: item.key,
+          source: item.source,
+          sourceId: item.sourceId,
+          status: "metadata-pending",
+          assetId: prior.assetId,
+          sha256: prior.sha256,
+          sizeBytes: prior.sizeBytes,
+          metadata: prior.metadata,
+          objectKey: prior.objectKey,
+          error: message,
+        });
+        result.metadataPending += 1;
+        options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "metadata-pending" });
+      } else {
+        await saveLocalMigrationCheckpoint({
+          key: item.key,
+          source: item.source,
+          sourceId: item.sourceId,
+          status: "failed",
+          sizeBytes: item.sizeBytes,
+          error: message,
+        });
+        result.failed += 1;
+        options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "failed" });
+      }
     }
   }
 
