@@ -367,7 +367,43 @@ export function dataUrlToFile(dataUrl: string, name: string): File {
 }
 
 
-export async function linkLocalPortfolioMigrationAsset(item: LocalMigrationItem, assetId: string): Promise<void> {\n  if (item.source === "studio-media") {\n    setDB((current) => ({\n      ...current,\n      projects: current.projects.map((project) => ({\n        ...project,\n        media: (project.media ?? []).map((media) => media.id === item.sourceId ? { ...media, cloudAssetId: assetId } : media),\n      })),\n      workTasks: (current.workTasks ?? []).map((task) => ({\n        ...task,\n        media: (task.media ?? []).map((media) => media.id === item.sourceId ? { ...media, cloudAssetId: assetId } : media),\n      })),\n      reminders: (current.reminders ?? []).map((reminder) => ({\n        ...reminder,\n        media: (reminder.media ?? []).map((media) => media.id === item.sourceId ? { ...media, cloudAssetId: assetId } : media),\n      })),\n    }));\n    return;\n  }\n\n  const raw = await loadPortfolioStudioState();\n  if (!raw) return;\n  const snapshot = hydrateProjectSnapshot(raw, getDB());\n  const [kind, ...idParts] = item.sourceId.split(":");\n  const sourceId = idParts.join(":");\n  if (kind === "library") {\n    snapshot.lib = snapshot.lib.map((asset) => asset.id === sourceId ? { ...asset, cloudAssetId: assetId } : asset);\n  } else if (kind === "block") {\n    snapshot.pages = snapshot.pages.map((page) => ({\n      ...page,\n      blocks: page.blocks.map((block) => block.id === sourceId && block.k === "img" ? { ...block, cloudAssetId: assetId } : block),\n    }));\n  }\n  await savePortfolioStudioState(snapshot);\n}\n\nexport type LocalMigrationProgress = {
+export async function linkLocalPortfolioMigrationAsset(item: LocalMigrationItem, assetId: string): Promise<void> {
+  if (item.source === "studio-media") {
+    setDB((current) => ({
+      ...current,
+      projects: current.projects.map((project) => ({
+        ...project,
+        media: (project.media ?? []).map((media) => media.id === item.sourceId ? { ...media, cloudAssetId: assetId } : media),
+      })),
+      workTasks: (current.workTasks ?? []).map((task) => ({
+        ...task,
+        media: (task.media ?? []).map((media) => media.id === item.sourceId ? { ...media, cloudAssetId: assetId } : media),
+      })),
+      reminders: (current.reminders ?? []).map((reminder) => ({
+        ...reminder,
+        media: (reminder.media ?? []).map((media) => media.id === item.sourceId ? { ...media, cloudAssetId: assetId } : media),
+      })),
+    }));
+    return;
+  }
+
+  const raw = await loadPortfolioStudioState();
+  if (!raw) return;
+  const snapshot = hydrateProjectSnapshot(raw, getDB());
+  const [kind, ...idParts] = item.sourceId.split(":");
+  const sourceId = idParts.join(":");
+  if (kind === "library") {
+    snapshot.lib = snapshot.lib.map((asset) => asset.id === sourceId ? { ...asset, cloudAssetId: assetId } : asset);
+  } else if (kind === "block") {
+    snapshot.pages = snapshot.pages.map((page) => ({
+      ...page,
+      blocks: page.blocks.map((block) => block.id === sourceId && block.k === "img" ? { ...block, cloudAssetId: assetId } : block),
+    }));
+  }
+  await savePortfolioStudioState(snapshot);
+}
+
+export type LocalMigrationProgress = {
   index: number;
   total: number;
   item: LocalMigrationItem;
@@ -419,6 +455,7 @@ export async function migrateLocalPortfolioInventory(
     const item = inventory.items[index]!;
     const prior = checkpoints.get(item.key);
     if (prior?.status === "verified") {
+      if (prior.assetId) await options.onVerified?.(item, prior.assetId);
       result.skipped += 1;
       options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "skipped" });
       continue;
@@ -444,6 +481,7 @@ export async function migrateLocalPortfolioInventory(
           sha256: prior.metadata.sha256,
           sizeBytes: item.sizeBytes,
         });
+        await options.onVerified?.(item, asset.id);
         result.verified += 1;
         options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "verified" });
         continue;
@@ -473,6 +511,7 @@ export async function migrateLocalPortfolioInventory(
           sizeBytes: file.size,
           objectKey: existing.original_key,
         });
+        await options.onVerified?.(item, existing.id);
         result.verified += 1;
         options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "verified" });
         continue;
@@ -516,6 +555,7 @@ export async function migrateLocalPortfolioInventory(
         sizeBytes: file.size,
         objectKey: uploaded.asset.original_key ?? undefined,
       });
+      await options.onVerified?.(item, uploaded.asset.id);
       result.verified += 1;
       options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "verified" });
     } catch (error) {
