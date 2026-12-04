@@ -569,16 +569,36 @@ export function PortfolioStudio({
 
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     saveTimerRef.current = window.setTimeout(() => {
-      void savePortfolioStudioState(snapshot).then((ok) => {
-        if (ok) {
-          setIsDirty(false);
-          setStatusMessage(
-            `Autosaved · ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`,
-          );
-        } else {
+      void (async () => {
+        const ok = await savePortfolioStudioState(snapshot);
+        if (!ok) {
           setStatusMessage("Autosave unavailable — export JSON backup");
+          return;
         }
-      });
+        setIsDirty(false);
+        setStatusMessage(`Autosaved · ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`);
+        if (!(await isPortfolioCloudConfigured())) return;
+        const prepared = prepareCloudDeckDocument(snapshot);
+        if (!prepared) {
+          setStatusMessage("Saved on this device · upload local-only media before cloud sync");
+          return;
+        }
+        try {
+          const documents = new PortfolioDocumentsClient(async () => getSupabaseSession()?.accessToken ?? null);
+          const cloudId = await documents.saveDeck({
+            id: snapshot.cloudDocumentId ?? null,
+            title: snapshot.info.doctitle.trim() || "RothVan Portfolio Deck",
+            description: snapshot.info.about || "",
+            documentVersion: 1,
+            documentData: prepared.documentData,
+            assets: prepared.assets,
+          });
+          if (cloudId !== snapshot.cloudDocumentId) setSnapshot((current) => ({ ...current, cloudDocumentId: cloudId }));
+          setStatusMessage("Saved locally and synced to Cloud Library");
+        } catch {
+          setStatusMessage("Saved on this device · cloud sync needs attention");
+        }
+      })();
     }, 450);
 
     return () => {
