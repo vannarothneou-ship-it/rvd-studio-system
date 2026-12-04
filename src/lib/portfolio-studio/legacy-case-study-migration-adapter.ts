@@ -238,6 +238,12 @@ export async function migrateLegacyCaseStudyToCloud(options: {
 
   const existingMatch = await dependencies.documents.findCaseStudyByItemKey(itemKey);
   if (existingMatch) {
+    if (existingMatch.user_id !== ownerId) {
+      throw new LegacyCaseStudyMigrationError(
+        "The stable-key lookup returned a document owned by another account.",
+        "ownership-mismatch",
+      );
+    }
     let existing: PortfolioDocumentRecord;
     try {
       existing = await dependencies.documents.getCaseStudy(existingMatch.id);
