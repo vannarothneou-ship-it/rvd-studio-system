@@ -501,6 +501,10 @@ export async function migrateLocalPortfolioInventory(
   if (!session?.accessToken || !session.user.id) {
     throw new Error("Sign in to Cloud Sync before migrating local portfolio media.");
   }
+  const getOwnerScopedToken = async () => {
+    const active = getSupabaseSession();
+    return active?.accessToken && active.user.id === session.user.id ? active.accessToken : null;
+  };
 
   const lockManager = (navigator as Navigator & {
     locks?: {
@@ -526,7 +530,7 @@ export async function migrateLocalPortfolioInventory(
           .filter((checkpoint) => checkpoint.key.startsWith(journalPrefix))
           .map((checkpoint) => [checkpoint.key, checkpoint]),
       );
-      const metadata = new PortfolioMetadataClient(async () => getSupabaseSession()?.accessToken ?? null);
+      const metadata = new PortfolioMetadataClient(getOwnerScopedToken);
       const result: LocalMigrationResult = {
         verified: 0,
         skipped: 0,
@@ -559,7 +563,7 @@ export async function migrateLocalPortfolioInventory(
 
           if (prior?.status === "metadata-pending" && prior.metadata) {
             if (!prior.objectKey) throw new Error("The pending upload has no recorded R2 object key.");
-            const storage = new CloudflareR2Storage(async () => getSupabaseSession()?.accessToken ?? null);
+            const storage = new CloudflareR2Storage(getOwnerScopedToken);
             const object = await storage.headObject(prior.objectKey);
             if (object.sizeBytes !== prior.sizeBytes) {
               throw new Error("The pending R2 object failed its size verification.");
@@ -569,7 +573,7 @@ export async function migrateLocalPortfolioInventory(
               const existing = await metadata.getAssetById(prior.assetId || "", "original");
               if (existing.asset.id !== prior.assetId) throw new Error("Asset metadata identity mismatch.");
             } catch {
-              const saved = await retryPortfolioMetadataSave(prior.metadata);
+              const saved = await retryPortfolioMetadataSave(prior.metadata, session.user.id);
               assetId = saved.id;
             }
             if (!assetId) throw new Error("The pending upload has no stable asset ID.");
@@ -608,7 +612,7 @@ export async function migrateLocalPortfolioInventory(
             if (existing.size_bytes !== file.size || !existing.original_key) {
               throw new Error("A matching SHA-256 record has inconsistent size or no original object key; migration was stopped to avoid unsafe reuse.");
             }
-            const storage = new CloudflareR2Storage(async () => getSupabaseSession()?.accessToken ?? null);
+            const storage = new CloudflareR2Storage(getOwnerScopedToken);
             const object = await storage.headObject(existing.original_key);
             if (object.sizeBytes !== file.size) {
               throw new Error("The matching R2 object is missing or has an unexpected size.");
@@ -668,7 +672,7 @@ export async function migrateLocalPortfolioInventory(
                 multipart,
               });
             },
-          });
+          }, session.user.id);
 
           if (uploaded.status === "metadata-pending") {
             await saveLocalMigrationCheckpoint({
