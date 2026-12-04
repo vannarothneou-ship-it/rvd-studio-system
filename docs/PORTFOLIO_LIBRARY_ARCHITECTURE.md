@@ -62,3 +62,10 @@ Until credentials and bucket configuration are supplied, the application must re
 ## Implementation status (Phase B foundation)
 
 The branch now includes `src/lib/r2-server.ts`, `src/lib/r2-client.ts`, `src/lib/media-storage.ts`, and the `/api/portfolio-storage` route. The server issues user-scoped signed PUT, GET, HEAD, and DELETE URLs, verifies completed single-PUT uploads with HEAD and exact byte-size comparison, and does not expose credentials. The current maximum single upload is 250 MiB. Multipart/resumable upload, derivative generation, upload UI/progress/retry, and database metadata persistence are not yet implemented. Server-side copy is now implemented for user-owned keys and verifies the destination with HEAD. See `docs/PORTFOLIO_R2_SETUP.md` for the required bucket configuration.
+
+
+## Implementation status (Phase C — metadata API)
+
+The branch now includes `src/lib/portfolio-metadata-server.ts` and `src/lib/portfolio-metadata.ts`. The API supports owner-scoped asset listing, creation, and metadata updates. It verifies the Supabase access token, forwards the user's JWT to PostgREST so database RLS remains the authorization boundary, assigns `user_id` server-side, bounds request bodies, and rejects R2 object keys outside the authenticated user's asset namespace. Asset defaults remain private, permission unknown, and draft. The API does not delete R2 objects when metadata changes.
+
+The typed client is available but is not yet wired into the Portfolio Studio upload/import UI. Apply `20261204_0001_portfolio_library.sql` in Supabase before using these metadata actions. The endpoint is additive and does not change the ledger snapshot sync path.
