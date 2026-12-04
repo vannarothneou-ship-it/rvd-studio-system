@@ -246,7 +246,7 @@ export async function uploadFileToPortfolioLibrary(
 ): Promise<PortfolioUploadResult> {
   if (file.size <= 0) throw new Error("The selected file is empty.");
   if (file.size > MAX_PORTFOLIO_FILE_BYTES) {
-    throw new Error("Files must be 250 MB or smaller for a single upload.");
+    throw new Error("Files must be 250 MB or smaller.");
   }
   const token = getSupabaseSession()?.accessToken;
   if (!token) throw new Error("Sign in to Cloud Sync before uploading to the cloud library.");
