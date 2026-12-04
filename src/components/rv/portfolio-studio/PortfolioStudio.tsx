@@ -424,6 +424,7 @@ export function PortfolioStudio({
             const remoteSnapshot = data?.studioSnapshot;
             if (
               remote &&
+              data &&
               remoteSnapshot &&
               typeof remoteSnapshot === "object" &&
               !Array.isArray(remoteSnapshot) &&
