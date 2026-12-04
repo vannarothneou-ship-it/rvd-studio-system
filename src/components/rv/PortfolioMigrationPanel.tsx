@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { AlertCircle, CheckCircle2, CloudUpload, Database, FileSearch, Pause, RefreshCw, ShieldCheck } from "lucide-react";
+import { AlertCircle, CheckCircle2, CloudUpload, Database, FileSearch, Pause, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import type { DB } from "@/lib/domain/types";
 import { formatBytes } from "@/lib/media-store";
@@ -124,6 +124,7 @@ export function PortfolioMigrationPanel({ db }: { db: DB }) {
               <span className="text-xs text-muted-foreground">{new Date(inventory.scannedAt).toLocaleString()}</span>
             </div>
             <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+              <StatusLine label="IndexedDB enumeration" value={inventory.scanSupported ? "Supported" : "Not supported by this browser"} good={inventory.scanSupported} />
               <StatusLine label="Project / Work IndexedDB" value="Read-only scan" good />
               <StatusLine label="Portfolio Studio IndexedDB" value={inventory.studioSnapshotFound ? "Snapshot found" : "No snapshot found"} good={inventory.studioSnapshotFound} />
               <StatusLine label="Missing referenced media" value={String(inventory.missingMediaBlobIds.length)} good={inventory.missingMediaBlobIds.length === 0} />
