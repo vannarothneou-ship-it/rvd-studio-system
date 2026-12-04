@@ -91,3 +91,8 @@ A dedicated **Cloud Library** view is now available under Portfolio, alongside S
 - Explicit empty/loading/error feedback. This UI does not delete objects or publish anything automatically.
 
 The list API returns up to 100 assets per request and now supports bounded offset pagination; the Cloud Library loads additional pages on demand. Search and filters are applied client-side to assets loaded so far. Taxonomy/tag management, server-generated thumbnails, and bulk actions remain future work. Preview access requires the R2 object and valid signed-read configuration. Permission status is surfaced prominently: changing visibility does not itself make an asset public, and users should only mark rights as approved after confirming authorization.
+
+
+## Single-asset preview resolution
+
+`POST /api/portfolio-metadata` accepts `getAssetById` with an asset UUID and requested variant. The API verifies the Supabase session, queries by both asset ID and authenticated user ID, resolves the stored object key from the returned row, validates the key remains inside that asset's user-scoped prefix, and signs a 5-minute GET URL on the server. The response contains a metadata allowlist and the transient URL, not persistent storage credentials or arbitrary object-key access. Deck Studio recovery now resolves stable IDs individually rather than listing only the first 100 records. A missing asset or unavailable variant returns a clear not-found/conflict response; an object removed from R2 after metadata lookup is detected by the subsequent browser GET and kept as an unavailable document reference.
