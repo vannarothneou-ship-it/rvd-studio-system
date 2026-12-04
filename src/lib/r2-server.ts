@@ -107,8 +107,10 @@ async function sha256(value: string): Promise<string> {
 }
 
 async function hmac(key: ArrayBuffer | Uint8Array, value: string): Promise<ArrayBuffer> {
-  const raw = key instanceof Uint8Array ? key : new Uint8Array(key);
-  const cryptoKey = await crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const source = key instanceof Uint8Array ? key : new Uint8Array(key);
+  const raw = new Uint8Array(source.byteLength);
+  raw.set(source);
+  const cryptoKey = await crypto.subtle.importKey("raw", raw.buffer, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return crypto.subtle.sign("HMAC", cryptoKey, new TextEncoder().encode(value));
 }
 
@@ -188,7 +190,7 @@ async function verifyUser(
 
 function isOwnedKey(userId: string, key: string): boolean {
   if (!(key.startsWith(`${userId}/assets/`) || key.startsWith(`${userId}/decks/`))) return false;
-  if (key.length > 700 || key.includes("\\") || /[\u0000-\u001f\u007f]/.test(key)) return false;
+  if (key.length > 700 || key.includes("\\") || Array.from(key).some((char) => { const code = char.charCodeAt(0); return code < 32 || code === 127; })) return false;
   return key.split("/").every((part) => part.length > 0 && part !== "." && part !== "..");
 }
 
