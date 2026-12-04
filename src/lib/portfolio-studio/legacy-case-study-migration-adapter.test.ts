@@ -243,6 +243,7 @@ describe("migrateLegacyCaseStudyToCloud", () => {
   it("classifies an existing cloud version newer than the local link without overwriting", async () => {
     const state = setup();
     state.documents.findCaseStudyByItemKey.mockResolvedValue(cloudRecord({ document_version: 3 }));
+    state.documents.getCaseStudy.mockResolvedValue(cloudRecord({ document_version: 3 }));
     const localDoc = { ...state.localDoc, cloudDocumentVersion: 2 } as CaseStudyDoc;
 
     await expect(migrateLegacyCaseStudyToCloud({
@@ -340,9 +341,9 @@ describe("migrateLegacyCaseStudyToCloud", () => {
 
   it("refuses a cloud record whose stable key does not match the requested item", async () => {
     const state = setup();
-    state.documents.findCaseStudyByItemKey.mockResolvedValue(
-      cloudRecord({ document_data: { ...documentData, itemKey: "studio:another-item" } }),
-    );
+    const mismatchedRecord = cloudRecord({ document_data: { ...documentData, itemKey: "studio:another-item" } });
+    state.documents.findCaseStudyByItemKey.mockResolvedValue(mismatchedRecord);
+    state.documents.getCaseStudy.mockResolvedValue(mismatchedRecord);
 
     await expect(migrateLegacyCaseStudyToCloud({
       ...state,
