@@ -20,6 +20,15 @@ export type PortfolioUploadResult =
   | { status: "saved"; asset: PortfolioAsset }
   | { status: "metadata-pending"; metadata: CreatePortfolioAssetInput; objectKey: string; error: string };
 
+async function sha256Hex(file: File): Promise<string | undefined> {
+  try {
+    if (typeof crypto === "undefined" || !crypto.subtle) return undefined;
+    const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+    return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  } catch {
+    return undefined;
+  }
+}
 function safeFileName(name: string): string {
   const base = name.split(/[\\/]/).pop() ?? "upload";
   const clean = base.normalize("NFKC").replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 160);
@@ -91,6 +100,7 @@ export async function uploadFileToPortfolioLibrary(
   const assetId = crypto.randomUUID();
   const mimeType = fileMimeType(file);
   const fileName = safeFileName(file.name);
+  const sha256 = await sha256Hex(file);
   onProgress({ fileName: file.name, loaded: 0, total: file.size, percent: 0, stage: "authorizing" });
 
   let authorization: Awaited<ReturnType<typeof storage.createUpload>> | null = null;
@@ -101,6 +111,7 @@ export async function uploadFileToPortfolioLibrary(
       fileName,
       contentType: mimeType,
       sizeBytes: file.size,
+      ...(sha256 ? { sha256 } : {}),
     });
     onProgress({ fileName: file.name, loaded: 0, total: file.size, percent: 0, stage: "uploading" });
     try {
@@ -143,6 +154,7 @@ export async function uploadFileToPortfolioLibrary(
     mimeType,
     extension: file.name.includes(".") ? file.name.split(".").pop()!.toLowerCase().slice(0, 24) : "",
     sizeBytes: verified.sizeBytes,
+    ...(sha256 ? { sha256 } : {}),
     storageProvider: "r2",
     originalKey: verified.key,
     originalEtag: verified.etag ?? null,
