@@ -173,6 +173,8 @@ export interface SmartSwitches {
 export type ZoomSetting = "fit" | "0.5" | "0.75" | "1";
 
 export interface PortfolioProjectSnapshot {
+  /** Database-generated UUID for the durable cloud deck record. */
+  cloudDocumentId?: string | undefined;
   o: PortfolioFormat;
   st: PortfolioStyle;
   auto: 0 | 1;
