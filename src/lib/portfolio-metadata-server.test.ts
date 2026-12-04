@@ -7,6 +7,10 @@ const env = {
   SUPABASE_URL: "https://demo.supabase.co",
   SUPABASE_ANON_KEY: "anon-demo-key",
   APP_URL: "https://rvd-studio-system.vercel.app",
+  R2_ACCOUNT_ID: "account-demo",
+  R2_ACCESS_KEY_ID: "access-demo",
+  R2_SECRET_ACCESS_KEY: "secret-demo",
+  R2_BUCKET_NAME: "rothvan-portfolio",
 };
 
 function request(body: unknown, authorization = "Bearer valid-user-token") {
@@ -84,6 +88,47 @@ describe("portfolio metadata API", () => {
     expect(response.status).toBe(400);
   });
 
+  it("resolves one owned asset by stable ID and signs its database-owned preview key", async () => {
+    const spy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: userId }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify([{
+        id: assetId, user_id: userId, title: "Brand mark", original_name: "logo.png",
+        mime_type: "image/png", size_bytes: 1024, width: 1200, height: 800,
+        storage_provider: "r2", original_key: userId + "/assets/" + assetId + "/original/logo.png",
+        preview_key: userId + "/assets/" + assetId + "/preview/medium.webp",
+        thumbnail_key: userId + "/assets/" + assetId + "/thumbnail/small.webp", processing_status: "ready",
+      }]), { status: 200 }));
+    const response = await handlePortfolioMetadataRequest(request({ action: "getAssetById", id: assetId, variant: "thumbnail" }), env);
+    expect(response.status).toBe(200);
+    const body = await response.json() as { ok: boolean; data: { asset: { id: string }; signedUrl: string; requestedVariant: string } };
+    expect(body.data.asset.id).toBe(assetId);
+    expect(body.data.requestedVariant).toBe("thumbnail");
+    expect(body.data.signedUrl).toContain("X-Amz-Signature=");
+    expect(body.data.signedUrl).toContain(encodeURIComponent("thumbnail"));
+    const [url] = spy.mock.calls[1]!;
+    expect(new URL(String(url)).searchParams.get("user_id")).toBe("eq." + userId);
+    expect(String(url)).toContain("id=eq." + assetId);
+  });
+
+  it("returns not found for an asset owned by another user", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: userId }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify([]), { status: 200 }));
+    const response = await handlePortfolioMetadataRequest(request({ action: "getAssetById", id: assetId }), env);
+    expect(response.status).toBe(404);
+  });
+
+  it("returns not found when the requested cloud object variant is unavailable", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: userId }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify([{
+        id: assetId, user_id: userId, title: "Missing", original_name: "missing.png", mime_type: "image/png",
+        size_bytes: 1024, width: null, height: null, storage_provider: "r2", original_key: null,
+        preview_key: null, thumbnail_key: null, processing_status: "failed",
+      }]), { status: 200 }));
+    const response = await handlePortfolioMetadataRequest(request({ action: "getAssetById", id: assetId }), env);
+    expect(response.status).toBe(404);
+  });
   it("creates metadata with a server-assigned owner and private-by-default permissions", async () => {
     const spy = vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(new Response(JSON.stringify({ id: userId }), { status: 200 }))
