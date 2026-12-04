@@ -265,8 +265,8 @@ export async function handleR2Request(request: Request, env?: unknown): Promise<
     if (data.action === "initiateMultipart") {
       if (!ALLOWED_TYPES.has(data.contentType)) return json({ ok: false, error: "Unsupported portfolio file type." }, 415);
       const key = `${user.id}/assets/${data.assetId}/original/${safeFileName(data.fileName)}`;
-      const initiateUrl = await presign(cfg, "POST", key, 120, undefined, {}, { uploads: "" });
-      const initiated = await fetch(initiateUrl, { method: "POST", signal: AbortSignal.timeout(15000) });
+      const initiateUrl = await presign(cfg, "POST", key, 120, data.contentType, {}, { uploads: "" });
+      const initiated = await fetch(initiateUrl, { method: "POST", headers: { "content-type": data.contentType }, signal: AbortSignal.timeout(15000) });
       const xml = await initiated.text().catch(() => "");
       const uploadId = xml.match(/<UploadId>([\s\S]*?)<\/UploadId>/i)?.[1];
       if (!initiated.ok || !uploadId) return json({ ok: false, error: "R2 could not initiate multipart upload.", providerStatus: initiated.status }, 502);
