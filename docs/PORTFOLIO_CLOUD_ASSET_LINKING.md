@@ -61,3 +61,8 @@ Do not infer or fabricate a database parent UUID from a legacy document key. Do 
 ## Single-asset recovery (implemented)
 
 The metadata API now supports `getAssetById` with an authenticated UUID lookup. It scopes the PostgREST query to the verified Supabase user, returns 404 for missing or cross-user IDs, chooses preview/thumbnail/original keys from the database row, and creates a short-lived R2 read URL server-side. The browser never supplies an object key to this lookup. Deck Studio recovery resolves each unique `cloudAssetId` directly, so it is no longer limited to the first 100 library records. If a signed read URL expires, the client requests a fresh URL once. Missing or unavailable media is reported in the editor status without blocking the document. Signed URLs remain transient and are not serialized.
+
+
+## Durable deck persistence (foundation)
+
+The master deck can now create/update a database-generated `rv_portfolio_decks.id` through the authenticated portfolio documents API. Its serialized document payload omits transient image preview URLs and keeps `cloudAssetId` references; ordered asset relationships are saved atomically by an owner-scoped database function. The local `pfstudio` snapshot remains the first save layer. Cloud synchronization is deferred when the snapshot still contains local-only image data or an image background without a stable cloud asset reference. A fresh browser profile can load the latest cloud deck. When a local snapshot already exists, it is preferred to avoid overwriting unsynced edits. Legacy local deck and case-study records are not automatically migrated.
