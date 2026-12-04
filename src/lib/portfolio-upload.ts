@@ -292,6 +292,7 @@ export async function uploadFileToPortfolioLibrary(
         fileName,
         contentType: mimeType,
         sizeBytes: file.size,
+        fingerprint,
       });
     }
 
