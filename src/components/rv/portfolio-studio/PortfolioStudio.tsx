@@ -57,6 +57,13 @@ import {
   processDesignMediaFile,
 } from "@/lib/media-store";
 import {
+  isPortfolioCloudConfigured,
+  retryPortfolioMetadataSave,
+  uploadFileToPortfolioLibrary,
+  type PortfolioUploadProgress,
+} from "@/lib/portfolio-upload";
+import type { CreatePortfolioAssetInput } from "@/lib/portfolio-metadata";
+import {
   buildCaseStudyStudioSnapshot,
   buildSocialCaptionFromSnapshot,
   snapshotToCaseStudyDoc,
@@ -253,6 +260,8 @@ export function PortfolioStudio({
   >("canvas");
 
   const [statusMessage, setStatusMessage] = useState("Ready");
+  const [cloudUploadProgress, setCloudUploadProgress] = useState<PortfolioUploadProgress | null>(null);
+  const [pendingCloudMetadata, setPendingCloudMetadata] = useState<CreatePortfolioAssetInput[]>([]);
   const [blurredBgUrl, setBlurredBgUrl] = useState<string | null>(null);
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [exportBusy, setExportBusy] = useState(false);
@@ -622,6 +631,23 @@ export function PortfolioStudio({
     db.settings.ownerName,
   ]);
 
+  const retryPendingCloudMetadata = useCallback(async () => {
+    if (pendingCloudMetadata.length === 0) return;
+    const stillPending: CreatePortfolioAssetInput[] = [];
+    let saved = 0;
+    for (const metadata of pendingCloudMetadata) {
+      try {
+        await retryPortfolioMetadataSave(metadata);
+        saved += 1;
+      } catch {
+        stillPending.push(metadata);
+      }
+    }
+    setPendingCloudMetadata(stillPending);
+    if (saved > 0) toast.success(`Saved metadata for ${saved} uploaded asset${saved === 1 ? "" : "s"}.`);
+    if (stillPending.length > 0) toast.error(`${stillPending.length} asset metadata record${stillPending.length === 1 ? "" : "s"} still need retry.`);
+  }, [pendingCloudMetadata]);
+
   // Add / process uploaded or pasted files (images in Deck mode; images + PDF/CAD in Project mode)
   const ingestFiles = useCallback(
     async (
@@ -634,6 +660,34 @@ export function PortfolioStudio({
 
       const addedImages: PortfolioImageAsset[] = [];
       const addedMedia: DesignMedia[] = [];
+
+      // Cloud originals are uploaded independently from the lightweight editor cache.
+      // If cloud storage is unavailable, the existing local workflow continues unchanged.
+      let cloudSaved = 0;
+      try {
+        if (await isPortfolioCloudConfigured()) {
+          for (const file of incoming) {
+            try {
+              const result = await uploadFileToPortfolioLibrary(file, setCloudUploadProgress);
+              if (result.status === "saved") {
+                cloudSaved += 1;
+              } else {
+                setPendingCloudMetadata((prev) => [
+                  ...prev.filter((item) => item.id !== result.metadata.id),
+                  result.metadata,
+                ]);
+                toast.warning(`${file.name} uploaded, but its library details need saving. Use Retry metadata in the toolbar.`);
+              }
+            } catch (err) {
+              toast.error(
+                `Cloud upload failed for ${file.name}: ${err instanceof Error ? err.message : "Unknown upload error"}. Your local workflow will continue.`,
+              );
+            }
+          }
+        }
+      } finally {
+        setCloudUploadProgress(null);
+      }
 
       if (isProjectMode) {
         for (const file of incoming) {
@@ -758,9 +812,10 @@ export function PortfolioStudio({
 
       if (createdBlockId) selectBlock(createdBlockId);
       setStatusMessage(
-        addedImages.length === 1
-          ? "Added 1 image"
-          : `Added ${addedImages.length} images`,
+        [
+          addedImages.length === 1 ? "Added 1 image" : `Added ${addedImages.length} images`,
+          cloudSaved > 0 ? `· ${cloudSaved} original${cloudSaved === 1 ? "" : "s"} saved to cloud` : "",
+        ].filter(Boolean).join(" "),
       );
     },
     [isProjectMode, selectBlock],
@@ -1852,6 +1907,28 @@ export function PortfolioStudio({
           <span className="hidden max-w-[140px] truncate px-1 text-[0.72rem] text-muted-foreground 2xl:inline">
             {isDirty && isProjectMode ? "Unsaved changes" : statusMessage}
           </span>
+          {cloudUploadProgress && (
+            <div className="flex min-w-[150px] flex-col gap-1 rounded-lg border border-border bg-surface-2 px-2 py-1.5" aria-live="polite">
+              <div className="flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
+                <span className="max-w-[105px] truncate">{cloudUploadProgress.stage === "saving" ? "Saving library details" : cloudUploadProgress.stage === "verifying" ? "Verifying original" : cloudUploadProgress.stage === "authorizing" ? "Preparing upload" : cloudUploadProgress.fileName}</span>
+                <span className="tabular-nums">{cloudUploadProgress.percent}%</span>
+              </div>
+              <div className="h-1 w-full overflow-hidden rounded-full bg-muted">
+                <div className="h-full rounded-full bg-primary transition-[width] duration-150" style={{ width: `${cloudUploadProgress.percent}%` }} />
+              </div>
+            </div>
+          )}
+          {pendingCloudMetadata.length > 0 && (
+            <button
+              type="button"
+              onClick={() => void retryPendingCloudMetadata()}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-2.5 text-xs font-medium text-foreground hover:bg-amber-500/15"
+              title="Retry saving metadata for uploaded originals"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              Retry metadata ({pendingCloudMetadata.length})
+            </button>
+          )}
 
           <button
             type="button"
