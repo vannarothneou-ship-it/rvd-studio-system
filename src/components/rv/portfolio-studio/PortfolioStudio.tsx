@@ -410,6 +410,106 @@ export function PortfolioStudio({
     };
   }, [sourceSignature, serializeHistory]);
 
+  // Recover cloud-backed previews when a local IndexedDB cache is missing.
+  // The server's listAssets response is owner-scoped; object keys are never accepted from
+  // the document snapshot as authority. Signed URLs remain transient and are not persisted.
+  const cloudRecoveryRunsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!hydrated) return;
+    const runKey = sourceSignature;
+    if (cloudRecoveryRunsRef.current.has(runKey)) return;
+
+    const referenced = new Map<string, PortfolioImageAsset>();
+    for (const item of snapshot.lib) {
+      if (item.cloudAssetId && (!item.src || !item.src.startsWith("data:image/"))) {
+        referenced.set(item.cloudAssetId, item);
+      }
+    }
+    for (const page of snapshot.pages) {
+      for (const block of page.blocks) {
+        if (block.k === "img" && block.cloudAssetId && !block.src) {
+          if (!referenced.has(block.cloudAssetId)) {
+            referenced.set(block.cloudAssetId, {
+              id: "cloud-" + block.cloudAssetId,
+              cloudAssetId: block.cloudAssetId,
+              src: "",
+              label: "Cloud image",
+              source: "upload",
+            });
+          }
+        }
+      }
+    }
+    if (referenced.size === 0) {
+      cloudRecoveryRunsRef.current.add(runKey);
+      return;
+    }
+
+    cloudRecoveryRunsRef.current.add(runKey);
+    let cancelled = false;
+    void (async () => {
+      try {
+        const metadata = new PortfolioMetadataClient(async () => getSupabaseSession()?.accessToken ?? null);
+        const assets = await metadata.listAssets({ limit: 100, offset: 0 });
+        const owned = new Map(assets
+          .filter((asset) => asset.storage_provider === "r2" && Boolean(asset.original_key))
+          .map((asset) => [asset.id, asset]));
+        const recovered = new Map<string, string>();
+
+        for (const [assetId] of referenced) {
+          if (cancelled) return;
+          const asset = owned.get(assetId);
+          if (!asset?.original_key || !/^image\/(png|jpeg|webp|gif|avif)$/i.test(asset.mime_type)) continue;
+          try {
+            const storage = new CloudflareR2Storage(async () => getSupabaseSession()?.accessToken ?? null);
+            const key = asset.thumbnail_key || asset.preview_key || asset.original_key;
+            const signedUrl = await storage.getSignedReadUrl(key, 300);
+            const response = await fetch(signedUrl);
+            if (!response.ok) continue;
+            const blob = await response.blob();
+            const file = new File([blob], asset.original_name, { type: blob.type || asset.mime_type });
+            const preview = await readImageFileAsDataUrl(file);
+            if (preview) recovered.set(assetId, preview);
+          } catch {
+            // A missing/deleted cloud object should not prevent the local document opening.
+          }
+        }
+
+        if (cancelled || recovered.size === 0) return;
+        setSnapshot((current) => {
+          const previewById = recovered;
+          const lib = current.lib.map((item) => {
+            const preview = item.cloudAssetId ? previewById.get(item.cloudAssetId) : undefined;
+            return preview ? { ...item, src: preview } : item;
+          });
+          const libraryPreview = new Map(lib
+            .filter((item) => item.cloudAssetId && item.src)
+            .map((item) => [item.cloudAssetId!, item.src]));
+          return {
+            ...current,
+            lib,
+            pages: current.pages.map((page) => ({
+              ...page,
+              blocks: page.blocks.map((block) => {
+                if (block.k !== "img" || !block.cloudAssetId || block.src) return block;
+                const src = previewById.get(block.cloudAssetId) || libraryPreview.get(block.cloudAssetId);
+                return src ? { ...block, src } : block;
+              }),
+            })),
+          };
+        });
+        setStatusMessage("Recovered missing cloud image previews");
+      } catch {
+        cloudRecoveryRunsRef.current.delete(runKey);
+        // Keep the document usable; the user can still browse and re-import from Cloud Library.
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrated, sourceSignature]);
+
   // Record undo history + autosave (Master Deck only) / track dirty state (Project mode)
   const saveTimerRef = useRef<number | null>(null);
   useEffect(() => {
