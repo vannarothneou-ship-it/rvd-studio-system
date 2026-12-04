@@ -300,7 +300,7 @@ export async function handleR2Request(request: Request, env?: unknown): Promise<
       if (!head.ok) return json({ ok: false, error: "Completed multipart object could not be verified.", providerStatus: head.status }, 502);
       const actualSize = Number(head.headers.get("content-length") || 0);
       if (actualSize !== data.expectedSizeBytes) return json({ ok: false, error: "Multipart object size does not match the upload intent.", actualSizeBytes: actualSize }, 409);
-      return json({ ok: true, verified: true, objectKey: data.objectKey, sizeBytes: actualSize, etag: head.headers.get("etag")?.replace(/^\\"|\\"$/g, "") ?? null, contentType: head.headers.get("content-type") });
+      return json({ ok: true, verified: true, objectKey: data.objectKey, sizeBytes: actualSize, etag: head.headers.get("etag")?.replace(/^"|"$/g, "") ?? null, contentType: head.headers.get("content-type") });
     }
 
     if (data.action === "abortMultipart") {
