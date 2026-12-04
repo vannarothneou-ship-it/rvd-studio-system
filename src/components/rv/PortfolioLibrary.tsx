@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Archive, Check, Download, FileImage, FileText, Filter, FolderOpen, Loader2, RefreshCw, Search, ShieldCheck, Star, X } from "lucide-react";
+import { Check, Download, FileImage, FileText, Filter, FolderOpen, Loader2, RefreshCw, Search, Star, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -248,6 +248,8 @@ function AssetDetails({
   const [description, setDescription] = useState(asset.description);
   const [designNotes, setDesignNotes] = useState(asset.design_notes);
   const [industry, setIndustry] = useState(asset.industry);
+  const [clientId, setClientId] = useState(asset.client_id ?? "");
+  const [projectId, setProjectId] = useState(asset.project_id ?? "");
   const [visibility, setVisibility] = useState(asset.visibility);
   const [permissionStatus, setPermissionStatus] = useState(asset.permission_status);
   const [publicationStatus, setPublicationStatus] = useState(asset.publication_status);
@@ -260,7 +262,7 @@ function AssetDetails({
       toast.error("Enter a valid project year between 1900 and 2200.");
       return;
     }
-    await onSave({ title: title.trim(), description: description.trim(), designNotes: designNotes.trim(), industry: industry.trim(), visibility, permissionStatus, publicationStatus, featured, projectYear: year });
+    await onSave({ title: title.trim(), description: description.trim(), designNotes: designNotes.trim(), industry: industry.trim(), clientId: clientId.trim() || null, projectId: projectId.trim() || null, visibility, permissionStatus, publicationStatus, featured, projectYear: year });
   };
 
   return (
@@ -291,6 +293,10 @@ function AssetDetails({
           <div className="grid grid-cols-2 gap-3">
             <label className="block space-y-1"><span className="text-xs font-medium">Industry</span><Input value={industry} onChange={(event) => setIndustry(event.target.value)} maxLength={120} placeholder="e.g. Hospitality" /></label>
             <label className="block space-y-1"><span className="text-xs font-medium">Project year</span><Input inputMode="numeric" value={projectYear} onChange={(event) => setProjectYear(event.target.value)} placeholder="2026" /></label>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block space-y-1"><span className="text-xs font-medium">Client ID (optional)</span><Input value={clientId} onChange={(event) => setClientId(event.target.value)} maxLength={160} placeholder="Link to client record" /></label>
+            <label className="block space-y-1"><span className="text-xs font-medium">Project ID (optional)</span><Input value={projectId} onChange={(event) => setProjectId(event.target.value)} maxLength={160} placeholder="Link to project record" /></label>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <label className="block space-y-1"><span className="text-xs font-medium">Visibility</span><select className="field h-10 w-full" value={visibility} onChange={(event) => setVisibility(event.target.value as typeof visibility)}><option value="private">Private</option><option value="portfolio">Portfolio</option><option value="client-specific">Client-specific</option></select></label>
