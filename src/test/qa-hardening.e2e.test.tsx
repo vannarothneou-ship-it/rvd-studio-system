@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -930,7 +930,7 @@ describe("Phase 8 QA Hardening — Edge Cases & Cross-Viewport Resilience", () =
           <RouterProvider router={router} />
         </MotionConfig>,
       );
-      expect(document.body.textContent?.length).toBeGreaterThan(10);
+      await waitFor(() => expect(document.body.textContent?.length).toBeGreaterThan(10));
       unmount();
     }
   });
