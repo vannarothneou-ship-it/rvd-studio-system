@@ -73,6 +73,36 @@ describe("portfolio documents API", () => {
     expect(response.status).toBe(404);
   });
 
+  it("fetches case-study asset relationships under the authenticated owner scope", async () => {
+    const spy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: userId }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify([{
+        id: deckId,
+        user_id: userId,
+        document_version: 1,
+        document_data: { itemKey: "studio:project-1" },
+      }]), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify([{
+        asset_id: "750e8400-e29b-41d4-a716-446655440000",
+        role: "cover",
+        caption: "Hero",
+        sort_order: 0,
+      }]), { status: 200 }));
+    const response = await handlePortfolioDocumentsRequest(request({
+      action: "getCaseStudy",
+      id: deckId,
+    }), env);
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      ok: true,
+      data: { id: deckId, assets: [{ asset_id: "750e8400-e29b-41d4-a716-446655440000", sort_order: 0 }] },
+    });
+    const relationshipUrl = new URL(String(spy.mock.calls[2]?.[0]));
+    expect(relationshipUrl.pathname).toContain("/rv_portfolio_case_study_assets");
+    expect(relationshipUrl.searchParams.get("user_id")).toBe("eq." + userId);
+    expect(relationshipUrl.searchParams.get("case_study_id")).toBe("eq." + deckId);
+  });
+
   it("finds a case study by its stable local item key within the authenticated owner scope", async () => {
     const spy = vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(new Response(JSON.stringify({ id: userId }), { status: 200 }))
