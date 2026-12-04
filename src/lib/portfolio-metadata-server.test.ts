@@ -88,6 +88,19 @@ describe("portfolio metadata API", () => {
     expect(response.status).toBe(400);
   });
 
+  it("finds a duplicate by SHA-256 within the authenticated user scope", async () => {
+    const hash = "a".repeat(64);
+    const spy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: userId }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify([{ id: assetId, user_id: userId, sha256: hash }]), { status: 200 }));
+    const response = await handlePortfolioMetadataRequest(request({ action: "findAssetBySha256", sha256: hash }), env);
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({ ok: true, data: { id: assetId, sha256: hash } });
+    const [url] = spy.mock.calls[1]!;
+    expect(new URL(String(url)).searchParams.get("user_id")).toBe("eq." + userId);
+    expect(new URL(String(url)).searchParams.get("sha256")).toBe("eq." + hash);
+  });
+
   it("resolves one owned asset by stable ID and signs its database-owned preview key", async () => {
     const spy = vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(new Response(JSON.stringify({ id: userId }), { status: 200 }))
