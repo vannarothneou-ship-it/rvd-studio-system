@@ -3,6 +3,8 @@ import { isAllowedOrigin, readEnv } from "./api-guard";
 
 const MAX_FILE_BYTES = 250 * 1024 * 1024;
 const DEFAULT_URL_TTL = 300;
+const MULTIPART_PART_SIZE = 16 * 1024 * 1024;
+const MULTIPART_MIN_FILE_SIZE = 64 * 1024 * 1024;
 const MAX_URL_TTL = 900;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ALLOWED_TYPES = new Set([
@@ -22,6 +24,34 @@ const requestSchema = z.discriminatedUnion("action", [
     contentType: z.string().trim().toLowerCase().min(3).max(160),
     sizeBytes: z.number().int().positive().max(MAX_FILE_BYTES),
     sha256: z.string().regex(/^[a-f0-9]{64}$/i).optional(),
+  }),
+  z.object({
+    action: z.literal("initiateMultipart"),
+    assetId: z.string().uuid(),
+    fileName: z.string().trim().min(1).max(240),
+    contentType: z.string().trim().toLowerCase().min(3).max(160),
+    sizeBytes: z.number().int().min(MULTIPART_MIN_FILE_SIZE).max(MAX_FILE_BYTES),
+  }),
+  z.object({
+    action: z.literal("signMultipartPart"),
+    assetId: z.string().uuid(),
+    objectKey: z.string().min(10).max(700),
+    uploadId: z.string().min(1).max(2048),
+    partNumber: z.number().int().min(1).max(10000),
+  }),
+  z.object({
+    action: z.literal("completeMultipart"),
+    assetId: z.string().uuid(),
+    objectKey: z.string().min(10).max(700),
+    uploadId: z.string().min(1).max(2048),
+    expectedSizeBytes: z.number().int().min(MULTIPART_MIN_FILE_SIZE).max(MAX_FILE_BYTES),
+    parts: z.array(z.object({ partNumber: z.number().int().min(1).max(10000), etag: z.string().min(1).max(256) })).min(1).max(10000),
+  }),
+  z.object({
+    action: z.literal("abortMultipart"),
+    assetId: z.string().uuid(),
+    objectKey: z.string().min(10).max(700),
+    uploadId: z.string().min(1).max(2048),
   }),
   z.object({
     action: z.literal("completeUpload"),
@@ -130,11 +160,12 @@ function canonicalQuery(params: Record<string, string>): string {
 
 async function presign(
   cfg: R2Config,
-  method: "PUT" | "GET" | "HEAD" | "DELETE",
+  method: "PUT" | "GET" | "HEAD" | "DELETE" | "POST",
   key: string,
   ttlSeconds: number,
   contentType?: string,
   extraHeaders: Record<string, string> = {},
+  extraQuery: Record<string, string> = {},
 ): Promise<string> {
   const url = new URL(`/${encodeURIComponent(cfg.bucket)}/${encodePath(key)}`, cfg.endpoint);
   const now = new Date();
@@ -154,6 +185,7 @@ async function presign(
     "X-Amz-Date": amzDate,
     "X-Amz-Expires": String(ttlSeconds),
     "X-Amz-SignedHeaders": signedHeaders,
+    ...extraQuery,
   };
   const canonical = [
     method,
@@ -205,6 +237,7 @@ export async function handleR2Request(request: Request, env?: unknown): Promise<
       configured: Boolean(cfg),
       provider: "cloudflare-r2",
       maxSingleUploadBytes: MAX_FILE_BYTES,
+      multipart: { enabled: true, thresholdBytes: MULTIPART_MIN_FILE_SIZE, partSizeBytes: MULTIPART_PART_SIZE, maxFileBytes: MAX_FILE_BYTES },
       signedUrlTtlSeconds: Math.min(
         Number(readEnv(envObj, "R2_SIGNED_URL_TTL_SECONDS")) || DEFAULT_URL_TTL,
         MAX_URL_TTL,
@@ -225,6 +258,51 @@ export async function handleR2Request(request: Request, env?: unknown): Promise<
 
   try {
     const data = parsed.data;
+    if (data.action === "initiateMultipart") {
+      if (!ALLOWED_TYPES.has(data.contentType)) return json({ ok: false, error: "Unsupported portfolio file type." }, 415);
+      const key = `${user.id}/assets/${data.assetId}/original/${safeFileName(data.fileName)}`;
+      const initiateUrl = await presign(cfg, "POST", key, 120, undefined, {}, { uploads: "" });
+      const initiated = await fetch(initiateUrl, { method: "POST", signal: AbortSignal.timeout(15000) });
+      const xml = await initiated.text().catch(() => "");
+      const uploadId = xml.match(/<UploadId>([\\s\\S]*?)<\\/UploadId>/i)?.[1];
+      if (!initiated.ok || !uploadId) return json({ ok: false, error: "R2 could not initiate multipart upload.", providerStatus: initiated.status }, 502);
+      return json({ ok: true, objectKey: key, uploadId, partSizeBytes: MULTIPART_PART_SIZE, expectedSizeBytes: data.sizeBytes });
+    }
+
+    if (data.action === "signMultipartPart") {
+      if (!data.objectKey.startsWith(`${user.id}/assets/${data.assetId}/original/`)) return json({ ok: false, error: "Multipart key does not match the asset." }, 400);
+      const url = await presign(cfg, "PUT", data.objectKey, 300, undefined, {}, { partNumber: String(data.partNumber), uploadId: data.uploadId });
+      return json({ ok: true, url, method: "PUT", partNumber: data.partNumber, expiresInSeconds: 300 });
+    }
+
+    if (data.action === "completeMultipart") {
+      if (!data.objectKey.startsWith(`${user.id}/assets/${data.assetId}/original/`)) return json({ ok: false, error: "Multipart key does not match the asset." }, 400);
+      const ordered = [...data.parts].sort((a, b) => a.partNumber - b.partNumber);
+      if (ordered.some((part, index) => part.partNumber !== index + 1 || !/^[\\w+\\/=.-]+$/.test(part.etag.replace(/^\\"|\\"$/g, "")))) {
+        return json({ ok: false, error: "Multipart parts must be contiguous and have valid ETags." }, 400);
+      }
+      const partXml = ordered.map((part) => `<Part><PartNumber>${part.partNumber}</PartNumber><ETag>${part.etag.startsWith("\\\"") ? part.etag : `\\"${part.etag}\\"`}</ETag></Part>`).join("");
+      const completeXml = `<?xml version="1.0" encoding="UTF-8"?><CompleteMultipartUpload>${partXml}</CompleteMultipartUpload>`;
+      const completeUrl = await presign(cfg, "POST", data.objectKey, 120, undefined, {}, { uploadId: data.uploadId });
+      const completed = await fetch(completeUrl, { method: "POST", headers: { "content-type": "application/xml" }, body: completeXml, signal: AbortSignal.timeout(30000) });
+      const completeBody = await completed.text().catch(() => "");
+      if (!completed.ok || /<Error[\\s>]/i.test(completeBody)) return json({ ok: false, error: "R2 could not complete the multipart upload.", providerStatus: completed.status }, 502);
+      const headUrl = await presign(cfg, "HEAD", data.objectKey, 60);
+      const head = await fetch(headUrl, { method: "HEAD", signal: AbortSignal.timeout(10000) });
+      if (!head.ok) return json({ ok: false, error: "Completed multipart object could not be verified.", providerStatus: head.status }, 502);
+      const actualSize = Number(head.headers.get("content-length") || 0);
+      if (actualSize !== data.expectedSizeBytes) return json({ ok: false, error: "Multipart object size does not match the upload intent.", actualSizeBytes: actualSize }, 409);
+      return json({ ok: true, verified: true, objectKey: data.objectKey, sizeBytes: actualSize, etag: head.headers.get("etag")?.replace(/^\\"|\\"$/g, "") ?? null, contentType: head.headers.get("content-type") });
+    }
+
+    if (data.action === "abortMultipart") {
+      if (!data.objectKey.startsWith(`${user.id}/assets/${data.assetId}/original/`)) return json({ ok: false, error: "Multipart key does not match the asset." }, 400);
+      const abortUrl = await presign(cfg, "DELETE", data.objectKey, 120, undefined, {}, { uploadId: data.uploadId });
+      const aborted = await fetch(abortUrl, { method: "DELETE", signal: AbortSignal.timeout(15000) });
+      if (!aborted.ok) return json({ ok: false, error: "R2 could not abort the multipart upload.", providerStatus: aborted.status }, 502);
+      return json({ ok: true, aborted: true });
+    }
+
     if (data.action === "createUpload") {
       if (!ALLOWED_TYPES.has(data.contentType)) return json({ ok: false, error: "Unsupported portfolio file type." }, 415);
       const key = `${user.id}/assets/${data.assetId}/original/${safeFileName(data.fileName)}`;
