@@ -1057,7 +1057,8 @@ export function PortfolioStudio({
       return;
     }
     try {
-      const readResult = await client.getAssetById(asset.id, "thumbnail");
+      const metadata = new PortfolioMetadataClient(async () => getSupabaseSession()?.accessToken ?? null);
+      const readResult = await metadata.getAssetById(asset.id, "thumbnail");
       const response = await fetch(readResult.signedUrl);
       if (!response.ok) throw new Error("Could not download the cloud preview.");
       const blob = await response.blob();
