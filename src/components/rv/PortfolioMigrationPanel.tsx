@@ -20,6 +20,8 @@ export function PortfolioMigrationPanel({ db }: { db: DB }) {
   const [cloudReady, setCloudReady] = useState<boolean | null>(null);
   const [progress, setProgress] = useState<LocalMigrationProgress | null>(null);
   const [result, setResult] = useState<LocalMigrationResult | null>(null);
+  const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const controller = useRef<AbortController | null>(null);
 
   const studioMediaCount = useMemo(
@@ -40,6 +42,7 @@ export function PortfolioMigrationPanel({ db }: { db: DB }) {
         isPortfolioCloudConfigured(),
       ]);
       setInventory(nextInventory);
+      setSelectedKeys([]);
       setCloudReady(configured);
       toast.success("Local media inventory completed");
     } catch (error) {
@@ -49,15 +52,26 @@ export function PortfolioMigrationPanel({ db }: { db: DB }) {
     }
   };
 
-  const startMigration = async () => {
+  const startMigration = () => {
+    if (!inventory || migrating || selectedKeys.length === 0) return;
+    setConfirmOpen(true);
+  };
+
+  const confirmMigration = async () => {
     if (!inventory || migrating) return;
+    setConfirmOpen(false);
+    const selected = new Set(selectedKeys);
+    const selectedInventory: LocalMigrationInventory = {
+      ...inventory,
+      items: inventory.items.filter((item) => selected.has(item.key)),
+    };
     const abortController = new AbortController();
     controller.current = abortController;
     setMigrating(true);
     setProgress(null);
     setResult(null);
     try {
-      const summary = await migrateLocalPortfolioInventory(inventory, {
+      const summary = await migrateLocalPortfolioInventory(selectedInventory, {
         signal: abortController.signal,
         onProgress: setProgress,
         onVerified: linkLocalPortfolioMigrationAsset,
@@ -77,6 +91,8 @@ export function PortfolioMigrationPanel({ db }: { db: DB }) {
   };
 
   const stopMigration = () => controller.current?.abort();
+  const selectedItems = inventory?.items.filter((item) => selectedKeys.includes(item.key)) ?? [];
+  const selectedBytes = selectedItems.reduce((sum, item) => sum + item.sizeBytes, 0);
 
   return (
     <section className="space-y-4">
@@ -99,7 +115,7 @@ export function PortfolioMigrationPanel({ db }: { db: DB }) {
             {scanning ? "Scanning local storage…" : "Scan local media"}
           </button>
           {inventory && (
-            <button type="button" className="btn btn-primary" onClick={() => void startMigration()} disabled={migrating || scanning || !cloudReady || inventory.items.length === 0}>
+            <button type="button" className="btn btn-primary" onClick={startMigration} disabled={migrating || scanning || !cloudReady || selectedItems.length === 0}>
               <CloudUpload className="mr-2 size-4" />
               {migrating ? "Migrating…" : "Start / Resume migration"}
             </button>
@@ -119,6 +135,42 @@ export function PortfolioMigrationPanel({ db }: { db: DB }) {
             <Metric label="Estimated size" value={formatBytes(inventory.totalBytes)} />
             <Metric label="Project & Work media" value={String(studioMediaCount)} />
             <Metric label="Deck Studio media" value={String(portfolioStudioCount)} />
+          </div>
+          <div className="rounded-2xl border border-border bg-card p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold">Review local files</h3>
+                <p className="mt-1 text-xs text-muted-foreground">{selectedItems.length} selected · {formatBytes(selectedBytes)}</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSelectedKeys(inventory.items.map((item) => item.key))} disabled={migrating || inventory.items.length === 0}>Select all</button>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSelectedKeys([])} disabled={migrating || selectedKeys.length === 0}>Clear</button>
+              </div>
+            </div>
+            {inventory.items.length === 0 ? (
+              <p className="mt-3 rounded-lg border border-dashed border-border p-4 text-center text-xs text-muted-foreground">No readable local-only media found.</p>
+            ) : (
+              <div className="mt-3 max-h-64 space-y-1 overflow-y-auto">
+                {inventory.items.map((item) => (
+                  <label key={item.key} className="flex cursor-pointer items-start gap-3 rounded-lg border border-border/70 px-3 py-2.5 hover:bg-muted/40">
+                    <input
+                      type="checkbox"
+                      checked={selectedKeys.includes(item.key)}
+                      disabled={migrating}
+                      onChange={(event) => setSelectedKeys((current) => event.target.checked
+                        ? Array.from(new Set([...current, item.key]))
+                        : current.filter((key) => key !== item.key))}
+                      className="mt-1 h-4 w-4 shrink-0 accent-primary"
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-xs font-medium">{item.name}</span>
+                      <span className="mt-0.5 block text-[0.68rem] text-muted-foreground">{item.mimeType} · {formatBytes(item.sizeBytes)} · {item.references.length} reference{item.references.length === 1 ? "" : "s"}</span>
+                    </span>
+                    <span className="shrink-0 text-[0.65rem] text-muted-foreground">{item.source === "studio-media" ? "Project / Work" : "Deck Studio"}</span>
+                  </label>
+                ))}
+              </div>
+            )}
           </div>
           <div className="rounded-2xl border border-border bg-card p-4">
             <div className="flex items-center justify-between gap-3">
@@ -181,6 +233,18 @@ export function PortfolioMigrationPanel({ db }: { db: DB }) {
           </p>
         </div>
       </div>
+      {confirmOpen && (
+        <div className="fixed inset-0 z-[160] flex items-center justify-center bg-black/65 p-4" role="presentation">
+          <section role="alertdialog" aria-modal="true" aria-labelledby="local-media-confirm-title" className="w-full max-w-md rounded-2xl border border-border bg-card p-5 shadow-2xl">
+            <h3 id="local-media-confirm-title" className="text-sm font-semibold">Confirm local media upload</h3>
+            <p className="mt-2 text-xs leading-relaxed text-muted-foreground">Upload {selectedItems.length} selected local file{selectedItems.length === 1 ? "" : "s"} ({formatBytes(selectedBytes)}) to your private Cloud Library? Each upload will be checked against its metadata and read back from R2 before cloud references are updated. Local files will remain untouched.</p>
+            <div className="mt-4 flex justify-end gap-2">
+              <button type="button" className="btn btn-secondary" onClick={() => setConfirmOpen(false)}>Cancel</button>
+              <button type="button" className="btn btn-primary" onClick={() => void confirmMigration()}>Confirm and upload</button>
+            </div>
+          </section>
+        </div>
+      )}
     </section>
   );
 }

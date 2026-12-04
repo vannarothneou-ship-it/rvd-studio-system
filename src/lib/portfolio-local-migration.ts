@@ -80,7 +80,7 @@ function parseDataUrl(value: unknown): { mimeType: string; sizeBytes: number } |
 function mediaReferences(db: DB): Map<string, MediaReference[]> {
   const refs = new Map<string, MediaReference[]>();
   const add = (media: DesignMedia | undefined, reference: string) => {
-    if (!media || typeof media.id !== "string" || !media.id) return;
+    if (!media || media.cloudAssetId || typeof media.id !== "string" || !media.id) return;
     const current = refs.get(media.id) ?? [];
     current.push({ media, reference });
     refs.set(media.id, current);
@@ -454,6 +454,41 @@ async function loadLocalMigrationDataUrl(item: LocalMigrationItem): Promise<stri
   return value;
 }
 
+export async function verifyLocalMigrationAsset(
+  metadata: PortfolioMetadataClient,
+  assetId: string,
+  expected: { sizeBytes: number; name: string; sha256?: string },
+  fetcher: typeof fetch = fetch,
+): Promise<void> {
+  const result = await metadata.getAssetById(assetId, "original");
+  if (
+    result.asset.id !== assetId ||
+    result.asset.processing_status !== "ready" ||
+    result.asset.size_bytes !== expected.sizeBytes ||
+    !result.asset.mime_type
+  ) {
+    throw new Error("Uploaded asset metadata is not ready or does not match the expected size.");
+  }
+  const response = await fetcher(result.signedUrl, { method: "GET", cache: "no-store" });
+  if (!response.ok) throw new Error("Uploaded R2 object is not readable (HTTP " + response.status + ").");
+  const blob = await response.blob();
+  const contentType = (response.headers.get("content-type") || blob.type || "").split(";")[0]!.trim().toLowerCase();
+  if (
+    blob.size !== expected.sizeBytes ||
+    contentType !== result.asset.mime_type.toLowerCase()
+  ) {
+    throw new Error("Uploaded R2 object size or MIME type does not match its owner-scoped metadata.");
+  }
+  if (expected.sha256) {
+    const actualSha256 = await getPortfolioFileSha256(
+      new File([blob], expected.name, { type: contentType }),
+    );
+    if (actualSha256 && actualSha256 !== expected.sha256) {
+      throw new Error("Uploaded R2 object checksum does not match the local source.");
+    }
+  }
+}
+
 export async function migrateLocalPortfolioInventory(
   inventory: LocalMigrationInventory,
   options: {
@@ -462,203 +497,267 @@ export async function migrateLocalPortfolioInventory(
     onVerified?: (item: LocalMigrationItem, assetId: string) => void | Promise<void>;
   } = {},
 ): Promise<LocalMigrationResult> {
-  if (!getSupabaseSession()?.accessToken) {
+  const session = getSupabaseSession();
+  if (!session?.accessToken || !session.user.id) {
     throw new Error("Sign in to Cloud Sync before migrating local portfolio media.");
   }
-
-  const checkpoints = new Map(
-    (await listLocalMigrationCheckpoints()).map((checkpoint) => [checkpoint.key, checkpoint]),
-  );
-  const metadata = new PortfolioMetadataClient(async () => getSupabaseSession()?.accessToken ?? null);
-  const result: LocalMigrationResult = {
-    verified: 0,
-    skipped: 0,
-    failed: 0,
-    metadataPending: 0,
-    stopped: false,
+  const getOwnerScopedToken = async () => {
+    const active = getSupabaseSession();
+    return active?.accessToken && active.user.id === session.user.id ? active.accessToken : null;
   };
 
-  for (let index = 0; index < inventory.items.length; index += 1) {
-    if (options.signal?.aborted) {
-      result.stopped = true;
-      break;
-    }
+  const lockManager = (navigator as Navigator & {
+    locks?: {
+      request<T>(
+        name: string,
+        options: { mode: "exclusive"; ifAvailable: true },
+        callback: (lock: unknown | null) => Promise<T>,
+      ): Promise<T>;
+    };
+  }).locks;
+  if (!lockManager?.request) {
+    throw new Error("This browser does not support safe concurrent local-media migration locking.");
+  }
 
-    const item = inventory.items[index]!;
-    const prior = checkpoints.get(item.key);
-    if (prior?.status === "verified") {
-      if (prior.assetId) await options.onVerified?.(item, prior.assetId);
-      result.skipped += 1;
-      options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "skipped" });
-      continue;
-    }
+  return lockManager.request(
+    "rvd:local-portfolio-media-migration:" + session.user.id,
+    { mode: "exclusive", ifAvailable: true },
+    async (lock) => {
+      if (!lock) throw new Error("A local-media migration is already running in another tab.");
+      const journalPrefix = session.user.id + ":v1:";
+      const checkpoints = new Map(
+        (await listLocalMigrationCheckpoints())
+          .filter((checkpoint) => checkpoint.key.startsWith(journalPrefix))
+          .map((checkpoint) => [checkpoint.key, checkpoint]),
+      );
+      const metadata = new PortfolioMetadataClient(getOwnerScopedToken);
+      const result: LocalMigrationResult = {
+        verified: 0,
+        skipped: 0,
+        failed: 0,
+        metadataPending: 0,
+        stopped: false,
+      };
 
-    let pendingAssetId = prior?.assetId;
-    let pendingSha256 = prior?.sha256;
-    let pendingMultipart = prior?.multipart;
-    try {
-      options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "checking" });
-
-      if (prior?.status === "metadata-pending" && prior.metadata) {
-        if (!prior.objectKey) throw new Error("The pending upload has no recorded R2 object key.");
-        const storage = new CloudflareR2Storage(async () => getSupabaseSession()?.accessToken ?? null);
-        const object = await storage.headObject(prior.objectKey);
-        if (object.sizeBytes !== prior.sizeBytes) {
-          throw new Error("The pending R2 object failed its size verification.");
+      for (let index = 0; index < inventory.items.length; index += 1) {
+        if (options.signal?.aborted) {
+          result.stopped = true;
+          break;
         }
-        const asset = await retryPortfolioMetadataSave(prior.metadata);
-        await saveLocalMigrationCheckpoint({
-          key: item.key,
-          source: item.source,
-          sourceId: item.sourceId,
-          status: "verified",
-          assetId: asset.id,
-          ...(prior.metadata.sha256 ? { sha256: prior.metadata.sha256 } : {}),
-          sizeBytes: item.sizeBytes,
-          objectKey: prior.objectKey,
-        });
-        await options.onVerified?.(item, asset.id);
-        result.verified += 1;
-        options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "verified" });
-        continue;
-      }
 
-      const dataUrl = await loadLocalMigrationDataUrl(item);
-      const file = dataUrlToFile(dataUrl, item.name);
-      if (file.size !== item.sizeBytes) throw new Error("The local source changed after inventory. Rescan before migrating this file.");
-      // Full-file SHA-256 is intentionally bounded to avoid duplicating very large
-      // originals in memory. Large assets use a sampled fingerprint for safe
-      // multipart session matching and skip cross-asset SHA deduplication.
-      const sha256 = await getPortfolioFileSha256(file);
-      pendingSha256 = sha256;
-      const existing = sha256 ? await metadata.findAssetBySha256(sha256) : null;
+        const item = inventory.items[index]!;
+        const journalKey = journalPrefix + item.key;
+        const prior = checkpoints.get(journalKey);
+        let pendingAssetId = prior?.assetId;
+        let pendingSha256 = prior?.sha256;
+        let pendingMultipart = prior?.multipart;
+        try {
+          options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "checking" });
 
-      if (existing) {
-        if (existing.size_bytes !== file.size || !existing.original_key) {
-          throw new Error("A matching SHA-256 record has inconsistent size or no original object key; migration was stopped to avoid unsafe reuse.");
-        }
-        const storage = new CloudflareR2Storage(async () => getSupabaseSession()?.accessToken ?? null);
-        const object = await storage.headObject(existing.original_key);
-        if (object.sizeBytes !== file.size) {
-          throw new Error("The matching R2 object is missing or has an unexpected size.");
-        }
-        await saveLocalMigrationCheckpoint({
-          key: item.key,
-          source: item.source,
-          sourceId: item.sourceId,
-          status: "verified",
-          assetId: existing.id,
-          ...(sha256 ? { sha256 } : {}),
-          sizeBytes: file.size,
-          objectKey: existing.original_key,
-        });
-        await options.onVerified?.(item, existing.id);
-        result.verified += 1;
-        options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "verified" });
-        continue;
-      }
+          if (prior?.status === "verified") {
+            if (!prior.assetId) throw new Error("The verified checkpoint has no cloud asset ID.");
+            await verifyLocalMigrationAsset(metadata, prior.assetId, {
+              sizeBytes: prior.sizeBytes,
+              name: item.name,
+              ...(prior.sha256 ? { sha256: prior.sha256 } : {}),
+            });
+            await options.onVerified?.(item, prior.assetId);
+            result.skipped += 1;
+            options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "skipped" });
+            continue;
+          }
 
-      pendingAssetId = prior?.assetId ?? crypto.randomUUID();
-      await saveLocalMigrationCheckpoint({
-        key: item.key,
-        source: item.source,
-        sourceId: item.sourceId,
-        status: "uploading",
-        assetId: pendingAssetId,
-        ...(sha256 ? { sha256 } : {}),
-        sizeBytes: file.size,
-        ...(pendingMultipart ? { multipart: pendingMultipart } : {}),
-      });
-      const uploaded = await uploadFileToPortfolioLibrary(file, (upload) => {
-        options.onProgress?.({
-          index: index + 1,
-          total: inventory.items.length,
-          item,
-          stage: upload.stage === "saving" ? "saving" : "uploading",
-          upload,
-        });
-      }, pendingAssetId, {
-        ...(pendingMultipart ? { resume: pendingMultipart } : {}),
-        onCheckpoint: async (multipart) => {
-          pendingMultipart = multipart;
+          if (prior?.status === "metadata-pending" && prior.metadata) {
+            if (!prior.objectKey) throw new Error("The pending upload has no recorded R2 object key.");
+            const storage = new CloudflareR2Storage(getOwnerScopedToken);
+            const object = await storage.headObject(prior.objectKey);
+            if (object.sizeBytes !== prior.sizeBytes) {
+              throw new Error("The pending R2 object failed its size verification.");
+            }
+            let assetId = prior.assetId;
+            try {
+              const existing = await metadata.getAssetById(prior.assetId || "", "original");
+              if (existing.asset.id !== prior.assetId) throw new Error("Asset metadata identity mismatch.");
+            } catch {
+              const saved = await retryPortfolioMetadataSave(prior.metadata, session.user.id);
+              assetId = saved.id;
+            }
+            if (!assetId) throw new Error("The pending upload has no stable asset ID.");
+            await verifyLocalMigrationAsset(metadata, assetId, {
+              sizeBytes: prior.sizeBytes,
+              name: item.name,
+              ...(prior.metadata.sha256 ? { sha256: prior.metadata.sha256 } : {}),
+            });
+            await saveLocalMigrationCheckpoint({
+              key: journalKey,
+              source: item.source,
+              sourceId: item.sourceId,
+              status: "verified",
+              assetId,
+              ...(prior.metadata.sha256 ? { sha256: prior.metadata.sha256 } : {}),
+              sizeBytes: item.sizeBytes,
+              objectKey: prior.objectKey,
+            });
+            await options.onVerified?.(item, assetId);
+            result.verified += 1;
+            options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "verified" });
+            continue;
+          }
+
+          const dataUrl = await loadLocalMigrationDataUrl(item);
+          const file = dataUrlToFile(dataUrl, item.name);
+          if (file.size !== item.sizeBytes) throw new Error("The local source changed after inventory. Rescan before migrating this file.");
+          // Full-file SHA-256 is intentionally bounded to avoid duplicating very large
+          // originals in memory. Large assets use a sampled fingerprint for safe
+          // multipart session matching and skip cross-asset SHA deduplication.
+          const sha256 = await getPortfolioFileSha256(file);
+          pendingSha256 = sha256;
+          const existing = sha256 ? await metadata.findAssetBySha256(sha256) : null;
+
+          if (existing) {
+            if (existing.size_bytes !== file.size || !existing.original_key) {
+              throw new Error("A matching SHA-256 record has inconsistent size or no original object key; migration was stopped to avoid unsafe reuse.");
+            }
+            const storage = new CloudflareR2Storage(getOwnerScopedToken);
+            const object = await storage.headObject(existing.original_key);
+            if (object.sizeBytes !== file.size) {
+              throw new Error("The matching R2 object is missing or has an unexpected size.");
+            }
+            await verifyLocalMigrationAsset(metadata, existing.id, {
+              sizeBytes: file.size,
+              name: item.name,
+              ...(sha256 ? { sha256 } : {}),
+            });
+            await saveLocalMigrationCheckpoint({
+              key: journalKey,
+              source: item.source,
+              sourceId: item.sourceId,
+              status: "verified",
+              assetId: existing.id,
+              ...(sha256 ? { sha256 } : {}),
+              sizeBytes: file.size,
+              objectKey: existing.original_key,
+            });
+            await options.onVerified?.(item, existing.id);
+            result.verified += 1;
+            options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "verified" });
+            continue;
+          }
+
+          pendingAssetId = prior?.assetId ?? crypto.randomUUID();
           await saveLocalMigrationCheckpoint({
-            key: item.key,
+            key: journalKey,
             source: item.source,
             sourceId: item.sourceId,
             status: "uploading",
-            assetId: pendingAssetId!,
+            assetId: pendingAssetId,
             ...(sha256 ? { sha256 } : {}),
             sizeBytes: file.size,
-            multipart,
+            ...(pendingMultipart ? { multipart: pendingMultipart } : {}),
           });
-        },
-      });
+          const uploaded = await uploadFileToPortfolioLibrary(file, (upload) => {
+            options.onProgress?.({
+              index: index + 1,
+              total: inventory.items.length,
+              item,
+              stage: upload.stage === "saving" ? "saving" : "uploading",
+              upload,
+            });
+          }, pendingAssetId, {
+            ...(pendingMultipart ? { resume: pendingMultipart } : {}),
+            onCheckpoint: async (multipart) => {
+              pendingMultipart = multipart;
+              await saveLocalMigrationCheckpoint({
+                key: journalKey,
+                source: item.source,
+                sourceId: item.sourceId,
+                status: "uploading",
+                assetId: pendingAssetId!,
+                ...(sha256 ? { sha256 } : {}),
+                sizeBytes: file.size,
+                multipart,
+              });
+            },
+          }, session.user.id);
 
-      if (uploaded.status === "metadata-pending") {
-        await saveLocalMigrationCheckpoint({
-          key: item.key,
-          source: item.source,
-          sourceId: item.sourceId,
-          status: "metadata-pending",
-          assetId: uploaded.metadata.id,
-          ...(uploaded.metadata.sha256 ? { sha256: uploaded.metadata.sha256 } : {}),
-          sizeBytes: file.size,
-          metadata: uploaded.metadata,
-          objectKey: uploaded.objectKey,
-          error: uploaded.error,
-        });
-        result.metadataPending += 1;
-        options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "metadata-pending" });
-        continue;
+          if (uploaded.status === "metadata-pending") {
+            await saveLocalMigrationCheckpoint({
+              key: journalKey,
+              source: item.source,
+              sourceId: item.sourceId,
+              status: "metadata-pending",
+              assetId: uploaded.metadata.id,
+              ...(uploaded.metadata.sha256 ? { sha256: uploaded.metadata.sha256 } : {}),
+              sizeBytes: file.size,
+              metadata: uploaded.metadata,
+              objectKey: uploaded.objectKey,
+              error: uploaded.error,
+            });
+            result.metadataPending += 1;
+            options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "metadata-pending" });
+            continue;
+          }
+
+          await verifyLocalMigrationAsset(metadata, uploaded.asset.id, {
+            sizeBytes: file.size,
+            name: item.name,
+            ...(sha256 ? { sha256 } : {}),
+          });
+          await saveLocalMigrationCheckpoint({
+            key: journalKey,
+            source: item.source,
+            sourceId: item.sourceId,
+            status: "verified",
+            assetId: uploaded.asset.id,
+            ...(sha256 ? { sha256 } : {}),
+            sizeBytes: file.size,
+            ...(uploaded.asset.original_key ? { objectKey: uploaded.asset.original_key } : {}),
+          });
+          await options.onVerified?.(item, uploaded.asset.id);
+          result.verified += 1;
+          options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "verified" });
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "Local media migration failed.";
+          if (prior?.status === "verified") {
+            // Keep the previous successful checkpoint intact; a failed re-verification is not success.
+            result.failed += 1;
+            options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "failed" });
+            continue;
+          }
+          if (prior?.status === "metadata-pending" && prior.metadata && prior.objectKey) {
+            await saveLocalMigrationCheckpoint({
+              key: journalKey,
+              source: item.source,
+              sourceId: item.sourceId,
+              status: "metadata-pending",
+              ...(prior.assetId ? { assetId: prior.assetId } : {}),
+              ...(prior.sha256 ? { sha256: prior.sha256 } : {}),
+              sizeBytes: prior.sizeBytes,
+              metadata: prior.metadata,
+              objectKey: prior.objectKey,
+              error: message,
+            });
+            result.metadataPending += 1;
+            options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "metadata-pending" });
+          } else {
+            await saveLocalMigrationCheckpoint({
+              key: journalKey,
+              source: item.source,
+              sourceId: item.sourceId,
+              status: "failed",
+              ...(pendingAssetId ? { assetId: pendingAssetId } : {}),
+              ...(pendingSha256 ? { sha256: pendingSha256 } : {}),
+              sizeBytes: item.sizeBytes,
+              ...(pendingMultipart ? { multipart: pendingMultipart } : {}),
+              error: message,
+            });
+            result.failed += 1;
+            options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "failed" });
+          }
+        }
       }
 
-      await saveLocalMigrationCheckpoint({
-        key: item.key,
-        source: item.source,
-        sourceId: item.sourceId,
-        status: "verified",
-        assetId: uploaded.asset.id,
-        ...(sha256 ? { sha256 } : {}),
-        sizeBytes: file.size,
-        ...(uploaded.asset.original_key ? { objectKey: uploaded.asset.original_key } : {}),
-      });
-      await options.onVerified?.(item, uploaded.asset.id);
-      result.verified += 1;
-      options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "verified" });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Local media migration failed.";
-      if (prior?.status === "metadata-pending" && prior.metadata && prior.objectKey) {
-        await saveLocalMigrationCheckpoint({
-          key: item.key,
-          source: item.source,
-          sourceId: item.sourceId,
-          status: "metadata-pending",
-          ...(prior.assetId ? { assetId: prior.assetId } : {}),
-          ...(prior.sha256 ? { sha256: prior.sha256 } : {}),
-          sizeBytes: prior.sizeBytes,
-          metadata: prior.metadata,
-          objectKey: prior.objectKey,
-          error: message,
-        });
-        result.metadataPending += 1;
-        options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "metadata-pending" });
-      } else {
-        await saveLocalMigrationCheckpoint({
-          key: item.key,
-          source: item.source,
-          sourceId: item.sourceId,
-          status: "failed",
-          ...(pendingAssetId ? { assetId: pendingAssetId } : {}),
-          ...(pendingSha256 ? { sha256: pendingSha256 } : {}),
-          sizeBytes: item.sizeBytes,
-          ...(pendingMultipart ? { multipart: pendingMultipart } : {}),
-          error: message,
-        });
-        result.failed += 1;
-        options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "failed" });
-      }
-    }
-  }
-
-  return result;
+      return result;
+    },
+  );
 }

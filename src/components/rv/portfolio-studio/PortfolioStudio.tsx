@@ -136,6 +136,7 @@ import {
 import { StudioLeftPanel, type LeftSidebarTab } from "./StudioLeftPanel";
 import { StudioRightPanel, type RightSidebarTab } from "./StudioRightPanel";
 import { TemplateThumb } from "./TemplateThumb";
+import { LegacyCaseStudyMigrationReview } from "./LegacyCaseStudyMigrationReview";
 
 export interface PortfolioProjectContext {
   item: ShowcaseWorkItem;
@@ -319,6 +320,7 @@ export function PortfolioStudio({
   const [migrationProgress, setMigrationProgress] = useState<PortfolioMigrationProgress | null>(null);
   const [popover, setPopover] = useState<ActivePopover | null>(null);
   const [copiedCaption, setCopiedCaption] = useState(false);
+  const [migrationPreviewOpen, setMigrationPreviewOpen] = useState(false);
 
   const [canvasAreaWidth, setCanvasAreaWidth] = useState(860);
   const canvasAreaRef = useRef<HTMLDivElement>(null);
@@ -2320,6 +2322,17 @@ export function PortfolioStudio({
               </div>
             </div>
           )}
+          {!isProjectMode && (
+            <button
+              type="button"
+              onClick={() => setMigrationPreviewOpen(true)}
+              title="Review legacy case studies before cloud migration"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-border bg-surface-2 px-2.5 text-xs font-medium text-foreground hover:border-foreground/30"
+            >
+              <FolderOpen className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Migration review</span>
+            </button>
+          )}
           {pendingCloudMetadata.length > 0 && (
             <button
               type="button"
@@ -3107,6 +3120,14 @@ export function PortfolioStudio({
           />
         </Portal>
       )}
+
+      <LegacyCaseStudyMigrationReview
+        open={migrationPreviewOpen}
+        db={db}
+        items={showcaseItems}
+        ownerName={db.settings.ownerName}
+        onClose={() => setMigrationPreviewOpen(false)}
+      />
 
       {/* Export Dialog & Fullscreen Preview */}
       <PortfolioExportModal

@@ -173,6 +173,19 @@ export async function handlePortfolioDocumentsRequest(request: Request, env?: un
       if (!result.response.ok) return reply({ ok: false, error: "Could not retrieve portfolio document." }, 502);
       const rows = Array.isArray(result.data) ? result.data : [];
       if (!rows[0]) return reply({ ok: false, error: "Portfolio document was not found." }, 404);
+      if (data.action === "getCaseStudy") {
+        const relationshipParams = new URLSearchParams({
+          select: "asset_id,role,caption,sort_order",
+          user_id: "eq." + user.id,
+          case_study_id: "eq." + data.id,
+          order: "sort_order.asc",
+        });
+        const relationships = await call(supabaseUrl + "/rest/v1/rv_portfolio_case_study_assets?" + relationshipParams.toString());
+        if (!relationships.response.ok || !Array.isArray(relationships.data)) {
+          return reply({ ok: false, error: "Could not verify case-study media relationships." }, 502);
+        }
+        return reply({ ok: true, data: { ...rows[0], assets: relationships.data } });
+      }
       return reply({ ok: true, data: rows[0] });
     }
 

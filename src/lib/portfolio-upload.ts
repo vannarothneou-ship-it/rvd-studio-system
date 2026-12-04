@@ -246,16 +246,28 @@ export async function uploadFileToPortfolioLibrary(
   onProgress: (progress: PortfolioUploadProgress) => void,
   stableAssetId?: string,
   multipartOptions: MultipartUploadOptions = {},
+  expectedOwnerId?: string,
 ): Promise<PortfolioUploadResult> {
   if (file.size <= 0) throw new Error("The selected file is empty.");
   if (file.size > MAX_PORTFOLIO_FILE_BYTES) {
     throw new Error("Files must be 250 MB or smaller.");
   }
-  const token = getSupabaseSession()?.accessToken;
-  if (!token) throw new Error("Sign in to Cloud Sync before uploading to the cloud library.");
+  const initialSession = getSupabaseSession();
+  if (
+    !initialSession?.accessToken ||
+    (expectedOwnerId && initialSession.user.id !== expectedOwnerId)
+  ) {
+    throw new Error("Sign in to the same cloud account before uploading to the portfolio library.");
+  }
+  const getOwnerScopedToken = async () => {
+    const session = getSupabaseSession();
+    return session?.accessToken && (!expectedOwnerId || session.user.id === expectedOwnerId)
+      ? session.accessToken
+      : null;
+  };
 
-  const storage = new CloudflareR2Storage(async () => getSupabaseSession()?.accessToken ?? null);
-  const metadataClient = new PortfolioMetadataClient(async () => getSupabaseSession()?.accessToken ?? null);
+  const storage = new CloudflareR2Storage(getOwnerScopedToken);
+  const metadataClient = new PortfolioMetadataClient(getOwnerScopedToken);
   const assetId = stableAssetId || crypto.randomUUID();
   const mimeType = fileMimeType(file);
   const fileName = safeFileName(file.name);
@@ -487,7 +499,14 @@ export async function uploadFileToPortfolioLibrary(
 
 export async function retryPortfolioMetadataSave(
   metadata: CreatePortfolioAssetInput,
+  expectedOwnerId?: string,
 ): Promise<PortfolioAsset> {
-  const client = new PortfolioMetadataClient(async () => getSupabaseSession()?.accessToken ?? null);
+  const getOwnerScopedToken = async () => {
+    const session = getSupabaseSession();
+    return session?.accessToken && (!expectedOwnerId || session.user.id === expectedOwnerId)
+      ? session.accessToken
+      : null;
+  };
+  const client = new PortfolioMetadataClient(getOwnerScopedToken);
   return client.createAsset(metadata);
 }
