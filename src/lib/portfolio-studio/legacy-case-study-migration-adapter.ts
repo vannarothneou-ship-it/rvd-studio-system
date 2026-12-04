@@ -117,8 +117,13 @@ async function verifyCloudAsset(
     if (!response.ok) throw new Error("R2 returned HTTP " + response.status + ".");
     const blob = await response.blob();
     const contentType = (response.headers.get("content-type") || blob.type || "").split(";")[0]!.trim();
-    if (!blob.size || !/^image\//i.test(contentType)) {
-      throw new Error("The R2 object is empty or does not return image content.");
+    if (
+      !blob.size ||
+      blob.size !== result.asset.size_bytes ||
+      !/^image\//i.test(contentType) ||
+      contentType.toLowerCase() !== result.asset.mime_type.toLowerCase()
+    ) {
+      throw new Error("The R2 object size or MIME type does not match its verified metadata.");
     }
   } catch (error) {
     throw new LegacyCaseStudyMigrationError(
