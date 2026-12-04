@@ -8,11 +8,9 @@ import {
   type PortfolioAsset,
   type UpdatePortfolioAssetInput,
 } from "@/lib/portfolio-metadata";
-import { CloudflareR2Storage } from "@/lib/r2-client";
 import { useDB } from "@/lib/store";
 
 const metadataClient = () => new PortfolioMetadataClient(async () => getSupabaseSession()?.accessToken ?? null);
-const storageClient = () => new CloudflareR2Storage(async () => getSupabaseSession()?.accessToken ?? null);
 
 function formatBytes(value: number): string {
   const normalized = Number(value);
