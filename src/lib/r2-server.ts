@@ -153,8 +153,11 @@ async function signingKey(secret: string, date: string): Promise<ArrayBuffer> {
 
 function canonicalQuery(params: Record<string, string>): string {
   return Object.entries(params)
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([key, value]) => `${encodeQuery(key)}=${encodeQuery(value)}`)
+    .map(([key, value]) => [encodeQuery(key), encodeQuery(value)] as const)
+    .sort(([aKey, aValue], [bKey, bValue]) =>
+      aKey < bKey ? -1 : aKey > bKey ? 1 : aValue < bValue ? -1 : aValue > bValue ? 1 : 0,
+    )
+    .map(([key, value]) => `${key}=${value}`)
     .join("&");
 }
 
