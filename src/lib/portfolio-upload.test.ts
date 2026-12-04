@@ -160,12 +160,11 @@ describe("portfolio upload pipeline", () => {
         ok: true, url: "https://r2.example.test/part-4",
       }), { status: 200 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({
-        ok: true, url: "https://r2.example.test/signed-head",
+        ok: true,
+        objectKey: resume.objectKey,
+        sizeBytes: file.size,
+        etag: "already-completed",
       }), { status: 200 }))
-      .mockResolvedValueOnce(new Response(null, {
-        status: 200,
-        headers: { "content-length": String(file.size), etag: '"already-completed"' },
-      }))
       .mockResolvedValueOnce(new Response(JSON.stringify({
         ok: true, data: [{ id: assetId, user_id: userId, original_name: file.name }],
       }), { status: 200 }));
@@ -183,6 +182,7 @@ describe("portfolio upload pipeline", () => {
       return typeof body === "string" ? JSON.parse(body).action : "signed-head-request";
     });
     expect(actions.filter((action) => action === "signMultipartPart")).toHaveLength(2);
+    expect(actions).toContain("verifyMultipartObject");
     expect(actions).not.toContain("initiateMultipart");
     expect(actions).not.toContain("completeMultipart");
     expect(checkpoints).toHaveLength(3);
