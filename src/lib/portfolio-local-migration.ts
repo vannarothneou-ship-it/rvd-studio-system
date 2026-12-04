@@ -58,7 +58,7 @@ function estimateDataUrlBytes(value: string): number {
   if (comma < 0) return value.length;
   const header = value.slice(0, comma);
   const payload = value.slice(comma + 1);
-  if (/;base64/i.test(header)) return Math.floor(payload.length * 0.75);
+  if (/;base64/i.test(header)) return Math.max(0, Math.floor(payload.length * 0.75) - (payload.endsWith("==") ? 2 : payload.endsWith("=") ? 1 : 0));
   try {
     return new TextEncoder().encode(decodeURIComponent(payload)).byteLength;
   } catch {
@@ -247,6 +247,7 @@ export async function inventoryLocalPortfolioMedia(db: DB): Promise<LocalMigrati
       mediaDb.close();
     }
   } else {
+    mediaDb?.close();
     for (const [id, references] of refs) {
       const inline = references.find((entry) => entry.media.dataUrl)?.media.dataUrl;
       const parsed = parseDataUrl(inline);
@@ -520,7 +521,9 @@ export async function migrateLocalPortfolioInventory(
         continue;
       }
 
-      const dataUrl = await loadLocalMigrationDataUrl(item);\n      const file = dataUrlToFile(dataUrl, item.name);\n      if (file.size !== item.sizeBytes) throw new Error("The local source changed after inventory. Rescan before migrating this file.");
+      const dataUrl = await loadLocalMigrationDataUrl(item);
+      const file = dataUrlToFile(dataUrl, item.name);
+      if (file.size !== item.sizeBytes) throw new Error("The local source changed after inventory. Rescan before migrating this file.");
       const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
       const sha256 = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
       pendingSha256 = sha256;
