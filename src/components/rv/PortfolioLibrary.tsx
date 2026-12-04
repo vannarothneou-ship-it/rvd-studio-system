@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Check, Download, FileImage, FileText, Filter, FolderOpen, Loader2, RefreshCw, Search, Star, X } from "lucide-react";
 import { toast } from "sonner";
 import { Btn } from "@/components/rv/ui";
-import { Input } from "@/components/ui/input";
 import { getSupabaseSession } from "@/lib/supabase-adapter";
 import {
   PortfolioMetadataClient,
@@ -252,7 +251,7 @@ function AssetDetails({
   previewUrl: string | null;
   previewLoading: boolean;
   clients: Array<{ id: string; name: string }>;
-  projects: Array<{ id: string; name: string }>;
+  projects: Array<{ id: string; name: string; clientId: string }>;
   saving: boolean;
   onClose: () => void;
   onSave: (patch: UpdatePortfolioAssetInput) => Promise<void>;
