@@ -270,6 +270,12 @@ export async function uploadFileToPortfolioLibrary(
       && saved.fileName === file.name
       && saved.sizeBytes === file.size
       && saved.fingerprint === fingerprint
+      && typeof saved.objectKey === "string"
+      && saved.objectKey.length > 0
+      && typeof saved.uploadId === "string"
+      && saved.uploadId.length > 0
+      && typeof saved.sessionId === "string"
+      && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(saved.sessionId)
       && saved.partSizeBytes === MULTIPART_PART_SIZE_BYTES
       && Array.isArray(saved.completedParts);
     const sessionId = resumeMatches ? saved.sessionId : crypto.randomUUID();
