@@ -80,6 +80,7 @@ function uploadWithProgress(
 
 
 const MULTIPART_THRESHOLD_BYTES = 64 * 1024 * 1024;
+const MULTIPART_PART_SIZE_BYTES = 16 * 1024 * 1024;
 const MULTIPART_CONCURRENCY = 3;
 const FINGERPRINT_SAMPLE_BYTES = 64 * 1024;
 
@@ -256,8 +257,8 @@ export async function uploadFileToPortfolioLibrary(
       && saved.fileName === file.name
       && saved.sizeBytes === file.size
       && saved.fingerprint === fingerprint
-      && saved.partSizeBytes >= 5 * 1024 * 1024
-      && saved.partSizeBytes <= 5 * 1024 * 1024 * 1024;
+      && saved.partSizeBytes === MULTIPART_PART_SIZE_BYTES
+      && Array.isArray(saved.completedParts);
     let multipart = resumeMatches
       ? {
           objectKey: saved.objectKey,
@@ -333,13 +334,30 @@ export async function uploadFileToPortfolioLibrary(
         stage: "uploading",
       }));
       onProgress({ fileName: file.name, loaded: file.size, total: file.size, percent: 100, stage: "verifying" });
-      verified = await storage.completeMultipart({
-        assetId,
-        objectKey: multipart.objectKey,
-        uploadId: multipart.uploadId,
-        expectedSizeBytes: file.size,
-        parts,
-      });
+      if (resumeMatches && parts.length === partCount) {
+        try {
+          const existingObject = await storage.headObject(multipart.objectKey);
+          if (existingObject.sizeBytes === file.size) verified = existingObject;
+          else throw new Error("The previously completed multipart object has an unexpected size.");
+        } catch (error) {
+          if (!(error instanceof R2StorageError) || error.status !== 404) throw error;
+          verified = await storage.completeMultipart({
+            assetId,
+            objectKey: multipart.objectKey,
+            uploadId: multipart.uploadId,
+            expectedSizeBytes: file.size,
+            parts,
+          });
+        }
+      } else {
+        verified = await storage.completeMultipart({
+          assetId,
+          objectKey: multipart.objectKey,
+          uploadId: multipart.uploadId,
+          expectedSizeBytes: file.size,
+          parts,
+        });
+      }
     } catch (error) {
       // Keep the multipart session and completed-part journal for a later resume.
       // For callers without a durable journal, abort to avoid abandoned sessions.
