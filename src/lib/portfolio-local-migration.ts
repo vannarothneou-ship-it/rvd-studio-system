@@ -454,6 +454,40 @@ async function loadLocalMigrationDataUrl(item: LocalMigrationItem): Promise<stri
   return value;
 }
 
+async function verifyLocalMigrationAsset(
+  metadata: PortfolioMetadataClient,
+  assetId: string,
+  expected: { sizeBytes: number; name: string; sha256?: string },
+): Promise<void> {
+  const result = await metadata.getAssetById(assetId, "original");
+  if (
+    result.asset.id !== assetId ||
+    result.asset.processing_status !== "ready" ||
+    result.asset.size_bytes !== expected.sizeBytes ||
+    !result.asset.mime_type
+  ) {
+    throw new Error("Uploaded asset metadata is not ready or does not match the expected size.");
+  }
+  const response = await fetch(result.signedUrl, { method: "GET", cache: "no-store" });
+  if (!response.ok) throw new Error("Uploaded R2 object is not readable (HTTP " + response.status + ").");
+  const blob = await response.blob();
+  const contentType = (response.headers.get("content-type") || blob.type || "").split(";")[0]!.trim().toLowerCase();
+  if (
+    blob.size !== expected.sizeBytes ||
+    contentType !== result.asset.mime_type.toLowerCase()
+  ) {
+    throw new Error("Uploaded R2 object size or MIME type does not match its owner-scoped metadata.");
+  }
+  if (expected.sha256) {
+    const actualSha256 = await getPortfolioFileSha256(
+      new File([blob], expected.name, { type: contentType }),
+    );
+    if (actualSha256 && actualSha256 !== expected.sha256) {
+      throw new Error("Uploaded R2 object checksum does not match the local source.");
+    }
+  }
+}
+
 export async function migrateLocalPortfolioInventory(
   inventory: LocalMigrationInventory,
   options: {
@@ -462,12 +496,16 @@ export async function migrateLocalPortfolioInventory(
     onVerified?: (item: LocalMigrationItem, assetId: string) => void | Promise<void>;
   } = {},
 ): Promise<LocalMigrationResult> {
-  if (!getSupabaseSession()?.accessToken) {
+  const session = getSupabaseSession();
+  if (!session?.accessToken || !session.user.id) {
     throw new Error("Sign in to Cloud Sync before migrating local portfolio media.");
   }
 
+  const journalPrefix = session.user.id + ":v1:";
   const checkpoints = new Map(
-    (await listLocalMigrationCheckpoints()).map((checkpoint) => [checkpoint.key, checkpoint]),
+    (await listLocalMigrationCheckpoints())
+      .filter((checkpoint) => checkpoint.key.startsWith(journalPrefix))
+      .map((checkpoint) => [checkpoint.key, checkpoint]),
   );
   const metadata = new PortfolioMetadataClient(async () => getSupabaseSession()?.accessToken ?? null);
   const result: LocalMigrationResult = {
@@ -485,7 +523,8 @@ export async function migrateLocalPortfolioInventory(
     }
 
     const item = inventory.items[index]!;
-    const prior = checkpoints.get(item.key);
+    const journalKey = journalPrefix + item.key;
+    const prior = checkpoints.get(journalKey);
     if (prior?.status === "verified") {
       if (prior.assetId) await options.onVerified?.(item, prior.assetId);
       result.skipped += 1;
@@ -506,18 +545,31 @@ export async function migrateLocalPortfolioInventory(
         if (object.sizeBytes !== prior.sizeBytes) {
           throw new Error("The pending R2 object failed its size verification.");
         }
-        const asset = await retryPortfolioMetadataSave(prior.metadata);
+        let assetId = prior.assetId;
+        try {
+          const existing = await metadata.getAssetById(prior.assetId || "", "original");
+          if (existing.asset.id !== prior.assetId) throw new Error("Asset metadata identity mismatch.");
+        } catch {
+          const saved = await retryPortfolioMetadataSave(prior.metadata);
+          assetId = saved.id;
+        }
+        if (!assetId) throw new Error("The pending upload has no stable asset ID.");
+        await verifyLocalMigrationAsset(metadata, assetId, {
+          sizeBytes: prior.sizeBytes,
+          name: item.name,
+          ...(prior.metadata.sha256 ? { sha256: prior.metadata.sha256 } : {}),
+        });
         await saveLocalMigrationCheckpoint({
-          key: item.key,
+          key: journalKey,
           source: item.source,
           sourceId: item.sourceId,
           status: "verified",
-          assetId: asset.id,
+          assetId,
           ...(prior.metadata.sha256 ? { sha256: prior.metadata.sha256 } : {}),
           sizeBytes: item.sizeBytes,
           objectKey: prior.objectKey,
         });
-        await options.onVerified?.(item, asset.id);
+        await options.onVerified?.(item, assetId);
         result.verified += 1;
         options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "verified" });
         continue;
@@ -542,8 +594,13 @@ export async function migrateLocalPortfolioInventory(
         if (object.sizeBytes !== file.size) {
           throw new Error("The matching R2 object is missing or has an unexpected size.");
         }
+        await verifyLocalMigrationAsset(metadata, existing.id, {
+          sizeBytes: file.size,
+          name: item.name,
+          ...(sha256 ? { sha256 } : {}),
+        });
         await saveLocalMigrationCheckpoint({
-          key: item.key,
+          key: journalKey,
           source: item.source,
           sourceId: item.sourceId,
           status: "verified",
@@ -560,7 +617,7 @@ export async function migrateLocalPortfolioInventory(
 
       pendingAssetId = prior?.assetId ?? crypto.randomUUID();
       await saveLocalMigrationCheckpoint({
-        key: item.key,
+        key: journalKey,
         source: item.source,
         sourceId: item.sourceId,
         status: "uploading",
@@ -582,7 +639,7 @@ export async function migrateLocalPortfolioInventory(
         onCheckpoint: async (multipart) => {
           pendingMultipart = multipart;
           await saveLocalMigrationCheckpoint({
-            key: item.key,
+            key: journalKey,
             source: item.source,
             sourceId: item.sourceId,
             status: "uploading",
@@ -596,7 +653,7 @@ export async function migrateLocalPortfolioInventory(
 
       if (uploaded.status === "metadata-pending") {
         await saveLocalMigrationCheckpoint({
-          key: item.key,
+          key: journalKey,
           source: item.source,
           sourceId: item.sourceId,
           status: "metadata-pending",
@@ -612,8 +669,13 @@ export async function migrateLocalPortfolioInventory(
         continue;
       }
 
+      await verifyLocalMigrationAsset(metadata, uploaded.asset.id, {
+        sizeBytes: file.size,
+        name: item.name,
+        ...(sha256 ? { sha256 } : {}),
+      });
       await saveLocalMigrationCheckpoint({
-        key: item.key,
+        key: journalKey,
         source: item.source,
         sourceId: item.sourceId,
         status: "verified",
@@ -629,7 +691,7 @@ export async function migrateLocalPortfolioInventory(
       const message = error instanceof Error ? error.message : "Local media migration failed.";
       if (prior?.status === "metadata-pending" && prior.metadata && prior.objectKey) {
         await saveLocalMigrationCheckpoint({
-          key: item.key,
+          key: journalKey,
           source: item.source,
           sourceId: item.sourceId,
           status: "metadata-pending",
@@ -644,7 +706,7 @@ export async function migrateLocalPortfolioInventory(
         options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "metadata-pending" });
       } else {
         await saveLocalMigrationCheckpoint({
-          key: item.key,
+          key: journalKey,
           source: item.source,
           sourceId: item.sourceId,
           status: "failed",
