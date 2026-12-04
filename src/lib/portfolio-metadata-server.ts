@@ -47,6 +47,7 @@ const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("listAssets"), projectId: z.string().max(160).optional(), clientId: z.string().max(160).optional(), limit: z.number().int().min(1).max(100).default(50), offset: z.number().int().min(0).max(100000).default(0) }),
   z.object({ action: z.literal("createAsset"), asset: assetCreateSchema }),
   z.object({ action: z.literal("getAssetById"), id: uuid, variant: z.enum(["original", "preview", "thumbnail"]).default("preview") }),
+  z.object({ action: z.literal("findAssetBySha256"), sha256: z.string().regex(/^[a-f0-9]{64}$/i) }),
   z.object({ action: z.literal("updateAsset"), id: uuid, patch: assetUpdateSchema }),
 ]);
 
@@ -161,6 +162,24 @@ export async function handlePortfolioMetadataRequest(request: Request, env?: unk
       accept: "application/json",
       prefer: "return=representation",
     };
+    if (parsed.data.action === "findAssetBySha256") {
+      const params = new URLSearchParams({
+        select: "*",
+        user_id: "eq." + user.id,
+        sha256: "eq." + parsed.data.sha256.toLowerCase(),
+        storage_provider: "eq.r2",
+        order: "uploaded_at.desc,id.desc",
+        limit: "1",
+      });
+      const lookup = await fetch(supabaseUrl + "/rest/v1/rv_portfolio_assets?" + params.toString(), {
+        method: "GET",
+        headers: { apikey: anonKey, authorization: "Bearer " + token, accept: "application/json" },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!lookup.ok) return reply({ ok: false, error: "Could not search for a matching cloud asset." }, 502);
+      const rows = await lookup.json().catch(() => null);
+      return reply({ ok: true, data: Array.isArray(rows) ? rows[0] ?? null : null });
+    }
     if (parsed.data.action === "getAssetById") {
       const params = new URLSearchParams({
         select: "id,user_id,title,original_name,mime_type,size_bytes,width,height,storage_provider,original_key,preview_key,thumbnail_key,processing_status",
