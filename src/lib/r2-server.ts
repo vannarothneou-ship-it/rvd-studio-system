@@ -337,7 +337,8 @@ export async function handleR2Request(request: Request, env?: unknown): Promise<
       const actualSize = Number(head.headers.get("content-length") || 0);
       if (actualSize !== data.expectedSizeBytes
         || head.headers.get("x-amz-meta-rv-fingerprint") !== data.expectedFingerprint
-        || head.headers.get("x-amz-meta-rv-asset-id") !== data.assetId) {
+        || head.headers.get("x-amz-meta-rv-asset-id") !== data.assetId
+        || head.headers.get("x-amz-meta-rv-upload-session") !== data.expectedSessionId) {
         return json({ ok: false, error: "Existing object does not match this multipart upload session." }, 409);
       }
       return json({
