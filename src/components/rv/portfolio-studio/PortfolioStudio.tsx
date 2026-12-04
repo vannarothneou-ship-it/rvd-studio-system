@@ -789,7 +789,7 @@ export function PortfolioStudio({
           nextPages = prev.pages.map((p) => ({
             ...p,
             blocks: p.blocks.map((b) =>
-              b.id === assignToBlockId ? { ...b, src: firstSrc } : b,
+              b.id === assignToBlockId ? { ...b, src: firstSrc, cloudAssetId: undefined } : b,
             ),
           }));
         } else if (placeAt && addedImages[0]) {
