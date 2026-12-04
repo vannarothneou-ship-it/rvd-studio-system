@@ -67,7 +67,9 @@ The metadata API now supports `getAssetById` with an authenticated UUID lookup. 
 
 Case Study Studio now keeps the existing local CaseStudyDoc save path and, when every referenced image has a stable cloudAssetId, also saves a durable record through the authenticated rv_portfolio_save_case_study RPC. The payload stores the Studio snapshot with preview URLs removed and uses rv_portfolio_case_study_assets for ordered asset references. The generated database UUID is stored locally as cloudDocumentId; the legacy CaseStudyDoc.id remains unchanged for backward compatibility. If local-only images or an image background remain, cloud sync is deferred and the local save is retained. No legacy case-study records are automatically backfilled, and no source media is deleted.
 
-**Next:** add owner-scoped cloud case-study discovery/hydration for a fresh browser profile, then build an explicit, resumable migration for legacy local case studies. Do not infer database UUIDs from legacy case-study keys.
+Cloud case-study discovery/hydration is now implemented for a fresh browser profile. The metadata API finds a case study by its stable source/item key while always scoping the query to the authenticated user; the editor restores the saved Studio snapshot, records the returned cloud UUID/version in the local case-study record, and reuses the existing signed-preview recovery path for image assets. Cloud document versions increment on each successful save. Existing local records remain preferred when present so unsynced local edits are not overwritten.
+
+**Next:** build an explicit, resumable migration for legacy local case studies and validate conflict handling between local and cloud versions. Do not infer database UUIDs from legacy case-study keys.
 
 
 ## Durable deck persistence (foundation)
