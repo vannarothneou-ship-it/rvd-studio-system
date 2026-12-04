@@ -510,6 +510,7 @@ export function snapshotToCaseStudyDoc(options: {
     pages: legacyPages,
     studioSnapshot: leanSnapshot,
     ...(existingDoc?.cloudDocumentId ? { cloudDocumentId: existingDoc.cloudDocumentId } : {}),
+    ...(existingDoc?.cloudDocumentVersion ? { cloudDocumentVersion: existingDoc.cloudDocumentVersion } : {}),
     updatedAt: new Date().toISOString(),
   };
 }
@@ -524,6 +525,7 @@ export function prepareCloudCaseStudyDocument(
   doc: CaseStudyDoc,
 ): {
   id: string | null;
+  documentVersion: number;
   slug: string;
   title: string;
   description: string;
@@ -607,6 +609,7 @@ export function prepareCloudCaseStudyDocument(
   const assets = Array.from(relationships.values());
   return {
     id: doc.cloudDocumentId || null,
+    documentVersion: Math.max(1, (doc.cloudDocumentVersion || 0) + 1),
     slug: slugBase || ["case-study", doc.source].join("-"),
     title: doc.title.trim() || "Untitled case study",
     description: doc.subtitle || "",
