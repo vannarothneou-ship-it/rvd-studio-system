@@ -60,3 +60,16 @@ The current endpoint can issue a short-lived DELETE URL only for a key inside th
 ## 6. Portfolio metadata prerequisite
 
 Apply `supabase/migrations/20261204_0001_portfolio_library.sql` before calling `POST /api/portfolio-metadata`. The endpoint supports listing, creating, and updating asset metadata. It uses the authenticated user's JWT for PostgREST requests rather than a service-role key, preserving the database owner-only RLS policy. The client implementation is in `src/lib/portfolio-metadata.ts`; UI integration and legacy IndexedDB migration are separate follow-up steps.
+
+
+## 7. Portfolio Studio integration behavior
+
+When a signed-in owner uploads files in Portfolio Studio and the R2 environment is configured:
+- The original file is sent directly to the private R2 bucket using a short-lived signed PUT URL.
+- Upload progress is shown in the Studio toolbar; transient PUT failures are retried once with a newly signed URL.
+- The server verifies the uploaded object and exact byte count before Supabase metadata is created.
+- Asset metadata defaults to private, permission unknown, and draft.
+- If metadata persistence fails after R2 verification, a local retry queue retains the non-secret metadata payload and the toolbar exposes a retry action.
+- The editor retains an optimized local working copy in IndexedDB. This is separate from the untouched cloud original.
+
+The current R2 limit is 250 MiB per file. The existing local editor processing limit remains 15 MiB; files larger than that can be stored as cloud originals but will not be placed into the current canvas. The metadata retry queue is device-local and best-effort, so keep the browser profile until pending metadata records have been retried.
