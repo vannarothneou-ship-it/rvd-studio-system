@@ -39,6 +39,7 @@ const requestSchema = z.discriminatedUnion("action", [
     expiresInSeconds: z.number().int().min(30).max(MAX_URL_TTL).optional(),
   }),
   z.object({ action: z.literal("signHead"), objectKey: z.string().min(10).max(700) }),
+  z.object({ action: z.literal("copyObject"), sourceKey: z.string().min(10).max(700), destinationKey: z.string().min(10).max(700) }),
 ]);
 
 type Env = Record<string, unknown> | undefined;
@@ -130,21 +131,27 @@ async function presign(
   key: string,
   ttlSeconds: number,
   contentType?: string,
+  extraHeaders: Record<string, string> = {},
 ): Promise<string> {
   const url = new URL(`/${encodeURIComponent(cfg.bucket)}/${encodePath(key)}`, cfg.endpoint);
   const now = new Date();
   const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
   const date = amzDate.slice(0, 8);
   const scope = `${date}/auto/s3/aws4_request`;
+  const canonicalHeaders: Record<string, string> = {
+    host: url.host,
+    ...(contentType ? { "content-type": contentType.trim() } : {}),
+    ...Object.fromEntries(Object.entries(extraHeaders).map(([name, value]) => [name.toLowerCase(), value.trim().replace(/\s+/g, " ")])),
+  };
+  const signedHeaders = Object.keys(canonicalHeaders).sort().join(";");
+  const headers = Object.keys(canonicalHeaders).sort().map((name) => `${name}:${canonicalHeaders[name]}\n`).join("");
   const params: Record<string, string> = {
     "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
     "X-Amz-Credential": `${cfg.accessKeyId}/${scope}`,
     "X-Amz-Date": amzDate,
     "X-Amz-Expires": String(ttlSeconds),
-    "X-Amz-SignedHeaders": contentType ? "content-type;host" : "host",
+    "X-Amz-SignedHeaders": signedHeaders,
   };
-  const headers = contentType ? `content-type:${contentType}\nhost:${url.host}\n` : `host:${url.host}\n`;
-  const signedHeaders = contentType ? "content-type;host" : "host";
   const canonical = [
     method,
     url.pathname,
@@ -179,7 +186,9 @@ async function verifyUser(
 }
 
 function isOwnedKey(userId: string, key: string): boolean {
-  return key.startsWith(`${userId}/assets/`) || key.startsWith(`${userId}/decks/`);
+  if (!(key.startsWith(`${userId}/assets/`) || key.startsWith(`${userId}/decks/`))) return false;
+  if (key.length > 700 || key.includes("\\") || /[\u0000-\u001f\u007f]/.test(key)) return false;
+  return key.split("/").every((part) => part.length > 0 && part !== "." && part !== "..");
 }
 
 export async function handleR2Request(request: Request, env?: unknown): Promise<Response> {
@@ -250,6 +259,24 @@ export async function handleR2Request(request: Request, env?: unknown): Promise<
         etag: head.headers.get("etag")?.replace(/^"|"$/g, "") ?? null,
         contentType: head.headers.get("content-type"),
       });
+    }
+
+    if (data.action === "copyObject") {
+      if (!isOwnedKey(user.id, data.sourceKey) || !isOwnedKey(user.id, data.destinationKey)) {
+        return json({ ok: false, error: "Both objects must belong to the authenticated user storage namespace." }, 403);
+      }
+      if (data.sourceKey === data.destinationKey) return json({ ok: false, error: "Source and destination must be different objects." }, 400);
+      const copySource = "/" + cfg.bucket + "/" + encodePath(data.sourceKey);
+      const copyUrl = await presign(cfg, "PUT", data.destinationKey, 60, undefined, { "x-amz-copy-source": copySource });
+      const copied = await fetch(copyUrl, { method: "PUT", headers: { "x-amz-copy-source": copySource }, signal: AbortSignal.timeout(20000) });
+      const copyResponse = await copied.text().catch(() => "");
+      if (!copied.ok || /<Error[\s>]/i.test(copyResponse)) {
+        return json({ ok: false, error: "R2 could not copy the source object.", providerStatus: copied.status }, 502);
+      }
+      const headUrl = await presign(cfg, "HEAD", data.destinationKey, 60);
+      const head = await fetch(headUrl, { method: "HEAD", signal: AbortSignal.timeout(10000) });
+      if (!head.ok) return json({ ok: false, error: "Copied object could not be verified.", providerStatus: head.status }, 502);
+      return json({ ok: true, key: data.destinationKey, sizeBytes: Number(head.headers.get("content-length") || 0), etag: head.headers.get("etag")?.replace(/^"|"$/g, "") ?? null, contentType: head.headers.get("content-type") });
     }
 
     if (data.action === "signHead") {
