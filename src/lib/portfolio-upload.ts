@@ -92,7 +92,7 @@ export type MultipartUploadCheckpoint = {
   fileName: string;
   sizeBytes: number;
   fingerprint: string;
-  completedParts: Array<{ partNumber: number; etag: string }>;
+  completedParts: Array<{ partNumber: number; etag: string; sha256: string }>;
   createdAt: string;
 };
 
@@ -102,6 +102,11 @@ export type MultipartUploadOptions = {
 };
 
 /** Stable bounded fingerprint: metadata plus the first and last 64 KiB. */
+async function sha256Blob(blob: Blob): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 export async function createMultipartFileFingerprint(file: File): Promise<string> {
   const first = file.slice(0, Math.min(FINGERPRINT_SAMPLE_BYTES, file.size));
   const lastStart = Math.max(first.size, file.size - FINGERPRINT_SAMPLE_BYTES);
@@ -150,18 +155,24 @@ async function uploadMultipartParts(
     uploadId: string;
     file: File;
     partSizeBytes: number;
-    completedParts: Array<{ partNumber: number; etag: string }>;
-    onPartComplete: (part: { partNumber: number; etag: string }) => Promise<void>;
+    completedParts: Array<{ partNumber: number; etag: string; sha256: string }>;
+    onPartComplete: (part: { partNumber: number; etag: string; sha256: string }) => Promise<void>;
   },
   onProgress: (loaded: number) => void,
-): Promise<Array<{ partNumber: number; etag: string }>> {
+): Promise<Array<{ partNumber: number; etag: string; sha256: string }>> {
   const count = Math.ceil(input.file.size / input.partSizeBytes);
   const loadedByPart = new Array<number>(count).fill(0);
-  const completed = new Array<{ partNumber: number; etag: string }>(count);
+  const completed = new Array<{ partNumber: number; etag: string; sha256: string }>(count);
+  // Re-hash each previously completed part from the local source before reusing
+  // its ETag. This prevents mixing bytes from a changed local source after reload.
   for (const part of input.completedParts) {
-    completed[part.partNumber - 1] = part;
+    if (!/^[a-f0-9]{64}$/i.test(part.sha256)) continue;
     const start = (part.partNumber - 1) * input.partSizeBytes;
-    loadedByPart[part.partNumber - 1] = Math.min(input.partSizeBytes, input.file.size - start);
+    const end = Math.min(input.file.size, start + input.partSizeBytes);
+    const currentHash = await sha256Blob(input.file.slice(start, end));
+    if (currentHash !== part.sha256) continue;
+    completed[part.partNumber - 1] = part;
+    loadedByPart[part.partNumber - 1] = end - start;
   }
   let nextPart = 0;
   const report = () => onProgress(loadedByPart.reduce((sum, value) => sum + value, 0));
@@ -175,6 +186,7 @@ async function uploadMultipartParts(
       const start = index * input.partSizeBytes;
       const end = Math.min(input.file.size, start + input.partSizeBytes);
       const blob = input.file.slice(start, end);
+      const partSha256 = await sha256Blob(blob);
       let lastError: unknown;
       for (let attempt = 0; attempt < 3; attempt += 1) {
         try {
@@ -191,7 +203,7 @@ async function uploadMultipartParts(
             report();
           });
           loadedByPart[index] = blob.size;
-          completed[index] = { partNumber, etag };
+          completed[index] = { partNumber, etag, sha256: partSha256 };
           await input.onPartComplete(completed[index]!);
           report();
           lastError = null;
@@ -211,7 +223,7 @@ async function uploadMultipartParts(
   );
   const failed = results.find((result): result is PromiseRejectedResult => result.status === "rejected");
   if (failed) throw failed.reason;
-  return completed.filter((part): part is { partNumber: number; etag: string } => Boolean(part));
+  return completed.filter((part): part is { partNumber: number; etag: string; sha256: string } => Boolean(part));
 }
 
 
@@ -290,11 +302,14 @@ export async function uploadFileToPortfolioLibrary(
           && part.partNumber >= 1
           && part.partNumber <= partCount
           && typeof part.etag === "string"
-          && part.etag.length > 0,
+          && part.etag.length > 0
+          && typeof part.sha256 === "string"
+          && /^[a-f0-9]{64}$/i.test(part.sha256),
         )
       : [];
     let checkpointChain = Promise.resolve();
-    const persistCheckpoint = (parts: Array<{ partNumber: number; etag: string }>) => {
+    let hasDurableCheckpoint = Boolean(resumeMatches);
+    const persistCheckpoint = (parts: Array<{ partNumber: number; etag: string; sha256: string }>) => {
       if (!multipartOptions.onCheckpoint) return Promise.resolve();
       const checkpoint: MultipartUploadCheckpoint = {
         assetId,
@@ -307,7 +322,10 @@ export async function uploadFileToPortfolioLibrary(
         completedParts: [...parts].sort((a, b) => a.partNumber - b.partNumber),
         createdAt: resumeMatches ? saved.createdAt : new Date().toISOString(),
       };
-      checkpointChain = checkpointChain.then(() => multipartOptions.onCheckpoint!(checkpoint));
+      checkpointChain = checkpointChain.then(async () => {
+        await multipartOptions.onCheckpoint!(checkpoint);
+        hasDurableCheckpoint = true;
+      });
       return checkpointChain;
     };
 
@@ -361,7 +379,7 @@ export async function uploadFileToPortfolioLibrary(
     } catch (error) {
       // Keep the multipart session and completed-part journal for a later resume.
       // For callers without a durable journal, abort to avoid abandoned sessions.
-      if (!multipartOptions.onCheckpoint) {
+      if (!hasDurableCheckpoint) {
         await storage.abortMultipart({
           assetId,
           objectKey: multipart.objectKey,
