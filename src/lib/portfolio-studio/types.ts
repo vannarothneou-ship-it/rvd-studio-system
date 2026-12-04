@@ -51,6 +51,7 @@ export interface PortfolioBlock {
   k: BlockKind;
   g: Partial<Record<PortfolioFormat, GridRect>>;
   src?: string | undefined;
+  cloudAssetId?: string | undefined;
   t?: string | undefined;
   t2?: string | undefined;
   n?: number | string | undefined;
@@ -95,6 +96,7 @@ export interface PortfolioImageAsset {
   src: string;
   label?: string | undefined;
   source?: "upload" | "studio" | undefined;
+  cloudAssetId?: string | undefined;
 }
 
 export interface StudioInfo {
