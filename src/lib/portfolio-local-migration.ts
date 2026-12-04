@@ -1,4 +1,7 @@
 import type { DB, DesignMedia } from "@/lib/domain/types";
+import { PortfolioMetadataClient, type CreatePortfolioAssetInput } from "./portfolio-metadata";
+import { getSupabaseSession } from "./supabase-adapter";
+import { retryPortfolioMetadataSave, uploadFileToPortfolioLibrary, type PortfolioUploadProgress } from "./portfolio-upload";
 import type { PortfolioProjectSnapshot } from "@/lib/portfolio-studio/types";
 
 const MEDIA_DB = "rv-design-media-v1";
@@ -31,6 +34,8 @@ export type LocalMigrationCheckpoint = {
   sizeBytes: number;
   updatedAt: string;
   error?: string;
+  metadata?: CreatePortfolioAssetInput;
+  objectKey?: string;
 };
 
 export type LocalMigrationInventory = {
@@ -346,4 +351,161 @@ export function dataUrlToFile(dataUrl: string, name: string): File {
     bytes = new TextEncoder().encode(decodeURIComponent(payload));
   }
   return new File([bytes], name, { type: parsed.mimeType });
+}
+
+
+export type LocalMigrationProgress = {
+  index: number;
+  total: number;
+  item: LocalMigrationItem;
+  stage: "checking" | "uploading" | "saving" | "verified" | "failed" | "skipped";
+  upload?: PortfolioUploadProgress;
+};
+
+export type LocalMigrationResult = {
+  verified: number;
+  skipped: number;
+  failed: number;
+  metadataPending: number;
+  stopped: boolean;
+};
+
+/**
+ * Upload a read-only inventory sequentially. Each completed item is checkpointed
+ * in a separate IndexedDB database, so reloads and retries never alter source data.
+ */
+export async function migrateLocalPortfolioInventory(
+  inventory: LocalMigrationInventory,
+  options: {
+    signal?: AbortSignal;
+    onProgress?: (progress: LocalMigrationProgress) => void;
+  } = {},
+): Promise<LocalMigrationResult> {
+  if (!getSupabaseSession()?.accessToken) {
+    throw new Error("Sign in to Cloud Sync before migrating local portfolio media.");
+  }
+
+  const checkpoints = new Map(
+    (await listLocalMigrationCheckpoints()).map((checkpoint) => [checkpoint.key, checkpoint]),
+  );
+  const metadata = new PortfolioMetadataClient(async () => getSupabaseSession()?.accessToken ?? null);
+  const result: LocalMigrationResult = {
+    verified: 0,
+    skipped: 0,
+    failed: 0,
+    metadataPending: 0,
+    stopped: false,
+  };
+
+  for (let index = 0; index < inventory.items.length; index += 1) {
+    if (options.signal?.aborted) {
+      result.stopped = true;
+      break;
+    }
+
+    const item = inventory.items[index]!;
+    const prior = checkpoints.get(item.key);
+    if (prior?.status === "verified") {
+      result.skipped += 1;
+      options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "skipped" });
+      continue;
+    }
+
+    try {
+      options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "checking" });
+
+      if (prior?.status === "metadata-pending" && prior.metadata) {
+        const asset = await retryPortfolioMetadataSave(prior.metadata);
+        await saveLocalMigrationCheckpoint({
+          key: item.key,
+          source: item.source,
+          sourceId: item.sourceId,
+          status: "verified",
+          assetId: asset.id,
+          sha256: prior.metadata.sha256,
+          sizeBytes: item.sizeBytes,
+        });
+        result.verified += 1;
+        options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "verified" });
+        continue;
+      }
+
+      const file = dataUrlToFile(item.dataUrl, item.name);
+      const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+      const sha256 = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+      const existing = await metadata.findAssetBySha256(sha256);
+
+      if (existing) {
+        if (existing.size_bytes !== file.size) {
+          throw new Error("A matching SHA-256 record has a different file size; migration was stopped to avoid unsafe reuse.");
+        }
+        await saveLocalMigrationCheckpoint({
+          key: item.key,
+          source: item.source,
+          sourceId: item.sourceId,
+          status: "verified",
+          assetId: existing.id,
+          sha256,
+          sizeBytes: file.size,
+        });
+        result.verified += 1;
+        options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "verified" });
+        continue;
+      }
+
+      const uploaded = await uploadFileToPortfolioLibrary(file, (upload) => {
+        options.onProgress?.({
+          index: index + 1,
+          total: inventory.items.length,
+          item,
+          stage: upload.stage === "saving" ? "saving" : "uploading",
+          upload,
+        });
+      });
+
+      if (uploaded.status === "metadata-pending") {
+        await saveLocalMigrationCheckpoint({
+          key: item.key,
+          source: item.source,
+          sourceId: item.sourceId,
+          status: "metadata-pending",
+          assetId: uploaded.metadata.id,
+          sha256: uploaded.metadata.sha256,
+          sizeBytes: file.size,
+          metadata: uploaded.metadata,
+          objectKey: uploaded.objectKey,
+          error: uploaded.error,
+        });
+        result.metadataPending += 1;
+        options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "failed" });
+        continue;
+      }
+
+      await saveLocalMigrationCheckpoint({
+        key: item.key,
+        source: item.source,
+        sourceId: item.sourceId,
+        status: "verified",
+        assetId: uploaded.asset.id,
+        sha256,
+        sizeBytes: file.size,
+      });
+      result.verified += 1;
+      options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "verified" });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Local media migration failed.";
+      await saveLocalMigrationCheckpoint({
+        key: item.key,
+        source: item.source,
+        sourceId: item.sourceId,
+        status: "failed",
+        sizeBytes: item.sizeBytes,
+        error: message,
+      });
+      result.failed += 1;
+      options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "failed" });
+    }
+  }
+
+  return result;
 }
