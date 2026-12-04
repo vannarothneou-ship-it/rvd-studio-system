@@ -251,9 +251,14 @@ export async function handleR2Request(request: Request, env?: unknown): Promise<
 
   const cfg = getR2Config(envObj);
   if (request.method === "GET") {
+    const supabaseConfigured = Boolean(
+      readEnv(envObj, "SUPABASE_URL") && readEnv(envObj, "SUPABASE_ANON_KEY"),
+    );
     return json({
       ok: true,
       configured: Boolean(cfg),
+      supabaseConfigured,
+      ready: Boolean(cfg) && supabaseConfigured,
       provider: "cloudflare-r2",
       maxSingleUploadBytes: MAX_FILE_BYTES,
       multipart: { enabled: true, thresholdBytes: MULTIPART_MIN_FILE_SIZE, partSizeBytes: MULTIPART_PART_SIZE, maxFileBytes: MAX_FILE_BYTES },
