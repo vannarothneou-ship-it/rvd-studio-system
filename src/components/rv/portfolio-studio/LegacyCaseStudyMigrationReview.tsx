@@ -52,11 +52,43 @@ function readCheckpoint(ownerId: string, validKeys: Set<string>): LegacyCaseStud
   if (!parsed || typeof parsed !== "object" || (parsed as Record<string, unknown>)["version"] !== 1) {
     throw new Error("The saved migration checkpoint has an unsupported format. It was not changed.");
   }
+  const record = parsed as Record<string, unknown>;
+  if (
+    !Array.isArray(record["completedKeys"]) ||
+    record["completedKeys"].some((key) => typeof key !== "string" || !key.trim() || key.length > 240) ||
+    typeof record["updatedAt"] !== "string" ||
+    (record["updatedAt"] !== "" && Number.isNaN(Date.parse(record["updatedAt"])))
+  ) {
+    throw new Error("The saved migration checkpoint contains invalid keys or timestamps. It was not changed.");
+  }
   const checkpoint = parseLegacyCaseStudyMigrationCheckpoint(parsed);
   return {
     ...checkpoint,
     completedKeys: checkpoint.completedKeys.filter((key) => validKeys.has(key)),
   };
+}
+
+type MigrationLockManager = {
+  request<T>(
+    name: string,
+    options: { mode: "exclusive"; ifAvailable: true },
+    callback: (lock: unknown | null) => Promise<T>,
+  ): Promise<T>;
+};
+
+async function withOwnerMigrationLock<T>(ownerId: string, operation: () => Promise<T>): Promise<T> {
+  const manager = (navigator as Navigator & { locks?: MigrationLockManager }).locks;
+  if (!manager?.request) {
+    throw new Error("This browser does not support safe cross-tab migration locking. Use a supported browser before migrating.");
+  }
+  return manager.request(
+    "rvd:legacy-case-study-migration:" + ownerId,
+    { mode: "exclusive", ifAvailable: true },
+    async (lock) => {
+      if (!lock) throw new Error("A case-study migration is already running in another Portfolio Studio tab.");
+      return operation();
+    },
+  );
 }
 
 function formatUpdatedAt(value: string): string {
@@ -132,8 +164,9 @@ export function LegacyCaseStudyMigrationReview({ open, db, items, ownerName, onC
         });
         return;
       }
-      const selected = new Set(selectedKeys);
-      const entries: LegacyCaseStudyMigrationEntry[] = eligibleEntries.filter((entry) => selected.has(entry.key));
+      await withOwnerMigrationLock(session.user.id, async () => {
+        const selected = new Set(selectedKeys);
+        const entries: LegacyCaseStudyMigrationEntry[] = eligibleEntries.filter((entry) => selected.has(entry.key));
       const tokenProvider = async () => getSupabaseSession()?.accessToken ?? null;
       const documents = new PortfolioDocumentsClient(tokenProvider);
       const metadata = new PortfolioMetadataClient(tokenProvider);
@@ -204,7 +237,8 @@ export function LegacyCaseStudyMigrationReview({ open, db, items, ownerName, onC
       } else {
         setPaused(false);
       }
-      setSelectedKeys((current) => current.filter((key) => !result.checkpoint.completedKeys.includes(key)));
+        setSelectedKeys((current) => current.filter((key) => !result.checkpoint.completedKeys.includes(key)));
+      });
     } catch (error) {
       setSummary({
         migrated: 0,
