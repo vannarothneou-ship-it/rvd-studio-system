@@ -188,8 +188,7 @@ export function LegacyCaseStudyMigrationReview({ open, db, items, ownerName, onC
 
       const conflictStates = new Set([
         "cloud-newer", "local-newer", "ownership-mismatch",
-        "ambiguous-existing-record", "asset-verification-failed",
-        "document-verification-failed",
+        "ambiguous-existing-record",
       ]);
       const conflicts = result.failedState && conflictStates.has(result.failedState) ? 1 : 0;
       setSummary({
@@ -219,6 +218,7 @@ export function LegacyCaseStudyMigrationReview({ open, db, items, ownerName, onC
     } finally {
       runLockRef.current = false;
       setRunning(false);
+      setPausePending(false);
     }
   };
 
