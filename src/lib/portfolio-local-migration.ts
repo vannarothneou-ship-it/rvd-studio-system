@@ -95,8 +95,17 @@ function mediaReferences(db: DB): Map<string, MediaReference[]> {
   return refs;
 }
 
-function openDatabase(name: string): Promise<IDBDatabase | null> {
-  if (typeof indexedDB === "undefined") return Promise.resolve(null);
+async function openDatabase(name: string): Promise<IDBDatabase | null> {
+  if (typeof indexedDB === "undefined" || typeof indexedDB.databases !== "function") return null;
+  let existing: IDBDatabaseInfo[];
+  try {
+    existing = await indexedDB.databases();
+  } catch {
+    return null;
+  }
+  // indexedDB.open(name) creates a database when it does not exist. Enumerate first
+  // so this inventory remains strictly read-only.
+  if (!existing.some((database) => database.name === name)) return null;
   return new Promise((resolve) => {
     let request: IDBOpenDBRequest;
     try {
@@ -479,7 +488,7 @@ export async function migrateLocalPortfolioInventory(
           error: uploaded.error,
         });
         result.metadataPending += 1;
-        options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "failed" });
+        options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "metadata-pending" });
         continue;
       }
 
