@@ -78,7 +78,7 @@ function json(body: unknown, status = 200): Response {
 }
 
 function safeFileName(name: string): string {
-  const base = name.split(/[\\\\/]/).pop() ?? "upload";
+  const base = name.split(/[\\/]/).pop() ?? "upload";
   const clean = base.normalize("NFKC").replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 160);
   return clean || "upload";
 }
@@ -132,7 +132,7 @@ async function presign(
 ): Promise<string> {
   const url = new URL(`/${encodeURIComponent(cfg.bucket)}/${encodePath(key)}`, cfg.endpoint);
   const now = new Date();
-  const amzDate = now.toISOString().replace(/[:-]|\\.\\d{3}/g, "");
+  const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
   const date = amzDate.slice(0, 8);
   const scope = `${date}/auto/s3/aws4_request`;
   const params: Record<string, string> = {
@@ -142,7 +142,7 @@ async function presign(
     "X-Amz-Expires": String(ttlSeconds),
     "X-Amz-SignedHeaders": contentType ? "content-type;host" : "host",
   };
-  const headers = contentType ? `content-type:${contentType}\\nhost:${url.host}\\n` : `host:${url.host}\\n`;
+  const headers = contentType ? `content-type:${contentType}\nhost:${url.host}\n` : `host:${url.host}\n`;
   const signedHeaders = contentType ? "content-type;host" : "host";
   const canonical = [
     method,
@@ -151,8 +151,8 @@ async function presign(
     headers,
     signedHeaders,
     "UNSIGNED-PAYLOAD",
-  ].join("\\n");
-  const stringToSign = ["AWS4-HMAC-SHA256", amzDate, scope, await sha256(canonical)].join("\\n");
+  ].join("\n");
+  const stringToSign = ["AWS4-HMAC-SHA256", amzDate, scope, await sha256(canonical)].join("\n");
   const keyBytes = await signingKey(cfg.secretAccessKey, date);
   params["X-Amz-Signature"] = hex(await hmac(keyBytes, stringToSign));
   url.search = canonicalQuery(params);
@@ -163,8 +163,8 @@ async function verifyUser(
   request: Request,
   env: Env,
 ): Promise<{ id: string; email: string | null } | null> {
-  const token = request.headers.get("authorization")?.match(/^Bearer\\s+([^\\s]+)$/i)?.[1];
-  const url = readEnv(env, "SUPABASE_URL").replace(/\\/+$/, "");
+  const token = request.headers.get("authorization")?.match(/^Bearer\s+([^\s]+)$/i)?.[1];
+  const url = readEnv(env, "SUPABASE_URL").replace(/\/+$/, "");
   const anon = readEnv(env, "SUPABASE_ANON_KEY");
   if (!token || !url || !anon) return null;
   const response = await fetch(`${url}/auth/v1/user`, {
