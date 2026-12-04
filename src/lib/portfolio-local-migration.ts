@@ -1,0 +1,349 @@
+import type { DB, DesignMedia } from "@/lib/domain/types";
+import type { PortfolioProjectSnapshot } from "@/lib/portfolio-studio/types";
+
+const MEDIA_DB = "rv-design-media-v1";
+const MEDIA_STORE = "blobs";
+const STUDIO_DB = "pfstudio";
+const STUDIO_STORE = "s";
+const STUDIO_KEY = "p";
+const JOURNAL_DB = "rv-portfolio-migration-v1";
+const JOURNAL_STORE = "checkpoints";
+
+export type LocalMigrationSource = "studio-media" | "portfolio-studio";
+export type LocalMigrationItem = {
+  key: string;
+  source: LocalMigrationSource;
+  sourceId: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  dataUrl: string;
+  references: string[];
+};
+
+export type LocalMigrationCheckpoint = {
+  key: string;
+  source: LocalMigrationSource;
+  sourceId: string;
+  status: "pending" | "uploaded" | "metadata-pending" | "verified" | "failed";
+  assetId?: string;
+  sha256?: string;
+  sizeBytes: number;
+  updatedAt: string;
+  error?: string;
+};
+
+export type LocalMigrationInventory = {
+  scannedAt: string;
+  items: LocalMigrationItem[];
+  missingMediaBlobIds: string[];
+  orphanMediaBlobIds: string[];
+  unreadableMediaBlobIds: string[];
+  studioSnapshotFound: boolean;
+  totalBytes: number;
+};
+
+type MediaReference = { media: DesignMedia; reference: string };
+
+function estimateDataUrlBytes(value: string): number {
+  const comma = value.indexOf(",");
+  if (comma < 0) return value.length;
+  const header = value.slice(0, comma);
+  const payload = value.slice(comma + 1);
+  if (/;base64/i.test(header)) return Math.floor(payload.length * 0.75);
+  try {
+    return new TextEncoder().encode(decodeURIComponent(payload)).byteLength;
+  } catch {
+    return payload.length;
+  }
+}
+
+function parseDataUrl(value: unknown): { mimeType: string; sizeBytes: number } | null {
+  if (typeof value !== "string" || !value.startsWith("data:")) return null;
+  const match = /^data:([^;,]+)?((?:;[^,]*)*),(.*)$/s.exec(value);
+  if (!match) return null;
+  return {
+    mimeType: (match[1] || "application/octet-stream").toLowerCase(),
+    sizeBytes: estimateDataUrlBytes(value),
+  };
+}
+
+function mediaReferences(db: DB): Map<string, MediaReference[]> {
+  const refs = new Map<string, MediaReference[]>();
+  const add = (media: DesignMedia | undefined, reference: string) => {
+    if (!media || typeof media.id !== "string" || !media.id) return;
+    const current = refs.get(media.id) ?? [];
+    current.push({ media, reference });
+    refs.set(media.id, current);
+  };
+
+  for (const project of db.projects ?? []) {
+    for (const media of project.media ?? []) add(media, "project:" + project.id);
+  }
+  for (const task of db.workTasks ?? []) {
+    for (const media of task.media ?? []) add(media, "work-task:" + task.id);
+  }
+  for (const reminder of db.reminders ?? []) {
+    for (const media of reminder.media ?? []) add(media, "reminder:" + reminder.id);
+  }
+  return refs;
+}
+
+function openDatabase(name: string): Promise<IDBDatabase | null> {
+  if (typeof indexedDB === "undefined") return Promise.resolve(null);
+  return new Promise((resolve) => {
+    let request: IDBOpenDBRequest;
+    try {
+      request = indexedDB.open(name);
+    } catch {
+      resolve(null);
+      return;
+    }
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => resolve(null);
+    request.onblocked = () => resolve(null);
+  });
+}
+
+async function readAllMediaBlobs(): Promise<Map<string, unknown> | null> {
+  const db = await openDatabase(MEDIA_DB);
+  if (!db) return null;
+  if (!db.objectStoreNames.contains(MEDIA_STORE)) {
+    db.close();
+    return new Map();
+  }
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(MEDIA_STORE, "readonly");
+      const store = tx.objectStore(MEDIA_STORE);
+      const keysRequest = store.getAllKeys();
+      const valuesRequest = store.getAll();
+      tx.oncomplete = () => {
+        const entries = new Map<string, unknown>();
+        const keys = keysRequest.result ?? [];
+        const values = valuesRequest.result ?? [];
+        keys.forEach((key, index) => entries.set(String(key), values[index]));
+        db.close();
+        resolve(entries);
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve(null);
+      };
+      tx.onabort = () => {
+        db.close();
+        resolve(null);
+      };
+    } catch {
+      db.close();
+      resolve(null);
+    }
+  });
+}
+
+async function readStudioSnapshot(): Promise<Partial<PortfolioProjectSnapshot> | null> {
+  const db = await openDatabase(STUDIO_DB);
+  if (!db) return null;
+  if (!db.objectStoreNames.contains(STUDIO_STORE)) {
+    db.close();
+    return null;
+  }
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(STUDIO_STORE, "readonly");
+      const request = tx.objectStore(STUDIO_STORE).get(STUDIO_KEY);
+      request.onsuccess = () => {
+        const value = request.result;
+        resolve(value && typeof value === "object" ? value as Partial<PortfolioProjectSnapshot> : null);
+      };
+      request.onerror = () => resolve(null);
+      tx.oncomplete = () => db.close();
+      tx.onerror = () => db.close();
+      tx.onabort = () => db.close();
+    } catch {
+      db.close();
+      resolve(null);
+    }
+  });
+}
+
+function collectStudioDataUrls(snapshot: Partial<PortfolioProjectSnapshot>): LocalMigrationItem[] {
+  const items: LocalMigrationItem[] = [];
+  const seen = new Set<string>();
+  const add = (id: string, label: string, value: unknown) => {
+    const parsed = parseDataUrl(value);
+    if (!parsed || seen.has(id)) return;
+    seen.add(id);
+    items.push({
+      key: "portfolio-studio:" + id,
+      source: "portfolio-studio",
+      sourceId: id,
+      name: label.slice(0, 512) || "Portfolio Studio image",
+      mimeType: parsed.mimeType,
+      sizeBytes: parsed.sizeBytes,
+      dataUrl: value as string,
+      references: ["portfolio-studio:" + id],
+    });
+  };
+
+  for (const asset of snapshot.lib ?? []) {
+    if (!asset.cloudAssetId) add("library:" + asset.id, asset.label || "Portfolio library image", asset.src);
+  }
+  for (const page of snapshot.pages ?? []) {
+    for (const block of page.blocks ?? []) {
+      if (block.k === "img" && !block.cloudAssetId && block.src) {
+        add("block:" + block.id, "Portfolio page image", block.src);
+      }
+    }
+  }
+  if (snapshot.st?.bgSrc) add("background:studio", "Portfolio Studio background", snapshot.st.bgSrc);
+  return items;
+}
+
+/**
+ * Read-only inventory of both legacy IndexedDB databases.
+ * This function never writes to or deletes from either source database.
+ */
+export async function inventoryLocalPortfolioMedia(db: DB): Promise<LocalMigrationInventory> {
+  const refs = mediaReferences(db);
+  const blobs = await readAllMediaBlobs();
+  const missingMediaBlobIds: string[] = [];
+  const orphanMediaBlobIds: string[] = [];
+  const unreadableMediaBlobIds: string[] = [];
+  const items: LocalMigrationItem[] = [];
+  const totalBlobIds = blobs ? new Set(blobs.keys()) : new Set<string>();
+
+  if (blobs) {
+    for (const [id, references] of refs) {
+      const stored = blobs.get(id);
+      const value = typeof stored === "string" ? stored : references.find((entry) => entry.media.dataUrl)?.media.dataUrl;
+      if (typeof value !== "string" || !parseDataUrl(value)) {
+        if (totalBlobIds.has(id)) unreadableMediaBlobIds.push(id);
+        else missingMediaBlobIds.push(id);
+        continue;
+      }
+      const parsed = parseDataUrl(value)!;
+      const media = references[0]!.media;
+      items.push({
+        key: "studio-media:" + id,
+        source: "studio-media",
+        sourceId: id,
+        name: media.name || id,
+        mimeType: media.mimeType || parsed.mimeType,
+        sizeBytes: parsed.sizeBytes,
+        dataUrl: value,
+        references: references.map((entry) => entry.reference),
+      });
+    }
+    for (const id of totalBlobIds) {
+      if (!refs.has(id)) orphanMediaBlobIds.push(id);
+    }
+  } else {
+    for (const [id, references] of refs) {
+      const inline = references.find((entry) => entry.media.dataUrl)?.media.dataUrl;
+      const parsed = parseDataUrl(inline);
+      if (!parsed || typeof inline !== "string") {
+        missingMediaBlobIds.push(id);
+        continue;
+      }
+      const media = references[0]!.media;
+      items.push({
+        key: "studio-media:" + id,
+        source: "studio-media",
+        sourceId: id,
+        name: media.name || id,
+        mimeType: media.mimeType || parsed.mimeType,
+        sizeBytes: parsed.sizeBytes,
+        dataUrl: inline,
+        references: references.map((entry) => entry.reference),
+      });
+    }
+  }
+
+  const studioSnapshot = await readStudioSnapshot();
+  const studioItems = studioSnapshot ? collectStudioDataUrls(studioSnapshot) : [];
+  const deduplicated = new Map<string, LocalMigrationItem>();
+  for (const item of [...items, ...studioItems]) deduplicated.set(item.key, item);
+  const allItems = [...deduplicated.values()];
+
+  return {
+    scannedAt: new Date().toISOString(),
+    items: allItems,
+    missingMediaBlobIds,
+    orphanMediaBlobIds,
+    unreadableMediaBlobIds,
+    studioSnapshotFound: studioSnapshot !== null,
+    totalBytes: allItems.reduce((sum, item) => sum + item.sizeBytes, 0),
+  };
+}
+
+function openJournal(): Promise<IDBDatabase> {
+  if (typeof indexedDB === "undefined") {
+    return Promise.reject(new Error("IndexedDB is unavailable."));
+  }
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(JOURNAL_DB, 1);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(JOURNAL_STORE)) {
+        db.createObjectStore(JOURNAL_STORE, { keyPath: "key" });
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error("Could not open migration journal."));
+    request.onblocked = () => reject(new Error("Migration journal is blocked by another tab."));
+  });
+}
+
+/** Store migration progress separately; never mutate either source database. */
+export async function saveLocalMigrationCheckpoint(
+  checkpoint: Omit<LocalMigrationCheckpoint, "updatedAt">,
+): Promise<void> {
+  const db = await openJournal();
+  return new Promise((resolve, reject) => {
+    try {
+      const tx = db.transaction(JOURNAL_STORE, "readwrite");
+      tx.objectStore(JOURNAL_STORE).put({ ...checkpoint, updatedAt: new Date().toISOString() });
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { const error = tx.error; db.close(); reject(error ?? new Error("Checkpoint save failed.")); };
+      tx.onabort = () => { const error = tx.error; db.close(); reject(error ?? new Error("Checkpoint save aborted.")); };
+    } catch (error) {
+      db.close();
+      reject(error instanceof Error ? error : new Error("Checkpoint save failed."));
+    }
+  });
+}
+
+export async function listLocalMigrationCheckpoints(): Promise<LocalMigrationCheckpoint[]> {
+  const db = await openJournal();
+  return new Promise((resolve, reject) => {
+    try {
+      const tx = db.transaction(JOURNAL_STORE, "readonly");
+      const request = tx.objectStore(JOURNAL_STORE).getAll();
+      request.onsuccess = () => resolve(Array.isArray(request.result) ? request.result as LocalMigrationCheckpoint[] : []);
+      request.onerror = () => reject(request.error ?? new Error("Checkpoint read failed."));
+      tx.oncomplete = () => db.close();
+      tx.onerror = () => db.close();
+      tx.onabort = () => db.close();
+    } catch (error) {
+      db.close();
+      reject(error instanceof Error ? error : new Error("Checkpoint read failed."));
+    }
+  });
+}
+
+export function dataUrlToFile(dataUrl: string, name: string): File {
+  const parsed = parseDataUrl(dataUrl);
+  if (!parsed) throw new Error("The local migration source is not a valid data URL.");
+  const comma = dataUrl.indexOf(",");
+  const header = dataUrl.slice(0, comma);
+  const payload = dataUrl.slice(comma + 1);
+  let bytes: Uint8Array;
+  if (/;base64/i.test(header)) {
+    const binary = atob(payload);
+    bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+  } else {
+    bytes = new TextEncoder().encode(decodeURIComponent(payload));
+  }
+  return new File([bytes], name, { type: parsed.mimeType });
+}
