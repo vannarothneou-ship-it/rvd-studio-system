@@ -1,5 +1,78 @@
-import { describe, expect, it } from "vitest";
-import { dataUrlToBytes, dataUrlToFile, listLocalMigrationCheckpoints, saveLocalMigrationCheckpoint } from "./portfolio-local-migration";
+import { describe, expect, it, vi } from "vitest";
+import type { PortfolioMetadataClient } from "./portfolio-metadata";
+import {
+  dataUrlToBytes,
+  dataUrlToFile,
+  listLocalMigrationCheckpoints,
+  saveLocalMigrationCheckpoint,
+  verifyLocalMigrationAsset,
+} from "./portfolio-local-migration";
+
+describe("portfolio local migration asset verification", () => {
+  it("requires owner-scoped metadata and a readable matching original object", async () => {
+    const metadata = {
+      getAssetById: vi.fn().mockResolvedValue({
+        asset: {
+          id: "650e8400-e29b-41d4-a716-446655440000",
+          title: "sample",
+          original_name: "sample.txt",
+          mime_type: "text/plain",
+          size_bytes: 4,
+          width: null,
+          height: null,
+          processing_status: "ready",
+        },
+        signedUrl: "https://r2.example.test/sample",
+        requestedVariant: "original",
+      }),
+    } as unknown as PortfolioMetadataClient;
+    const fetcher = vi.fn().mockResolvedValue(new Response("test", {
+      status: 200,
+      headers: { "content-type": "text/plain" },
+    }));
+
+    await expect(verifyLocalMigrationAsset(
+      metadata,
+      "650e8400-e29b-41d4-a716-446655440000",
+      { sizeBytes: 4, name: "sample.txt" },
+      fetcher,
+    )).resolves.toBeUndefined();
+    expect(metadata.getAssetById).toHaveBeenCalledWith("650e8400-e29b-41d4-a716-446655440000", "original");
+    expect(fetcher).toHaveBeenCalledWith("https://r2.example.test/sample", {
+      method: "GET",
+      cache: "no-store",
+    });
+  });
+
+  it("rejects an R2 object whose MIME type differs from its metadata", async () => {
+    const metadata = {
+      getAssetById: vi.fn().mockResolvedValue({
+        asset: {
+          id: "650e8400-e29b-41d4-a716-446655440000",
+          title: "sample",
+          original_name: "sample.txt",
+          mime_type: "text/plain",
+          size_bytes: 4,
+          width: null,
+          height: null,
+          processing_status: "ready",
+        },
+        signedUrl: "https://r2.example.test/sample",
+        requestedVariant: "original",
+      }),
+    } as unknown as PortfolioMetadataClient;
+
+    await expect(verifyLocalMigrationAsset(
+      metadata,
+      "650e8400-e29b-41d4-a716-446655440000",
+      { sizeBytes: 4, name: "sample.txt" },
+      vi.fn().mockResolvedValue(new Response("test", {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      })),
+    )).rejects.toThrow("MIME type does not match");
+  });
+});
 
 describe("portfolio local migration data conversion", () => {
   it("reconstructs the exact bytes and MIME type from a base64 data URL", () => {
