@@ -427,7 +427,8 @@ export async function migrateLocalPortfolioInventory(
   inventory: LocalMigrationInventory,
   options: {
     signal?: AbortSignal;
-    onProgress?: (progress: LocalMigrationProgress) => void;\n    onVerified?: (item: LocalMigrationItem, assetId: string) => void | Promise<void>;
+    onProgress?: (progress: LocalMigrationProgress) => void;
+    onVerified?: (item: LocalMigrationItem, assetId: string) => void | Promise<void>;
   } = {},
 ): Promise<LocalMigrationResult> {
   if (!getSupabaseSession()?.accessToken) {
