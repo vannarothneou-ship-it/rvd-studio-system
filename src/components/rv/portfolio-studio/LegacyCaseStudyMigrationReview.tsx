@@ -167,76 +167,76 @@ export function LegacyCaseStudyMigrationReview({ open, db, items, ownerName, onC
       await withOwnerMigrationLock(session.user.id, async () => {
         const selected = new Set(selectedKeys);
         const entries: LegacyCaseStudyMigrationEntry[] = eligibleEntries.filter((entry) => selected.has(entry.key));
-      const tokenProvider = async () => getSupabaseSession()?.accessToken ?? null;
-      const documents = new PortfolioDocumentsClient(tokenProvider);
-      const metadata = new PortfolioMetadataClient(tokenProvider);
-      const migrateOne = createLegacyCaseStudyMigrationHandler({
-        db,
-        items,
-        ownerId: session.user.id,
-        ownerName,
-        dependencies: { documents, metadata },
-      });
-      let checkpoint: LegacyCaseStudyMigrationCheckpoint;
-      try {
-        checkpoint = readCheckpoint(session.user.id, validKeys);
-      } catch (error) {
-        setCheckpointError(error instanceof Error ? error.message : "The saved checkpoint is invalid.");
-        throw new Error("Migration stopped because the saved checkpoint could not be validated.");
-      }
-
-      const result = await runLegacyCaseStudyMigration({
-        entries,
-        checkpoint,
-        migrateOne,
-        saveCheckpoint: async (next) => {
-          // A checkpoint is written only after the adapter has fetched and verified the cloud document.
-          window.localStorage.setItem(checkpointKey(session.user.id), JSON.stringify(next));
-          setCheckpointCompleted(next.completedKeys.length);
-          setCheckpointUpdatedAt(next.updatedAt);
-        },
-        shouldPause: () => pauseRequestedRef.current,
-        onProgress: (value) => {
-          setProgress({
-            current: value.current,
-            total: value.total,
-            title: value.entry.title,
-          });
-        },
-      });
-
-      for (const outcome of result.outcomes) {
-        if (outcome.status !== "migrated") continue;
-        setDB((current) => {
-          const localDoc = current.caseStudies?.[outcome.key];
-          if (!localDoc) return current;
-          return saveCaseStudy(current, {
-            ...localDoc,
-            cloudDocumentId: outcome.cloudDocumentId,
-            cloudDocumentVersion: outcome.documentVersion,
-          });
+        const tokenProvider = async () => getSupabaseSession()?.accessToken ?? null;
+        const documents = new PortfolioDocumentsClient(tokenProvider);
+        const metadata = new PortfolioMetadataClient(tokenProvider);
+        const migrateOne = createLegacyCaseStudyMigrationHandler({
+          db,
+          items,
+          ownerId: session.user.id,
+          ownerName,
+          dependencies: { documents, metadata },
         });
-      }
+        let checkpoint: LegacyCaseStudyMigrationCheckpoint;
+        try {
+          checkpoint = readCheckpoint(session.user.id, validKeys);
+        } catch (error) {
+          setCheckpointError(error instanceof Error ? error.message : "The saved checkpoint is invalid.");
+          throw new Error("Migration stopped because the saved checkpoint could not be validated.");
+        }
 
-      const conflictStates = new Set([
-        "cloud-newer", "local-newer", "ownership-mismatch",
-        "ambiguous-existing-record",
-      ]);
-      const conflicts = result.failedState && conflictStates.has(result.failedState) ? 1 : 0;
-      setSummary({
-        migrated: result.outcomes.filter((outcome) => outcome.status === "migrated").length,
-        skipped: result.outcomes.filter((outcome) => outcome.status === "skipped").length,
-        failed: result.failedKey ? 1 : 0,
-        conflicts,
-        failedKey: result.failedKey,
-        error: result.error,
-      });
-      if (result.paused) {
-        setPaused(true);
-        setPausePending(false);
-      } else {
-        setPaused(false);
-      }
+        const result = await runLegacyCaseStudyMigration({
+          entries,
+          checkpoint,
+          migrateOne,
+          saveCheckpoint: async (next) => {
+            // A checkpoint is written only after the adapter has fetched and verified the cloud document.
+            window.localStorage.setItem(checkpointKey(session.user.id), JSON.stringify(next));
+            setCheckpointCompleted(next.completedKeys.length);
+            setCheckpointUpdatedAt(next.updatedAt);
+          },
+          shouldPause: () => pauseRequestedRef.current,
+          onProgress: (value) => {
+            setProgress({
+              current: value.current,
+              total: value.total,
+              title: value.entry.title,
+            });
+          },
+        });
+
+        for (const outcome of result.outcomes) {
+          if (outcome.status !== "migrated") continue;
+          setDB((current) => {
+            const localDoc = current.caseStudies?.[outcome.key];
+            if (!localDoc) return current;
+            return saveCaseStudy(current, {
+              ...localDoc,
+              cloudDocumentId: outcome.cloudDocumentId,
+              cloudDocumentVersion: outcome.documentVersion,
+            });
+          });
+        }
+
+        const conflictStates = new Set([
+          "cloud-newer", "local-newer", "ownership-mismatch",
+          "ambiguous-existing-record",
+        ]);
+        const conflicts = result.failedState && conflictStates.has(result.failedState) ? 1 : 0;
+        setSummary({
+          migrated: result.outcomes.filter((outcome) => outcome.status === "migrated").length,
+          skipped: result.outcomes.filter((outcome) => outcome.status === "skipped").length,
+          failed: result.failedKey ? 1 : 0,
+          conflicts,
+          failedKey: result.failedKey,
+          error: result.error,
+        });
+        if (result.paused) {
+          setPaused(true);
+          setPausePending(false);
+        } else {
+          setPaused(false);
+        }
         setSelectedKeys((current) => current.filter((key) => !result.checkpoint.completedKeys.includes(key)));
       });
     } catch (error) {
