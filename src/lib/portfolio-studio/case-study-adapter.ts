@@ -579,12 +579,15 @@ export function prepareCloudCaseStudyDocument(
     theme: doc.theme,
     aspect: doc.aspect,
     showFooter: doc.showFooter !== false,
-    studioSnapshot: {
-      ...snapshot,
-      st: { ...snapshot.st, ...(snapshot.st.bgm === "image" ? { bgSrc: "" } : {}) },
-      lib: snapshot.lib.map((asset) => ({ ...asset, src: "" })),
-      pages,
-    },
+    studioSnapshot: (() => {
+      const { bgSrc: _temporaryBackground, ...stableStyle } = snapshot.st;
+      return {
+        ...snapshot,
+        st: stableStyle,
+        lib: snapshot.lib.map((asset) => ({ ...asset, src: "" })),
+        pages,
+      };
+    })(),
   };
   const slugBase = [doc.title, doc.source, doc.itemId].join("-")
     .normalize("NFKD")
