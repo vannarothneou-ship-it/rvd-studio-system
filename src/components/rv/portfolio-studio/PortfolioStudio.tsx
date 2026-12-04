@@ -422,10 +422,34 @@ export function PortfolioStudio({
         );
       });
     } else {
-      void loadPortfolioStudioState().then((saved) => {
+      void (async () => {
+        const localSaved = await loadPortfolioStudioState();
+        let saved: Partial<PortfolioProjectSnapshot> | null = localSaved;
+        let loadedFromCloud = false;
+        const token = getSupabaseSession()?.accessToken;
+        if (token) {
+          const documents = new PortfolioDocumentsClient(async () => getSupabaseSession()?.accessToken ?? null);
+          try {
+            if (localSaved?.cloudDocumentId) {
+              const remote = await documents.getDeck(localSaved.cloudDocumentId);
+              saved = { ...(remote.document_data as Partial<PortfolioProjectSnapshot>), cloudDocumentId: remote.id };
+              loadedFromCloud = true;
+            } else if (!localSaved) {
+              const decks = await documents.listDecks({ limit: 1 });
+              if (decks[0]) {
+                const remote = await documents.getDeck(decks[0].id);
+                saved = { ...(remote.document_data as Partial<PortfolioProjectSnapshot>), cloudDocumentId: remote.id };
+                loadedFromCloud = true;
+              }
+            }
+          } catch {
+            // A local copy remains usable when cloud access is unavailable.
+          }
+        }
         const deckSnap = hydrateProjectSnapshot(saved, currentDb);
-        finishHydration(deckSnap, [], "Ready");
-      });
+        if (loadedFromCloud) await savePortfolioStudioState(deckSnap);
+        finishHydration(deckSnap, [], loadedFromCloud ? "Loaded cloud deck" : "Ready");
+      })();
     }
 
     return () => {
