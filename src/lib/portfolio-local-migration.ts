@@ -3,6 +3,8 @@ import { PortfolioMetadataClient, type CreatePortfolioAssetInput } from "./portf
 import { getSupabaseSession } from "./supabase-adapter";
 import { retryPortfolioMetadataSave, uploadFileToPortfolioLibrary, type PortfolioUploadProgress } from "./portfolio-upload";
 import { CloudflareR2Storage } from "./r2-client";
+import { getDB, setDB } from "./store";
+import { hydrateProjectSnapshot, loadPortfolioStudioState, savePortfolioStudioState } from "./portfolio-studio/persistence";
 import type { PortfolioProjectSnapshot } from "@/lib/portfolio-studio/types";
 
 const MEDIA_DB = "rv-design-media-v1";
@@ -212,7 +214,6 @@ function collectStudioDataUrls(snapshot: Partial<PortfolioProjectSnapshot>): Loc
       }
     }
   }
-  if (snapshot.st?.bgSrc) add("background:studio", "Portfolio Studio background", snapshot.st.bgSrc);
   return items;
 }
 
@@ -366,7 +367,7 @@ export function dataUrlToFile(dataUrl: string, name: string): File {
 }
 
 
-export type LocalMigrationProgress = {
+export async function linkLocalPortfolioMigrationAsset(item: LocalMigrationItem, assetId: string): Promise<void> {\n  if (item.source === "studio-media") {\n    setDB((current) => ({\n      ...current,\n      projects: current.projects.map((project) => ({\n        ...project,\n        media: (project.media ?? []).map((media) => media.id === item.sourceId ? { ...media, cloudAssetId: assetId } : media),\n      })),\n      workTasks: (current.workTasks ?? []).map((task) => ({\n        ...task,\n        media: (task.media ?? []).map((media) => media.id === item.sourceId ? { ...media, cloudAssetId: assetId } : media),\n      })),\n      reminders: (current.reminders ?? []).map((reminder) => ({\n        ...reminder,\n        media: (reminder.media ?? []).map((media) => media.id === item.sourceId ? { ...media, cloudAssetId: assetId } : media),\n      })),\n    }));\n    return;\n  }\n\n  const raw = await loadPortfolioStudioState();\n  if (!raw) return;\n  const snapshot = hydrateProjectSnapshot(raw, getDB());\n  const [kind, ...idParts] = item.sourceId.split(":");\n  const sourceId = idParts.join(":");\n  if (kind === "library") {\n    snapshot.lib = snapshot.lib.map((asset) => asset.id === sourceId ? { ...asset, cloudAssetId: assetId } : asset);\n  } else if (kind === "block") {\n    snapshot.pages = snapshot.pages.map((page) => ({\n      ...page,\n      blocks: page.blocks.map((block) => block.id === sourceId && block.k === "img" ? { ...block, cloudAssetId: assetId } : block),\n    }));\n  }\n  await savePortfolioStudioState(snapshot);\n}\n\nexport type LocalMigrationProgress = {
   index: number;
   total: number;
   item: LocalMigrationItem;
@@ -390,7 +391,7 @@ export async function migrateLocalPortfolioInventory(
   inventory: LocalMigrationInventory,
   options: {
     signal?: AbortSignal;
-    onProgress?: (progress: LocalMigrationProgress) => void;
+    onProgress?: (progress: LocalMigrationProgress) => void;\n    onVerified?: (item: LocalMigrationItem, assetId: string) => void | Promise<void>;
   } = {},
 ): Promise<LocalMigrationResult> {
   if (!getSupabaseSession()?.accessToken) {
