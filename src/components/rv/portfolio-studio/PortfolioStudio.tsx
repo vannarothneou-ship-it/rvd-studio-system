@@ -64,6 +64,7 @@ import {
 } from "@/lib/portfolio-upload";
 import { PortfolioMetadataClient, type CreatePortfolioAssetInput, type PortfolioAsset } from "@/lib/portfolio-metadata";
 import { PortfolioDocumentsClient, type DeckAssetRelationship } from "@/lib/portfolio-documents";
+import { migratePortfolioDeckToCloud, type PortfolioMigrationProgress } from "@/lib/portfolio-migration";
 import { getSupabaseSession } from "@/lib/supabase-adapter";
 import {
   buildCaseStudyStudioSnapshot,
@@ -313,6 +314,8 @@ export function PortfolioStudio({
   const [pullingMedia, setPullingMedia] = useState(false);
   const [cloudAssets, setCloudAssets] = useState<PortfolioAsset[]>([]);
   const [loadingCloudAssets, setLoadingCloudAssets] = useState(false);
+  const [isMigratingDeck, setIsMigratingDeck] = useState(false);
+  const [migrationProgress, setMigrationProgress] = useState<PortfolioMigrationProgress | null>(null);
   const [popover, setPopover] = useState<ActivePopover | null>(null);
   const [copiedCaption, setCopiedCaption] = useState(false);
 
@@ -1048,6 +1051,28 @@ export function PortfolioStudio({
       toast.error(error instanceof Error ? error.message : "Could not load cloud images.");
     } finally {
       setLoadingCloudAssets(false);
+    }
+  };
+
+  const handleMigrateLocalDeck = async () => {
+    if (isProjectMode || isMigratingDeck) return;
+    setIsMigratingDeck(true);
+    setMigrationProgress(null);
+    try {
+      const result = await migratePortfolioDeckToCloud(snapshot, setMigrationProgress);
+      setSnapshot(result.snapshot);
+      const savedLocally = await savePortfolioStudioState(result.snapshot);
+      setIsDirty(!savedLocally);
+      setStatusMessage(savedLocally
+        ? "Cloud migration verified · " + result.uploadedAssets + " uploaded · " + result.reusedAssets + " reused"
+        : "Cloud copy verified · local recovery snapshot still needs saving");
+      toast.success("Portfolio deck migration verified", { description: result.uploadedAssets + " uploaded, " + result.reusedAssets + " reused" });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Portfolio migration could not be completed.";
+      setStatusMessage("Migration paused · local document preserved");
+      toast.error(message);
+    } finally {
+      setIsMigratingDeck(false);
     }
   };
 
@@ -2341,6 +2366,9 @@ export function PortfolioStudio({
             isLoadingCloudAssets={loadingCloudAssets}
             onLoadCloudAssets={() => void handleLoadCloudAssets()}
             onImportCloudAsset={(asset) => void handleImportCloudAsset(asset)}
+            onMigrateLocalDeck={() => void handleMigrateLocalDeck()}
+            isMigratingLocalDeck={isMigratingDeck}
+            migrationProgress={migrationProgress}
             onSelectPage={handleSelectPage}
             onAddBlankPage={handleAddBlankPage}
             onUploadFiles={(files) => void ingestFiles(files)}
