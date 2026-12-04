@@ -51,6 +51,18 @@ function uploadWithProgress(
   });
 }
 
+
+export async function isPortfolioCloudConfigured(): Promise<boolean> {
+  const token = getSupabaseSession()?.accessToken;
+  if (!token) return false;
+  try {
+    const storage = new CloudflareR2Storage(async () => getSupabaseSession()?.accessToken ?? null);
+    return (await storage.getStatus()).configured;
+  } catch {
+    return false;
+  }
+}
+
 export async function uploadFileToPortfolioLibrary(
   file: File,
   onProgress: (progress: PortfolioUploadProgress) => void,
