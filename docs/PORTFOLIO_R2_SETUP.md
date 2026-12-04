@@ -27,7 +27,7 @@ Add a CORS rule for the exact application origins that will upload and preview p
     "AllowedOrigins": [
       "https://rvd-studio-system.vercel.app"
     ],
-    "AllowedMethods": ["GET", "HEAD", "PUT", "DELETE"],
+    "AllowedMethods": ["GET", "HEAD", "PUT", "POST", "DELETE"],
     "AllowedHeaders": ["Content-Type", "Authorization", "x-amz-*"],
     "ExposeHeaders": ["ETag", "Content-Length", "Content-Type"],
     "MaxAgeSeconds": 3600
@@ -46,7 +46,9 @@ Only add preview origins that you control. Avoid a wildcard origin for a private
 5. The browser calls upload completion; the server performs a signed HEAD request and verifies the actual byte count.
 6. The client may then persist the verified key and metadata in Supabase under the user's RLS policy.
 
-The current direct single-request upload ceiling is 250 MiB. Multipart/resumable uploads, image/PDF derivative workers, and a complete upload progress/retry UI remain follow-on implementation work. Server-side copy is available for moving or duplicating user-owned objects within the same bucket; the destination is verified with HEAD. Do not use this single-PUT path for larger files.
+Files smaller than 64 MiB use the direct signed PUT path. Files from 64 MiB through 250 MiB use S3-compatible multipart upload with 16 MiB parts and up to three concurrent part transfers. The server signs each part URL, validates the authenticated user asset namespace, checks contiguous part numbers and ETags, completes the multipart request, and verifies the final object size with HEAD before metadata is saved. Failed part transfers are retried up to three times and the client makes a best-effort multipart abort.
+
+Multipart upload is not yet resumable across a page reload: no persistent multipart upload journal is enabled, and interrupted sessions may leave abandoned multipart uploads until bucket lifecycle cleanup removes them. Do not delete local originals. Configure an R2 lifecycle rule to abort incomplete multipart uploads after a suitable period (for example, 7 days). Server-side copy remains available for moving or duplicating user-owned objects within the same bucket; the destination is verified with HEAD.
 
 ## 4. Verify configuration
 
@@ -65,11 +67,12 @@ Apply `supabase/migrations/20261204_0001_portfolio_library.sql` before calling `
 ## 7. Portfolio Studio integration behavior
 
 When a signed-in owner uploads files in Portfolio Studio and the R2 environment is configured:
-- The original file is sent directly to the private R2 bucket using a short-lived signed PUT URL.
-- Upload progress is shown in the Studio toolbar; transient PUT failures are retried once with a newly signed URL.
-- The server verifies the uploaded object and exact byte count before Supabase metadata is created.
+- Files below 64 MiB are sent using a short-lived signed PUT URL; larger files use multipart with 16 MiB parts and a maximum of three concurrent transfers.
+- Multipart part progress is aggregated in the Studio toolbar; failed parts are retried up to three times.
+- Multipart upload requires the bucket CORS policy to expose the ETag response header so the browser can submit the completed part list. If ETag is not exposed, multipart completion is intentionally blocked and the local original remains untouched.
+- The server completes the multipart request and verifies the final object and exact byte count with HEAD before Supabase metadata is created.
 - Asset metadata defaults to private, permission unknown, and draft.
 - If metadata persistence fails after R2 verification, a local retry queue retains the non-secret metadata payload and the toolbar exposes a retry action.
 - The editor retains an optimized local working copy in IndexedDB. This is separate from the untouched cloud original.
 
-The current R2 limit is 250 MiB per file. The existing local editor processing limit remains 15 MiB; files larger than that can be stored as cloud originals but will not be placed into the current canvas. The metadata retry queue is device-local and best-effort, so keep the browser profile until pending metadata records have been retried.
+The current R2 limit is 250 MiB per file (single PUT below 64 MiB; multipart at or above 64 MiB). The existing local editor processing limit remains 15 MiB; files larger than that can be stored as cloud originals but will not be placed into the current canvas. The metadata retry queue is device-local and best-effort, so keep the browser profile until pending metadata records have been retried.
