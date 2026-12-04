@@ -1,7 +1,7 @@
 import type { DB, DesignMedia } from "@/lib/domain/types";
 import { PortfolioMetadataClient, type CreatePortfolioAssetInput } from "./portfolio-metadata";
 import { getSupabaseSession } from "./supabase-adapter";
-import { retryPortfolioMetadataSave, uploadFileToPortfolioLibrary, type PortfolioUploadProgress } from "./portfolio-upload";
+import { getPortfolioFileSha256, retryPortfolioMetadataSave, uploadFileToPortfolioLibrary, type MultipartUploadCheckpoint, type PortfolioUploadProgress } from "./portfolio-upload";
 import { CloudflareR2Storage } from "./r2-client";
 import { getDB, setDB } from "./store";
 import { hydrateProjectSnapshot, loadPortfolioStudioState, savePortfolioStudioState } from "./portfolio-studio/persistence";
@@ -38,6 +38,7 @@ export type LocalMigrationCheckpoint = {
   error?: string;
   metadata?: CreatePortfolioAssetInput;
   objectKey?: string;
+  multipart?: MultipartUploadCheckpoint;
 };
 
 export type LocalMigrationInventory = {
@@ -494,6 +495,7 @@ export async function migrateLocalPortfolioInventory(
 
     let pendingAssetId = prior?.assetId;
     let pendingSha256 = prior?.sha256;
+    let pendingMultipart = prior?.multipart;
     try {
       options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "checking" });
 
@@ -524,10 +526,12 @@ export async function migrateLocalPortfolioInventory(
       const dataUrl = await loadLocalMigrationDataUrl(item);
       const file = dataUrlToFile(dataUrl, item.name);
       if (file.size !== item.sizeBytes) throw new Error("The local source changed after inventory. Rescan before migrating this file.");
-      const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
-      const sha256 = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+      // Full-file SHA-256 is intentionally bounded to avoid duplicating very large
+      // originals in memory. Large assets use a sampled fingerprint for safe
+      // multipart session matching and skip cross-asset SHA deduplication.
+      const sha256 = await getPortfolioFileSha256(file);
       pendingSha256 = sha256;
-      const existing = await metadata.findAssetBySha256(sha256);
+      const existing = sha256 ? await metadata.findAssetBySha256(sha256) : null;
 
       if (existing) {
         if (existing.size_bytes !== file.size || !existing.original_key) {
@@ -554,15 +558,16 @@ export async function migrateLocalPortfolioInventory(
         continue;
       }
 
-      pendingAssetId = prior?.sha256 === sha256 && prior.assetId ? prior.assetId : crypto.randomUUID();
+      pendingAssetId = prior?.assetId ?? crypto.randomUUID();
       await saveLocalMigrationCheckpoint({
         key: item.key,
         source: item.source,
         sourceId: item.sourceId,
         status: "uploading",
         assetId: pendingAssetId,
-        sha256,
+        ...(sha256 ? { sha256 } : {}),
         sizeBytes: file.size,
+        ...(pendingMultipart ? { multipart: pendingMultipart } : {}),
       });
       const uploaded = await uploadFileToPortfolioLibrary(file, (upload) => {
         options.onProgress?.({
@@ -572,7 +577,22 @@ export async function migrateLocalPortfolioInventory(
           stage: upload.stage === "saving" ? "saving" : "uploading",
           upload,
         });
-      }, pendingAssetId);
+      }, pendingAssetId, {
+        ...(pendingMultipart ? { resume: pendingMultipart } : {}),
+        onCheckpoint: async (multipart) => {
+          pendingMultipart = multipart;
+          await saveLocalMigrationCheckpoint({
+            key: item.key,
+            source: item.source,
+            sourceId: item.sourceId,
+            status: "uploading",
+            assetId: pendingAssetId!,
+            ...(sha256 ? { sha256 } : {}),
+            sizeBytes: file.size,
+            multipart,
+          });
+        },
+      });
 
       if (uploaded.status === "metadata-pending") {
         await saveLocalMigrationCheckpoint({
@@ -631,6 +651,7 @@ export async function migrateLocalPortfolioInventory(
           ...(pendingAssetId ? { assetId: pendingAssetId } : {}),
           ...(pendingSha256 ? { sha256: pendingSha256 } : {}),
           sizeBytes: item.sizeBytes,
+          ...(pendingMultipart ? { multipart: pendingMultipart } : {}),
           error: message,
         });
         result.failed += 1;
