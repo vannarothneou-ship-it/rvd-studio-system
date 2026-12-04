@@ -548,18 +548,24 @@ export async function migrateLocalPortfolioInventory(
         const item = inventory.items[index]!;
         const journalKey = journalPrefix + item.key;
         const prior = checkpoints.get(journalKey);
-        if (prior?.status === "verified") {
-          if (prior.assetId) await options.onVerified?.(item, prior.assetId);
-          result.skipped += 1;
-          options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "skipped" });
-          continue;
-        }
-
         let pendingAssetId = prior?.assetId;
         let pendingSha256 = prior?.sha256;
         let pendingMultipart = prior?.multipart;
         try {
           options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "checking" });
+
+          if (prior?.status === "verified") {
+            if (!prior.assetId) throw new Error("The verified checkpoint has no cloud asset ID.");
+            await verifyLocalMigrationAsset(metadata, prior.assetId, {
+              sizeBytes: prior.sizeBytes,
+              name: item.name,
+              ...(prior.sha256 ? { sha256: prior.sha256 } : {}),
+            });
+            await options.onVerified?.(item, prior.assetId);
+            result.skipped += 1;
+            options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "skipped" });
+            continue;
+          }
 
           if (prior?.status === "metadata-pending" && prior.metadata) {
             if (!prior.objectKey) throw new Error("The pending upload has no recorded R2 object key.");
@@ -712,6 +718,12 @@ export async function migrateLocalPortfolioInventory(
           options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "verified" });
         } catch (error) {
           const message = error instanceof Error ? error.message : "Local media migration failed.";
+          if (prior?.status === "verified") {
+            // Keep the previous successful checkpoint intact; a failed re-verification is not success.
+            result.failed += 1;
+            options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "failed" });
+            continue;
+          }
           if (prior?.status === "metadata-pending" && prior.metadata && prior.objectKey) {
             await saveLocalMigrationCheckpoint({
               key: journalKey,
