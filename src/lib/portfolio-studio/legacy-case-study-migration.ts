@@ -28,6 +28,6 @@ export interface LegacyCaseStudyMigrationCheckpoint { version: 1; completedKeys:
 export function parseLegacyCaseStudyMigrationCheckpoint(value: unknown): LegacyCaseStudyMigrationCheckpoint {
   if (!value || typeof value !== "object") return { version: 1, completedKeys: [], updatedAt: "" };
   const record = value as Record<string, unknown>;
-  const completedKeys = Array.isArray(record.completedKeys) ? Array.from(new Set(record.completedKeys.filter((key): key is string => typeof key === "string" && key.length <= 240))) : [];
-  return { version: 1, completedKeys, updatedAt: typeof record.updatedAt === "string" ? record.updatedAt : "" };
+  const completedKeys = Array.isArray(record["completedKeys"]) ? Array.from(new Set(record["completedKeys"].filter((key): key is string => typeof key === "string" && key.length <= 240))) : [];
+  return { version: 1, completedKeys, updatedAt: typeof record["updatedAt"] === "string" ? record["updatedAt"] : "" };
 }
