@@ -270,7 +270,7 @@ export async function handleR2Request(request: Request, env?: unknown): Promise<
     }
 
     if (data.action === "signMultipartPart") {
-      if (!data.objectKey.startsWith(`${user.id}/assets/${data.assetId}/original/`)) return json({ ok: false, error: "Multipart key does not match the asset." }, 400);
+      if (!isAssetOriginalKey(user.id, data.assetId, data.objectKey)) return json({ ok: false, error: "Multipart key does not match the asset." }, 400);
       const url = await presign(cfg, "PUT", data.objectKey, 300, undefined, {}, { partNumber: String(data.partNumber), uploadId: data.uploadId });
       return json({ ok: true, url, method: "PUT", partNumber: data.partNumber, expiresInSeconds: 300 });
     }
