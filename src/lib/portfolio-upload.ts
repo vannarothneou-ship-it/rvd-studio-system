@@ -354,9 +354,12 @@ export async function uploadFileToPortfolioLibrary(
       onProgress({ fileName: file.name, loaded: file.size, total: file.size, percent: 100, stage: "verifying" });
       if (resumeMatches && parts.length === partCount) {
         try {
-          const existingObject = await storage.headObject(multipart.objectKey);
-          if (existingObject.sizeBytes === file.size) verified = existingObject;
-          else throw new Error("The previously completed multipart object has an unexpected size.");
+          verified = await storage.verifyMultipartObject({
+            assetId,
+            objectKey: multipart.objectKey,
+            expectedSizeBytes: file.size,
+            expectedFingerprint: fingerprint,
+          });
         } catch (error) {
           if (!(error instanceof R2StorageError) || error.status !== 404) throw error;
           verified = await storage.completeMultipart({
@@ -364,6 +367,7 @@ export async function uploadFileToPortfolioLibrary(
             objectKey: multipart.objectKey,
             uploadId: multipart.uploadId,
             expectedSizeBytes: file.size,
+            expectedFingerprint: fingerprint,
             parts,
           });
         }
