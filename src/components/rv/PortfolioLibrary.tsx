@@ -16,9 +16,10 @@ const metadataClient = () => new PortfolioMetadataClient(async () => getSupabase
 const storageClient = () => new CloudflareR2Storage(async () => getSupabaseSession()?.accessToken ?? null);
 
 function formatBytes(value: number): string {
-  if (!Number.isFinite(value) || value <= 0) return "—";
+  const normalized = Number(value);
+  if (!Number.isFinite(normalized) || normalized <= 0) return "—";
   const units = ["B", "KB", "MB", "GB"];
-  let size = value;
+  let size = normalized;
   let unit = 0;
   while (size >= 1024 && unit < units.length - 1) { size /= 1024; unit += 1; }
   return `${size.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`;
@@ -86,10 +87,11 @@ export function PortfolioLibrary() {
   }, [assets, query, visibilityFilter, statusFilter, kindFilter, clientFilter, projectFilter]);
 
   const requestPreview = useCallback(async (asset: PortfolioAsset) => {
-    if (!asset.original_key || signedUrls[asset.id]) return;
+    const previewKey = asset.thumbnail_key || asset.preview_key || asset.original_key;
+    if (!previewKey || signedUrls[asset.id]) return;
     setLoadingPreview(asset.id);
     try {
-      const url = await storageClient().getSignedReadUrl(asset.original_key, 300);
+      const url = await storageClient().getSignedReadUrl(previewKey, 300);
       setSignedUrls((current) => ({ ...current, [asset.id]: url }));
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not open this private asset.");
@@ -136,7 +138,7 @@ export function PortfolioLibrary() {
     }
   };
 
-  const totalBytes = assets.reduce((sum, asset) => sum + (Number.isFinite(asset.size_bytes) ? asset.size_bytes : 0), 0);
+  const totalBytes = assets.reduce((sum, asset) => sum + (Number.isFinite(Number(asset.size_bytes)) ? Number(asset.size_bytes) : 0), 0);
   const imageCount = assets.filter((asset) => assetKind(asset) === "image").length;
 
   return (
