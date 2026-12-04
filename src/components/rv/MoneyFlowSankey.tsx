@@ -1,27 +1,18 @@
-import { lazy, Suspense, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ArrowDownLeft,
   ArrowUpRight,
   Eye,
   EyeOff,
-  BarChart3,
   Briefcase,
-  PieChart as PieIcon,
   ShieldCheck,
   Sparkles,
-  TrendingUp,
   Wallet,
   Workflow,
   type LucideIcon,
 } from "lucide-react";
 import { Btn, Glass, SlidingTabs } from "@/components/rv/ui";
 import { categoryIcon } from "@/components/rv/FinanceIcons";
-
-const LazyD3MoneyFlowChart = lazy(() =>
-  import("@/components/rv/D3MoneyFlowChart").then((m) => ({
-    default: m.D3MoneyFlowChart,
-  })),
-);
 import {
   buildMoneyFlowData,
   shortFlowLabel,
@@ -35,24 +26,11 @@ import { compactMoney, money, type Account, type DB } from "@/lib/store";
 import { useUIStore } from "@/lib/ui-store";
 import { cn } from "@/lib/utils";
 
-type FlowChartType = "river" | "pie" | "bar" | "line";
-
 const RANGE_OPTIONS: { id: MoneyFlowRange; label: string }[] = [
   { id: "1w", label: "1W" },
   { id: "1m", label: "1M" },
   { id: "3m", label: "3M" },
   { id: "12m", label: "12M" },
-];
-
-const CHART_TYPE_OPTIONS: {
-  id: FlowChartType;
-  label: string;
-  icon: LucideIcon;
-}[] = [
-  { id: "river", label: "River", icon: Workflow },
-  { id: "pie", label: "Pie", icon: PieIcon },
-  { id: "bar", label: "Bar", icon: BarChart3 },
-  { id: "line", label: "Line", icon: TrendingUp },
 ];
 
 const BUCKET_ICONS: Record<BucketId, LucideIcon> = {
@@ -382,7 +360,6 @@ export function MoneyFlowSankeyCard({
   className?: string;
 }) {
   const [range, setRange] = useState<MoneyFlowRange>("1m");
-  const [chartType, setChartType] = useState<FlowChartType>("river");
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [showBalances, setShowBalances] = useState(!hideBalances);
   const privacyHidden = useUIStore((s) => s.privacyHidden);
@@ -462,25 +439,9 @@ export function MoneyFlowSankeyCard({
     onSelectCategory(t.account, t.category);
   };
 
-  const pieData = useMemo(
-    () =>
-      flow.targets
-        .filter((t) => !t.isSurplus && t.amount > 0)
-        .slice(0, 8)
-        .map((t) => ({
-          id: t.id,
-          label: shortFlowLabel(t.label),
-          value: Math.round(t.amount * 100) / 100,
-          color: t.color,
-          account: t.account,
-          category: t.category,
-        })),
-    [flow.targets],
-  );
-
   return (
     <Glass className={cn("overflow-hidden", className)}>
-      {/* Header + Right-Aligned Chart Type & Range Controls */}
+      {/* Header + Right-Aligned Range Control */}
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2.5">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
@@ -527,18 +488,6 @@ export function MoneyFlowSankeyCard({
 
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           <SlidingTabs
-            iconOnly
-            size="xs"
-            layoutGroup={`${layoutIdPrefix}-type`}
-            className="shrink-0"
-            value={chartType}
-            onChange={(next) => {
-              setHoveredId(null);
-              setChartType(next);
-            }}
-            options={CHART_TYPE_OPTIONS}
-          />
-          <SlidingTabs
             size="xs"
             tone="invert"
             layoutGroup={`${layoutIdPrefix}-range`}
@@ -579,12 +528,10 @@ export function MoneyFlowSankeyCard({
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
-          {/* Primary Visual Canvas (River / Pie / Bar / Line) */}
+          {/* Primary River Visual Canvas */}
           <div className="min-w-0 lg:col-span-9">
-            {chartType === "river" && (
-              <>
-                {/* Source Pills on Mobile (when income exists) */}
-                {flow.hasIncome && (
+            {/* Source Pills on Mobile (when income exists) */}
+            {flow.hasIncome && (
                   <div className="no-scrollbar mb-3 flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 md:hidden">
                     {flow.sources.map((s) => (
                       <button
@@ -935,34 +882,7 @@ export function MoneyFlowSankeyCard({
                     })}
                   </svg>
                 </div>
-              </>
-            )}
-
-            {chartType !== "river" && (
-              <Suspense
-                fallback={
-                  <div className="grid min-h-[240px] place-items-center rounded-xl border border-border/60 bg-muted/20 text-xs text-muted-foreground">
-                    Loading chart…
-                  </div>
-                }
-              >
-                <LazyD3MoneyFlowChart
-                  chartType={chartType}
-                  range={range}
-                  pieData={pieData}
-                  buckets={flow.buckets}
-                  timelinePoints={flow.timelinePoints}
-                  hasIncome={flow.hasIncome}
-                  totalSpend={flow.totalSpend}
-                  formatMoney={(n) => fmt(n, false)}
-                  formatCompact={(n) => fmt(n, true)}
-                  masked={balancesHidden}
-                  onSelectCategory={onSelectCategory}
-                  onHoverId={setHoveredId}
-                />
-              </Suspense>
-            )}
-          </div>
+              </div>
 
           {/* Right / Bottom Decluttered Summary Column */}
           <div className="space-y-4 border-t border-border pt-4 lg:col-span-3 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0">
