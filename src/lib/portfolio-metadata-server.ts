@@ -169,8 +169,12 @@ export async function handlePortfolioMetadataRequest(request: Request, env?: unk
       url += "?" + params.toString();
     } else if (parsed.data.action === "createAsset") {
       const asset = parsed.data.asset;
-      if (asset.storageProvider === "r2" && (!asset.originalKey || !asset.originalKey.startsWith(user.id + "/assets/" + asset.id + "/original/"))) {
-        return reply({ ok: false, error: "R2 original key must match the authenticated user and asset." }, 400);
+      if (asset.storageProvider === "r2") {
+        const prefix = user.id + "/assets/" + asset.id + "/original/";
+        const filename = asset.originalKey?.startsWith(prefix) ? asset.originalKey.slice(prefix.length) : "";
+        if (!filename || filename.includes("/") || !/^[a-zA-Z0-9._-]{1,160}$/.test(filename) || filename === "." || filename === "..") {
+          return reply({ ok: false, error: "R2 original key must be a safe filename under the authenticated user and asset path." }, 400);
+        }
       }
       method = "POST";
       body = JSON.stringify(toDatabaseAsset(parsed.data.asset, user.id));
