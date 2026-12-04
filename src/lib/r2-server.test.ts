@@ -36,6 +36,26 @@ describe("portfolio R2 server", () => {
     expect(JSON.stringify(body)).not.toContain("R2_SECRET_ACCESS_KEY");
   });
 
+  it("reports R2 and Supabase readiness independently without exposing values", async () => {
+    const r2Only = await handleR2Request(request(), {
+      R2_ACCOUNT_ID: env.R2_ACCOUNT_ID,
+      R2_ACCESS_KEY_ID: env.R2_ACCESS_KEY_ID,
+      R2_SECRET_ACCESS_KEY: env.R2_SECRET_ACCESS_KEY,
+      R2_BUCKET_NAME: env.R2_BUCKET_NAME,
+    });
+    await expect(r2Only.json()).resolves.toMatchObject({
+      ok: true, configured: true, supabaseConfigured: false, ready: false,
+    });
+
+    const fullyConfigured = await handleR2Request(request(), env);
+    const body = await fullyConfigured.json();
+    expect(body).toMatchObject({
+      ok: true, configured: true, supabaseConfigured: true, ready: true,
+    });
+    expect(JSON.stringify(body)).not.toContain(env.R2_SECRET_ACCESS_KEY);
+    expect(JSON.stringify(body)).not.toContain(env.SUPABASE_ANON_KEY);
+  });
+
   it("rejects cross-origin requests", async () => {
     const response = await handleR2Request(
       new Request("https://rvd-studio-system.vercel.app/api/portfolio-storage", {
