@@ -80,7 +80,7 @@ function parseDataUrl(value: unknown): { mimeType: string; sizeBytes: number } |
 function mediaReferences(db: DB): Map<string, MediaReference[]> {
   const refs = new Map<string, MediaReference[]>();
   const add = (media: DesignMedia | undefined, reference: string) => {
-    if (!media || typeof media.id !== "string" || !media.id) return;
+    if (!media || media.cloudAssetId || typeof media.id !== "string" || !media.id) return;
     const current = refs.get(media.id) ?? [];
     current.push({ media, reference });
     refs.set(media.id, current);
