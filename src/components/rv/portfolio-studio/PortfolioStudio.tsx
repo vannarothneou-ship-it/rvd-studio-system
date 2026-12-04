@@ -62,7 +62,10 @@ import {
   uploadFileToPortfolioLibrary,
   type PortfolioUploadProgress,
 } from "@/lib/portfolio-upload";
-import type { CreatePortfolioAssetInput } from "@/lib/portfolio-metadata";
+import { PortfolioMetadataClient, type CreatePortfolioAssetInput, type PortfolioAsset } from "@/lib/portfolio-metadata";
+import { PortfolioDocumentsClient, type DeckAssetRelationship } from "@/lib/portfolio-documents";
+import { migratePortfolioDeckToCloud, type PortfolioMigrationProgress } from "@/lib/portfolio-migration";
+import { getSupabaseSession } from "@/lib/supabase-adapter";
 import {
   buildCaseStudyStudioSnapshot,
   buildSocialCaptionFromSnapshot,
@@ -157,6 +160,28 @@ type ActivePopover =
   | { kind: "lay"; pageIdx: number; rect: DOMRect }
   | { kind: "more"; pageIdx: number; rect: DOMRect };
 
+function prepareCloudDeckDocument(snapshot: PortfolioProjectSnapshot): { documentData: Record<string, unknown>; assets: DeckAssetRelationship[] } | null {
+  const relationships = new Map<string, DeckAssetRelationship>();
+  let hasLocalOnlyMedia = false;
+  for (const item of snapshot.lib) {
+    if (item.cloudAssetId) relationships.set(item.cloudAssetId, { assetId: item.cloudAssetId, role: "content", slideConfig: { source: "library" } });
+    else if (item.src) hasLocalOnlyMedia = true;
+  }
+  const pages = snapshot.pages.map((page, pageIndex) => ({
+    ...page,
+    blocks: page.blocks.map((block) => {
+      if (block.k !== "img") return block;
+      if (!block.cloudAssetId) { if (block.src) hasLocalOnlyMedia = true; return block; }
+      if (!relationships.has(block.cloudAssetId)) relationships.set(block.cloudAssetId, { assetId: block.cloudAssetId, role: "content", slideConfig: { pageIndex, blockId: block.id } });
+      const { src: _temporaryPreview, ...stableBlock } = block;
+      return stableBlock;
+    }),
+  }));
+  if (hasLocalOnlyMedia || (snapshot.st.bgm === "image" && snapshot.st.bgSrc)) return null;
+  const lib = snapshot.lib.map(({ src: _temporaryPreview, ...item }) => ({ ...item, src: "" }));
+  const { bgSrc: _temporaryBackground, ...stableStyle } = snapshot.st;
+  return { documentData: { ...snapshot, st: stableStyle, lib, pages }, assets: Array.from(relationships.values()) };
+}
 function extractClipboardFiles(data: DataTransfer | null): File[] {
   if (!data) return [];
   const collected: File[] = [];
@@ -287,6 +312,10 @@ export function PortfolioStudio({
   const [exportBusy, setExportBusy] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [pullingMedia, setPullingMedia] = useState(false);
+  const [cloudAssets, setCloudAssets] = useState<PortfolioAsset[]>([]);
+  const [loadingCloudAssets, setLoadingCloudAssets] = useState(false);
+  const [isMigratingDeck, setIsMigratingDeck] = useState(false);
+  const [migrationProgress, setMigrationProgress] = useState<PortfolioMigrationProgress | null>(null);
   const [popover, setPopover] = useState<ActivePopover | null>(null);
   const [copiedCaption, setCopiedCaption] = useState(false);
 
@@ -395,16 +424,139 @@ export function PortfolioStudio({
         );
       });
     } else {
-      void loadPortfolioStudioState().then((saved) => {
+      void (async () => {
+        const localSaved = await loadPortfolioStudioState();
+        let saved: Partial<PortfolioProjectSnapshot> | null = localSaved;
+        let loadedFromCloud = false;
+        const token = getSupabaseSession()?.accessToken;
+        if (token && !localSaved) {
+          const documents = new PortfolioDocumentsClient(async () => getSupabaseSession()?.accessToken ?? null);
+          try {
+            const decks = await documents.listDecks({ limit: 1 });
+            if (decks[0]) {
+              const remote = await documents.getDeck(decks[0].id);
+              saved = { ...(remote.document_data as Partial<PortfolioProjectSnapshot>), cloudDocumentId: remote.id };
+              loadedFromCloud = true;
+            }
+          } catch {
+            // A local copy remains usable when cloud access is unavailable.
+          }
+        }
         const deckSnap = hydrateProjectSnapshot(saved, currentDb);
-        finishHydration(deckSnap, [], "Ready");
-      });
+        if (loadedFromCloud) await savePortfolioStudioState(deckSnap);
+        finishHydration(deckSnap, [], loadedFromCloud ? "Loaded cloud deck" : "Ready");
+      })();
     }
 
     return () => {
       active = false;
     };
   }, [sourceSignature, serializeHistory]);
+
+  // Recover cloud-backed previews when a local IndexedDB cache is missing.
+  // The server's listAssets response is owner-scoped; object keys are never accepted from
+  // the document snapshot as authority. Signed URLs remain transient and are not persisted.
+  const cloudRecoveryRunsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!hydrated) return;
+    const runKey = sourceSignature;
+    if (cloudRecoveryRunsRef.current.has(runKey)) return;
+
+    const referenced = new Map<string, PortfolioImageAsset>();
+    for (const item of snapshot.lib) {
+      if (item.cloudAssetId && (!item.src || !item.src.startsWith("data:image/"))) {
+        referenced.set(item.cloudAssetId, item);
+      }
+    }
+    for (const page of snapshot.pages) {
+      for (const block of page.blocks) {
+        if (block.k === "img" && block.cloudAssetId && !block.src) {
+          if (!referenced.has(block.cloudAssetId)) {
+            referenced.set(block.cloudAssetId, {
+              id: "cloud-" + block.cloudAssetId,
+              cloudAssetId: block.cloudAssetId,
+              src: "",
+              label: "Cloud image",
+              source: "upload",
+            });
+          }
+        }
+      }
+    }
+    if (referenced.size === 0) {
+      cloudRecoveryRunsRef.current.add(runKey);
+      return;
+    }
+
+    cloudRecoveryRunsRef.current.add(runKey);
+    let cancelled = false;
+    void (async () => {
+      try {
+        const metadata = new PortfolioMetadataClient(async () => getSupabaseSession()?.accessToken ?? null);
+        const recovered = new Map<string, string>();
+        const unavailable: string[] = [];
+
+        for (const [assetId] of referenced) {
+          if (cancelled) return;
+          try {
+            const result = await metadata.getAssetById(assetId, "thumbnail");
+            if (!/^image\/(png|jpeg|webp|gif|avif)$/i.test(result.asset.mime_type)) continue;
+            let response = await fetch(result.signedUrl);
+            // Refresh the short-lived URL once if it has expired.
+            if ([401, 403, 410].includes(response.status)) {
+              const refreshed = await metadata.getAssetById(assetId, "thumbnail");
+              response = await fetch(refreshed.signedUrl);
+            }
+            if (!response.ok) { unavailable.push(assetId); continue; }
+            const blob = await response.blob();
+            const file = new File([blob], result.asset.original_name, { type: blob.type || result.asset.mime_type });
+            const preview = await readImageFileAsDataUrl(file);
+            if (preview) recovered.set(assetId, preview);
+            else unavailable.push(assetId);
+          } catch {
+            unavailable.push(assetId);
+            // Missing, deleted, or inaccessible cloud assets must not prevent the document from opening.
+          }
+        }
+
+        if (cancelled || recovered.size === 0) return;
+        setSnapshot((current) => {
+          const previewById = recovered;
+          const lib = current.lib.map((item) => {
+            const preview = item.cloudAssetId ? previewById.get(item.cloudAssetId) : undefined;
+            return preview ? { ...item, src: preview } : item;
+          });
+          const libraryPreview = new Map(lib
+            .filter((item) => item.cloudAssetId && item.src)
+            .map((item) => [item.cloudAssetId!, item.src]));
+          return {
+            ...current,
+            lib,
+            pages: current.pages.map((page) => ({
+              ...page,
+              blocks: page.blocks.map((block) => {
+                if (block.k !== "img" || !block.cloudAssetId || block.src) return block;
+                const src = previewById.get(block.cloudAssetId) || libraryPreview.get(block.cloudAssetId);
+                return src ? { ...block, src } : block;
+              }),
+            })),
+          };
+        });
+        setStatusMessage(
+          unavailable.length > 0
+            ? "Recovered " + recovered.size + " of " + referenced.size + " cloud previews · " + unavailable.length + " unavailable"
+            : "Recovered " + recovered.size + " cloud image preview" + (recovered.size === 1 ? "" : "s"),
+        );
+      } catch {
+        cloudRecoveryRunsRef.current.delete(runKey);
+        // Keep the document usable; the user can still browse and re-import from Cloud Library.
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrated, sourceSignature, snapshot.lib, snapshot.pages]);
 
   // Record undo history + autosave (Master Deck only) / track dirty state (Project mode)
   const saveTimerRef = useRef<number | null>(null);
@@ -437,16 +589,36 @@ export function PortfolioStudio({
 
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     saveTimerRef.current = window.setTimeout(() => {
-      void savePortfolioStudioState(snapshot).then((ok) => {
-        if (ok) {
-          setIsDirty(false);
-          setStatusMessage(
-            `Autosaved · ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`,
-          );
-        } else {
+      void (async () => {
+        const ok = await savePortfolioStudioState(snapshot);
+        if (!ok) {
           setStatusMessage("Autosave unavailable — export JSON backup");
+          return;
         }
-      });
+        setIsDirty(false);
+        setStatusMessage(`Autosaved · ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`);
+        if (!(await isPortfolioCloudConfigured())) return;
+        const prepared = prepareCloudDeckDocument(snapshot);
+        if (!prepared) {
+          setStatusMessage("Saved on this device · upload local-only media before cloud sync");
+          return;
+        }
+        try {
+          const documents = new PortfolioDocumentsClient(async () => getSupabaseSession()?.accessToken ?? null);
+          const cloudId = await documents.saveDeck({
+            id: snapshot.cloudDocumentId ?? null,
+            title: snapshot.info.doctitle.trim() || "RothVan Portfolio Deck",
+            description: snapshot.info.about || "",
+            documentVersion: 1,
+            documentData: prepared.documentData,
+            assets: prepared.assets,
+          });
+          if (cloudId !== snapshot.cloudDocumentId) setSnapshot((current) => ({ ...current, cloudDocumentId: cloudId }));
+          setStatusMessage("Saved locally and synced to Cloud Library");
+        } catch {
+          setStatusMessage("Saved on this device · cloud sync needs attention");
+        }
+      })();
     }, 450);
 
     return () => {
@@ -785,7 +957,7 @@ export function PortfolioStudio({
           nextPages = prev.pages.map((p) => ({
             ...p,
             blocks: p.blocks.map((b) =>
-              b.id === assignToBlockId ? { ...b, src: firstSrc } : b,
+              b.id === assignToBlockId ? { ...b, src: firstSrc, cloudAssetId: undefined } : b,
             ),
           }));
         } else if (placeAt && addedImages[0]) {
@@ -865,6 +1037,95 @@ export function PortfolioStudio({
     return () => window.removeEventListener("paste", onPaste);
   }, [previewOpen, exportModalOpen, ingestFiles]);
 
+  const handleLoadCloudAssets = async () => {
+    setLoadingCloudAssets(true);
+    try {
+      const client = new PortfolioMetadataClient(async () => getSupabaseSession()?.accessToken ?? null);
+      const assets = await client.listAssets({ limit: 100, offset: 0 });
+      setCloudAssets(assets.filter((asset) =>
+        asset.storage_provider === "r2" &&
+        Boolean(asset.original_key) &&
+        /^image\/(png|jpeg|webp|gif|avif)$/i.test(asset.mime_type),
+      ));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not load cloud images.");
+    } finally {
+      setLoadingCloudAssets(false);
+    }
+  };
+
+  const handleMigrateLocalDeck = async () => {
+    if (isProjectMode || isMigratingDeck) return;
+    setIsMigratingDeck(true);
+    setMigrationProgress(null);
+    try {
+      const result = await migratePortfolioDeckToCloud(snapshot, setMigrationProgress);
+      setSnapshot(result.snapshot);
+      const savedLocally = await savePortfolioStudioState(result.snapshot);
+      setIsDirty(!savedLocally);
+      setStatusMessage(savedLocally
+        ? "Cloud migration verified · " + result.uploadedAssets + " uploaded · " + result.reusedAssets + " reused"
+        : "Cloud copy verified · local recovery snapshot still needs saving");
+      toast.success("Portfolio deck migration verified", { description: result.uploadedAssets + " uploaded, " + result.reusedAssets + " reused" });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Portfolio migration could not be completed.";
+      setStatusMessage("Migration paused · local document preserved");
+      toast.error(message);
+    } finally {
+      setIsMigratingDeck(false);
+    }
+  };
+
+  const handleImportCloudAsset = async (asset: PortfolioAsset) => {
+    if (snapshot.lib.some((item) => item.cloudAssetId === asset.id)) {
+      toast.info("This cloud asset is already in the studio library.");
+      return;
+    }
+    try {
+      const metadata = new PortfolioMetadataClient(async () => getSupabaseSession()?.accessToken ?? null);
+      const readResult = await metadata.getAssetById(asset.id, "thumbnail");
+      const response = await fetch(readResult.signedUrl);
+      if (!response.ok) throw new Error("Could not download the cloud preview.");
+      const blob = await response.blob();
+      const file = new File([blob], asset.original_name, { type: blob.type || asset.mime_type });
+      const preview = await readImageFileAsDataUrl(file);
+      if (!preview) throw new Error("Could not prepare a lightweight editor preview for this image.");
+      const image: PortfolioImageAsset = {
+        id: "cloud-" + asset.id,
+        cloudAssetId: asset.id,
+        src: preview,
+        label: asset.title || asset.original_name,
+        source: "upload",
+      };
+      setSnapshot((prev) => {
+        let targetId = selectedBlockId;
+        const selected = targetId ? prev.pages.flatMap((page) => page.blocks).find((block) => block.id === targetId) : null;
+        if (!selected || selected.k !== "img") {
+          targetId = prev.pages.flatMap((page) => page.blocks).find((block) => block.k === "img" && !block.src)?.id ?? null;
+        }
+        if (!targetId) {
+          toast.info("Cloud image added to the library. Select an image frame to place it.");
+          return { ...prev, lib: [...prev.lib, image] };
+        }
+        setSelectedBlockId(targetId);
+        setRightTab("selected");
+        return {
+          ...prev,
+          lib: [...prev.lib, image],
+          pages: prev.pages.map((page) => ({
+            ...page,
+            blocks: page.blocks.map((block) => block.id === targetId
+              ? { ...block, src: image.src, cloudAssetId: asset.id }
+              : block),
+          })),
+        };
+      });
+      toast.success("Cloud image added to Deck Studio.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not import cloud image.");
+    }
+  };
+
   const handlePullStudioMedia = async () => {
     setPullingMedia(true);
     try {
@@ -919,7 +1180,7 @@ export function PortfolioStudio({
         pages: prev.pages.map((p) => ({
           ...p,
           blocks: p.blocks.map((b) =>
-            b.id === targetId ? { ...b, src: asset.src } : b,
+            b.id === targetId ? { ...b, src: asset.src, cloudAssetId: asset.cloudAssetId } : b,
           ),
         })),
       };
@@ -2101,6 +2362,13 @@ export function PortfolioStudio({
             customTemplates={snapshot.ct}
             info={snapshot.info}
             isPullingStudioMedia={pullingMedia}
+            cloudAssets={cloudAssets}
+            isLoadingCloudAssets={loadingCloudAssets}
+            onLoadCloudAssets={() => void handleLoadCloudAssets()}
+            onImportCloudAsset={(asset) => void handleImportCloudAsset(asset)}
+            onMigrateLocalDeck={() => void handleMigrateLocalDeck()}
+            isMigratingLocalDeck={isMigratingDeck}
+            migrationProgress={migrationProgress}
             onSelectPage={handleSelectPage}
             onAddBlankPage={handleAddBlankPage}
             onUploadFiles={(files) => void ingestFiles(files)}

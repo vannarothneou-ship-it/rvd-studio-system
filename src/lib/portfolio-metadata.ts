@@ -68,6 +68,12 @@ export type UpdatePortfolioAssetInput = Partial<Pick<
   "industry" | "projectYear"
 >>;
 
+export type PortfolioAssetReadResult = {
+  asset: Pick<PortfolioAsset, "id" | "title" | "original_name" | "mime_type" | "size_bytes" | "width" | "height" | "processing_status">;
+  signedUrl: string;
+  requestedVariant: "original" | "preview" | "thumbnail";
+};
+
 type TokenProvider = () => Promise<string | null>;
 
 export class PortfolioMetadataError extends Error {
@@ -104,6 +110,17 @@ export class PortfolioMetadataClient {
 
   async listAssets(filters: { projectId?: string; clientId?: string; limit?: number; offset?: number } = {}): Promise<PortfolioAsset[]> {
     return this.request<PortfolioAsset[]>({ action: "listAssets", ...filters });
+  }
+
+  async getAssetById(
+    id: string,
+    variant: "original" | "preview" | "thumbnail" = "preview",
+  ): Promise<PortfolioAssetReadResult> {
+    return this.request<PortfolioAssetReadResult>({ action: "getAssetById", id, variant });
+  }
+
+  async findAssetBySha256(sha256: string): Promise<PortfolioAsset | null> {
+    return this.request<PortfolioAsset | null>({ action: "findAssetBySha256", sha256 });
   }
 
   async createAsset(input: CreatePortfolioAssetInput): Promise<PortfolioAsset> {

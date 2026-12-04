@@ -36,6 +36,26 @@ describe("portfolio R2 server", () => {
     expect(JSON.stringify(body)).not.toContain("R2_SECRET_ACCESS_KEY");
   });
 
+  it("reports R2 and Supabase readiness independently without exposing values", async () => {
+    const r2Only = await handleR2Request(request(), {
+      R2_ACCOUNT_ID: env.R2_ACCOUNT_ID,
+      R2_ACCESS_KEY_ID: env.R2_ACCESS_KEY_ID,
+      R2_SECRET_ACCESS_KEY: env.R2_SECRET_ACCESS_KEY,
+      R2_BUCKET_NAME: env.R2_BUCKET_NAME,
+    });
+    await expect(r2Only.json()).resolves.toMatchObject({
+      ok: true, configured: true, supabaseConfigured: false, ready: false,
+    });
+
+    const fullyConfigured = await handleR2Request(request(), env);
+    const body = await fullyConfigured.json();
+    expect(body).toMatchObject({
+      ok: true, configured: true, supabaseConfigured: true, ready: true,
+    });
+    expect(JSON.stringify(body)).not.toContain(env.R2_SECRET_ACCESS_KEY);
+    expect(JSON.stringify(body)).not.toContain(env.SUPABASE_ANON_KEY);
+  });
+
   it("rejects cross-origin requests", async () => {
     const response = await handleR2Request(
       new Request("https://rvd-studio-system.vercel.app/api/portfolio-storage", {
@@ -148,6 +168,225 @@ describe("portfolio R2 server", () => {
     expect(fetchSpy).toHaveBeenCalledTimes(3);
     expect(fetchSpy.mock.calls[1]?.[1]?.method).toBe("PUT");
     expect((fetchSpy.mock.calls[1]?.[1]?.headers as Record<string, string>)["x-amz-copy-source"]).toContain("/rothvan-portfolio/");
+  });
+
+  it("initiates multipart uploads only for authenticated supported assets", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: userId }), { status: 200 }))
+      .mockResolvedValueOnce(new Response("<InitiateMultipartUploadResult><UploadId>upload-token-123</UploadId></InitiateMultipartUploadResult>", { status: 200 }));
+    const response = await handleR2Request(request({
+      action: "initiateMultipart",
+      assetId: userId,
+      fileName: "large-design.psd",
+      contentType: "application/vnd.adobe.photoshop",
+      sizeBytes: 80 * 1024 * 1024,
+      fingerprint: "a".repeat(64),
+      sessionId: "750e8400-e29b-41d4-a716-446655440000",
+    }), env);
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      ok: true,
+      objectKey: `${userId}/assets/${userId}/original/large-design.psd`,
+      uploadId: "upload-token-123",
+      partSizeBytes: 16 * 1024 * 1024,
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(String(fetchSpy.mock.calls[1]?.[0])).toContain("uploads=");
+    expect(fetchSpy.mock.calls[1]?.[1]?.method).toBe("POST");
+    expect(fetchSpy.mock.calls[1]?.[1]?.headers).toMatchObject({
+      "x-amz-meta-rv-fingerprint": "a".repeat(64),
+      "x-amz-meta-rv-asset-id": userId,
+      "x-amz-meta-rv-upload-session": "750e8400-e29b-41d4-a716-446655440000",
+    });
+  });
+
+  it("signs only parts for the authenticated asset namespace", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ id: userId }), { status: 200 }),
+    );
+    const response = await handleR2Request(request({
+      action: "signMultipartPart",
+      assetId: userId,
+      objectKey: `${userId}/assets/${userId}/original/large.psd`,
+      uploadId: "upload-token-123",
+      partNumber: 2,
+    }), env);
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body).toMatchObject({ ok: true, method: "PUT", partNumber: 2 });
+    expect(body.url).toContain("partNumber=2");
+    expect(body.url).toContain("uploadId=upload-token-123");
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("completes multipart uploads and verifies the exact final object size", async () => {
+    const expectedSizeBytes = 80 * 1024 * 1024;
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: userId }), { status: 200 }))
+      .mockResolvedValueOnce(new Response("<CompleteMultipartUploadResult/>", { status: 200 }))
+      .mockResolvedValueOnce(new Response(null, {
+        status: 200,
+        headers: {
+          "content-length": String(expectedSizeBytes),
+          etag: '"multipart-final"',
+          "content-type": "application/vnd.adobe.photoshop",
+          "x-amz-meta-rv-fingerprint": "a".repeat(64),
+          "x-amz-meta-rv-asset-id": userId,
+          "x-amz-meta-rv-upload-session": "750e8400-e29b-41d4-a716-446655440000",
+        },
+      }));
+    const response = await handleR2Request(request({
+      action: "completeMultipart",
+      assetId: userId,
+      objectKey: `${userId}/assets/${userId}/original/large.psd`,
+      uploadId: "upload-token-123",
+      expectedSizeBytes,
+      expectedFingerprint: "a".repeat(64),
+      expectedSessionId: "750e8400-e29b-41d4-a716-446655440000",
+      parts: [1, 2, 3, 4, 5].map((partNumber) => ({ partNumber, etag: `part-etag-${partNumber}` })),
+    }), env);
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      ok: true, verified: true, sizeBytes: expectedSizeBytes, etag: "multipart-final",
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
+    expect(fetchSpy.mock.calls[1]?.[1]?.method).toBe("POST");
+    expect(String(fetchSpy.mock.calls[1]?.[1]?.body)).toContain('<ETag>"part-etag-1"</ETag>');
+    expect(fetchSpy.mock.calls[2]?.[1]?.method).toBe("HEAD");
+  });
+
+  it("verifies a previously completed multipart object against its fingerprint", async () => {
+    const expectedSizeBytes = 80 * 1024 * 1024;
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: userId }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(null, {
+        status: 200,
+        headers: {
+          "content-length": String(expectedSizeBytes),
+          etag: '"multipart-final"',
+          "content-type": "application/vnd.adobe.photoshop",
+          "x-amz-meta-rv-fingerprint": "b".repeat(64),
+          "x-amz-meta-rv-asset-id": userId,
+          "x-amz-meta-rv-upload-session": "750e8400-e29b-41d4-a716-446655440000",
+        },
+      }));
+    const response = await handleR2Request(request({
+      action: "verifyMultipartObject",
+      assetId: userId,
+      objectKey: `${userId}/assets/${userId}/original/large.psd`,
+      expectedSizeBytes,
+      expectedFingerprint: "b".repeat(64),
+      expectedSessionId: "750e8400-e29b-41d4-a716-446655440000",
+    }), env);
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      ok: true,
+      verified: true,
+      sizeBytes: expectedSizeBytes,
+      etag: "multipart-final",
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(fetchSpy.mock.calls[1]?.[1]?.method).toBe("HEAD");
+  });
+
+  it("rejects a completed multipart object from a different upload session", async () => {
+    const expectedSizeBytes = 80 * 1024 * 1024;
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: userId }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(null, {
+        status: 200,
+        headers: {
+          "content-length": String(expectedSizeBytes),
+          "x-amz-meta-rv-fingerprint": "b".repeat(64),
+          "x-amz-meta-rv-asset-id": userId,
+          "x-amz-meta-rv-upload-session": "850e8400-e29b-41d4-a716-446655440000",
+        },
+      }));
+    const response = await handleR2Request(request({
+      action: "verifyMultipartObject",
+      assetId: userId,
+      objectKey: `${userId}/assets/${userId}/original/large.psd`,
+      expectedSizeBytes,
+      expectedFingerprint: "b".repeat(64),
+      expectedSessionId: "750e8400-e29b-41d4-a716-446655440000",
+    }), env);
+    expect(response.status).toBe(409);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it("rejects a completed multipart object with a mismatched source fingerprint", async () => {
+    const expectedSizeBytes = 80 * 1024 * 1024;
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: userId }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(null, {
+        status: 200,
+        headers: {
+          "content-length": String(expectedSizeBytes),
+          "x-amz-meta-rv-fingerprint": "c".repeat(64),
+          "x-amz-meta-rv-asset-id": userId,
+          "x-amz-meta-rv-upload-session": "750e8400-e29b-41d4-a716-446655440000",
+        },
+      }));
+    const response = await handleR2Request(request({
+      action: "verifyMultipartObject",
+      assetId: userId,
+      objectKey: `${userId}/assets/${userId}/original/large.psd`,
+      expectedSizeBytes,
+      expectedFingerprint: "d".repeat(64),
+      expectedSessionId: "750e8400-e29b-41d4-a716-446655440000",
+    }), env);
+    expect(response.status).toBe(409);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it("aborts a multipart upload only inside the authenticated asset namespace", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: userId }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const response = await handleR2Request(request({
+      action: "abortMultipart",
+      assetId: userId,
+      objectKey: `${userId}/assets/${userId}/original/large.psd`,
+      uploadId: "upload-token-123",
+    }), env);
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({ ok: true, aborted: true });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(fetchSpy.mock.calls[1]?.[1]?.method).toBe("DELETE");
+    expect(String(fetchSpy.mock.calls[1]?.[0])).toContain("uploadId=upload-token-123");
+  });
+
+  it("rejects non-contiguous multipart parts before contacting R2", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ id: userId }), { status: 200 }),
+    );
+    const response = await handleR2Request(request({
+      action: "completeMultipart",
+      assetId: userId,
+      objectKey: `${userId}/assets/${userId}/original/large.psd`,
+      uploadId: "upload-token-123",
+      expectedSizeBytes: 80 * 1024 * 1024,
+      expectedFingerprint: "e".repeat(64),
+      expectedSessionId: "750e8400-e29b-41d4-a716-446655440000",
+      parts: [{ partNumber: 1, etag: "abc123" }, { partNumber: 3, etag: "def456" }],
+    }), env);
+    expect(response.status).toBe(400);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects multipart keys containing traversal segments", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ id: userId }), { status: 200 }),
+    );
+    const response = await handleR2Request(request({
+      action: "signMultipartPart",
+      assetId: userId,
+      objectKey: `${userId}/assets/${userId}/original/../../other-user/file.psd`,
+      uploadId: "upload-token-123",
+      partNumber: 1,
+    }), env);
+    expect(response.status).toBe(400);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
   it("rejects object keys containing traversal segments", async () => {

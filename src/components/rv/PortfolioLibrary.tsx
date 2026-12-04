@@ -8,11 +8,9 @@ import {
   type PortfolioAsset,
   type UpdatePortfolioAssetInput,
 } from "@/lib/portfolio-metadata";
-import { CloudflareR2Storage } from "@/lib/r2-client";
 import { useDB } from "@/lib/store";
 
 const metadataClient = () => new PortfolioMetadataClient(async () => getSupabaseSession()?.accessToken ?? null);
-const storageClient = () => new CloudflareR2Storage(async () => getSupabaseSession()?.accessToken ?? null);
 
 function formatBytes(value: number): string {
   const normalized = Number(value);
@@ -106,12 +104,11 @@ export function PortfolioLibrary() {
   }, [assets, query, visibilityFilter, statusFilter, kindFilter, clientFilter, projectFilter]);
 
   const requestPreview = useCallback(async (asset: PortfolioAsset) => {
-    const previewKey = asset.thumbnail_key || asset.preview_key || asset.original_key;
-    if (!previewKey || signedUrls[asset.id]) return;
+    if (!asset.original_key || signedUrls[asset.id]) return;
     setLoadingPreview(asset.id);
     try {
-      const url = await storageClient().getSignedReadUrl(previewKey, 300);
-      setSignedUrls((current) => ({ ...current, [asset.id]: url }));
+      const result = await metadataClient().getAssetById(asset.id, "thumbnail");
+      setSignedUrls((current) => ({ ...current, [asset.id]: result.signedUrl }));
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not open this private asset.");
     } finally {
@@ -144,9 +141,9 @@ export function PortfolioLibrary() {
       return;
     }
     try {
-      const url = await storageClient().getSignedReadUrl(asset.original_key, 300);
+      const result = await metadataClient().getAssetById(asset.id, "original");
       const anchor = document.createElement("a");
-      anchor.href = url;
+      anchor.href = result.signedUrl;
       anchor.download = asset.original_name;
       anchor.rel = "noopener";
       document.body.appendChild(anchor);

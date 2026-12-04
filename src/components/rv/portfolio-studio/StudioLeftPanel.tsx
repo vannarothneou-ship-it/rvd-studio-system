@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { DesignMedia } from "@/lib/domain/types";
+import type { PortfolioAsset } from "@/lib/portfolio-metadata";
 import {
   ADD_BLOCK_OPTIONS,
   PAGE_TEMPLATES,
@@ -71,6 +72,13 @@ export function StudioLeftPanel({
   customTemplates,
   info,
   isPullingStudioMedia,
+  cloudAssets = [],
+  isLoadingCloudAssets = false,
+  onLoadCloudAssets,
+  onImportCloudAsset,
+  onMigrateLocalDeck,
+  isMigratingLocalDeck = false,
+  migrationProgress = null,
   onSelectPage,
   onAddBlankPage,
   onUploadFiles,
@@ -100,6 +108,13 @@ export function StudioLeftPanel({
   customTemplates: CustomTemplate[];
   info: StudioInfo;
   isPullingStudioMedia: boolean;
+  cloudAssets?: PortfolioAsset[];
+  isLoadingCloudAssets?: boolean;
+  onLoadCloudAssets?: () => void;
+  onImportCloudAsset?: (asset: PortfolioAsset) => void;
+  onMigrateLocalDeck?: () => void;
+  isMigratingLocalDeck?: boolean;
+  migrationProgress?: { current: number; total: number; fileName: string; stage: string } | null;
   onSelectPage: (index: number) => void;
   onAddBlankPage: () => void;
   onUploadFiles: (files: FileList | File[]) => void;
@@ -122,6 +137,7 @@ export function StudioLeftPanel({
   const [dragOver, setDragOver] = useState(false);
   const [templateQuery, setTemplateQuery] = useState("");
   const [collapsedCats, setCollapsedCats] = useState<Record<string, boolean>>({});
+  const [showCloudAssets, setShowCloudAssets] = useState(false);
 
   const groupedTemplates = useMemo(() => {
     const q = templateQuery.trim().toLowerCase();
@@ -204,6 +220,51 @@ export function StudioLeftPanel({
                 <span>{isPullingStudioMedia ? "…" : "Studio"}</span>
               </button>
             </div>
+          </div>
+
+          <div className="space-y-2 rounded-xl border border-border/70 bg-background/45 p-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-semibold text-foreground">Cloud Library</p>
+                <p className="text-[0.68rem] text-muted-foreground">Select an existing cloud original</p>
+              </div>
+              <div className="flex items-center gap-1">
+                <button type="button" onClick={() => { setShowCloudAssets((value) => !value); if (!showCloudAssets) onLoadCloudAssets?.(); }} className="min-h-[30px] rounded-lg border border-border bg-surface-2 px-2 text-[0.7rem] font-medium hover:border-primary/40">
+                  {showCloudAssets ? "Hide" : "Browse"}
+                </button>
+                {showCloudAssets && <button type="button" onClick={onLoadCloudAssets} disabled={isLoadingCloudAssets} aria-label="Refresh cloud assets" className="grid h-[30px] w-[30px] place-items-center rounded-lg border border-border text-muted-foreground hover:text-foreground disabled:opacity-50"><RefreshCw className={cn("h-3.5 w-3.5", isLoadingCloudAssets && "animate-spin")} /></button>}
+              </div>
+            </div>
+            {!isProjectMode && onMigrateLocalDeck && (
+              <div className="space-y-1.5">
+                <button type="button" onClick={onMigrateLocalDeck} disabled={isMigratingLocalDeck} className="flex min-h-9 w-full items-center justify-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 text-xs font-medium text-foreground transition-colors hover:bg-primary/10 disabled:cursor-wait disabled:opacity-60">
+                  <FolderSync className={cn("h-3.5 w-3.5", isMigratingLocalDeck && "animate-pulse")} />
+                  {isMigratingLocalDeck ? "Migrating local deck…" : "Migrate local deck to cloud"}
+                </button>
+                {migrationProgress && isMigratingLocalDeck && (
+                  <p className="text-[0.65rem] text-muted-foreground">
+                    {migrationProgress.stage} · {migrationProgress.current}/{migrationProgress.total} · {migrationProgress.fileName}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {showCloudAssets && (
+              <div className="max-h-56 space-y-1 overflow-y-auto">
+                {isLoadingCloudAssets ? <p className="p-2 text-xs text-muted-foreground">Loading cloud assets…</p> :
+                  cloudAssets.length === 0 ? <p className="p-2 text-xs text-muted-foreground">No cloud images found. Upload an image to the Portfolio Library first.</p> :
+                  cloudAssets.map((asset) => (
+                    <button key={asset.id} type="button" onClick={() => onImportCloudAsset?.(asset)} className="flex w-full items-center justify-between gap-2 rounded-lg border border-border/60 bg-background/60 px-2.5 py-2 text-left hover:border-primary/40 hover:bg-surface-2">
+                      <span className="min-w-0">
+                        <span className="block truncate text-xs font-medium text-foreground">{asset.title || asset.original_name}</span>
+                        <span className="block truncate text-[0.65rem] text-muted-foreground">{asset.extension.toUpperCase()} · {Math.max(1, Math.round(Number(asset.size_bytes) / 1024))} KB</span>
+                      </span>
+                      <span className="shrink-0 text-[0.68rem] font-semibold text-primary">Add</span>
+                    </button>
+                  ))
+                }
+              </div>
+            )}
           </div>
 
           <div

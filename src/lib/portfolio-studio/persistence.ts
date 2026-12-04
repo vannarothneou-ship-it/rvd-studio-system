@@ -243,6 +243,7 @@ export async function collectStudioDesignMedia(
         src: full,
         label,
         source: "studio",
+        ...(media.cloudAssetId ? { cloudAssetId: media.cloudAssetId } : {}),
       });
     }
   }

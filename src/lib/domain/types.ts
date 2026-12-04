@@ -218,6 +218,7 @@ export interface DesignMedia {
   kind: "image" | "pdf" | "design";
   size: number;
   dataUrl?: string;
+  cloudAssetId?: string;
   createdAt: string;
 }
 

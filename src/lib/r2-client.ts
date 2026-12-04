@@ -116,6 +116,84 @@ export class CloudflareR2Storage implements PortfolioObjectStorage {
     };
   }
 
+  async initiateMultipart(input: {
+    assetId: string;
+    fileName: string;
+    contentType: string;
+    sizeBytes: number;
+    fingerprint: string;
+    sessionId: string;
+  }): Promise<{ objectKey: string; uploadId: string; partSizeBytes: number }> {
+    return this.request<{ objectKey: string; uploadId: string; partSizeBytes: number }>({
+      action: "initiateMultipart",
+      ...input,
+    });
+  }
+
+  async signMultipartPart(input: {
+    assetId: string;
+    objectKey: string;
+    uploadId: string;
+    partNumber: number;
+  }): Promise<{ url: string; method: "PUT" }> {
+    return this.request<{ url: string; method: "PUT" }>({
+      action: "signMultipartPart",
+      ...input,
+    });
+  }
+
+  async completeMultipart(input: {
+    assetId: string;
+    objectKey: string;
+    uploadId: string;
+    expectedSizeBytes: number;
+    expectedFingerprint: string;
+    expectedSessionId: string;
+    parts: Array<{ partNumber: number; etag: string; sha256: string }>;
+  }): Promise<StorageObjectMetadata> {
+    const result = await this.request<{
+      objectKey: string;
+      sizeBytes: number;
+      etag?: string | null;
+      contentType?: string | null;
+    }>({ action: "completeMultipart", ...input });
+    return {
+      key: result.objectKey,
+      sizeBytes: result.sizeBytes,
+      ...(result.etag !== undefined ? { etag: result.etag } : {}),
+      ...(result.contentType !== undefined ? { contentType: result.contentType } : {}),
+    };
+  }
+
+  async verifyMultipartObject(input: {
+    assetId: string;
+    objectKey: string;
+    expectedSizeBytes: number;
+    expectedFingerprint: string;
+    expectedSessionId: string;
+  }): Promise<StorageObjectMetadata> {
+    const result = await this.request<{
+      objectKey: string;
+      sizeBytes: number;
+      etag?: string | null;
+      contentType?: string | null;
+    }>({ action: "verifyMultipartObject", ...input });
+    return {
+      key: result.objectKey,
+      sizeBytes: result.sizeBytes,
+      ...(result.etag !== undefined ? { etag: result.etag } : {}),
+      ...(result.contentType !== undefined ? { contentType: result.contentType } : {}),
+    };
+  }
+
+  async abortMultipart(input: {
+    assetId: string;
+    objectKey: string;
+    uploadId: string;
+  }): Promise<void> {
+    await this.request({ action: "abortMultipart", ...input });
+  }
+
   async getSignedReadUrl(key: string, expiresInSeconds = 300): Promise<string> {
     const result = await this.request<{ url: string }>({
       action: "signRead",

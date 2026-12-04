@@ -51,6 +51,7 @@ export interface PortfolioBlock {
   k: BlockKind;
   g: Partial<Record<PortfolioFormat, GridRect>>;
   src?: string | undefined;
+  cloudAssetId?: string | undefined;
   t?: string | undefined;
   t2?: string | undefined;
   n?: number | string | undefined;
@@ -95,6 +96,7 @@ export interface PortfolioImageAsset {
   src: string;
   label?: string | undefined;
   source?: "upload" | "studio" | undefined;
+  cloudAssetId?: string | undefined;
 }
 
 export interface StudioInfo {
@@ -171,6 +173,8 @@ export interface SmartSwitches {
 export type ZoomSetting = "fit" | "0.5" | "0.75" | "1";
 
 export interface PortfolioProjectSnapshot {
+  /** Database-generated UUID for the durable cloud deck record. */
+  cloudDocumentId?: string | undefined;
   o: PortfolioFormat;
   st: PortfolioStyle;
   auto: 0 | 1;

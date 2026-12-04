@@ -9,6 +9,7 @@ import { handleScanReceiptRequest } from "./lib/receipt-scanner";
 import { handleSupabaseRequest } from "./lib/supabase-server";
 import { handleR2Request } from "./lib/r2-server";
 import { handlePortfolioMetadataRequest } from "./lib/portfolio-metadata-server";
+import { handlePortfolioDocumentsRequest } from "./lib/portfolio-documents-server";
 import { handleTelegramNotifyRequest } from "./lib/telegram-notify";
 import { handleWebPushRequest } from "./lib/web-push-server";
 
@@ -91,6 +92,9 @@ export default {
       }
       if (url.pathname === "/api/portfolio-metadata") {
         return await handlePortfolioMetadataRequest(request, env);
+      }
+      if (url.pathname === "/api/portfolio-documents") {
+        return await handlePortfolioDocumentsRequest(request, env);
       }
       if (url.pathname === "/api/supabase") {
         return await handleSupabaseRequest(request, env);
