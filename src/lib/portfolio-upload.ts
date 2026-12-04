@@ -88,6 +88,7 @@ export type MultipartUploadCheckpoint = {
   assetId: string;
   objectKey: string;
   uploadId: string;
+  sessionId: string;
   partSizeBytes: number;
   fileName: string;
   sizeBytes: number;
@@ -271,6 +272,7 @@ export async function uploadFileToPortfolioLibrary(
       && saved.fingerprint === fingerprint
       && saved.partSizeBytes === MULTIPART_PART_SIZE_BYTES
       && Array.isArray(saved.completedParts);
+    const sessionId = resumeMatches ? saved.sessionId : crypto.randomUUID();
     let multipart = resumeMatches
       ? {
           objectKey: saved.objectKey,
@@ -293,6 +295,7 @@ export async function uploadFileToPortfolioLibrary(
         contentType: mimeType,
         sizeBytes: file.size,
         fingerprint,
+        sessionId,
       });
     }
 
@@ -316,6 +319,7 @@ export async function uploadFileToPortfolioLibrary(
         assetId,
         objectKey: multipart!.objectKey,
         uploadId: multipart!.uploadId,
+        sessionId,
         partSizeBytes: multipart!.partSizeBytes,
         fileName: file.name,
         sizeBytes: file.size,
@@ -360,6 +364,7 @@ export async function uploadFileToPortfolioLibrary(
             objectKey: multipart.objectKey,
             expectedSizeBytes: file.size,
             expectedFingerprint: fingerprint,
+            expectedSessionId: sessionId,
           });
         } catch (error) {
           if (!(error instanceof R2StorageError) || error.status !== 404) throw error;
@@ -369,6 +374,7 @@ export async function uploadFileToPortfolioLibrary(
             uploadId: multipart.uploadId,
             expectedSizeBytes: file.size,
             expectedFingerprint: fingerprint,
+            expectedSessionId: sessionId,
             parts,
           });
         }
@@ -379,6 +385,7 @@ export async function uploadFileToPortfolioLibrary(
           uploadId: multipart.uploadId,
           expectedSizeBytes: file.size,
           expectedFingerprint: fingerprint,
+          expectedSessionId: sessionId,
           parts,
         });
       }
