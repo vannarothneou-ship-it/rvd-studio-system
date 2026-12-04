@@ -1,7 +1,7 @@
 import { PortfolioDocumentsClient, type DeckAssetRelationship } from "./portfolio-documents";
 import { getSupabaseSession } from "./supabase-adapter";
 import { PortfolioMetadataClient } from "./portfolio-metadata";
-import { isPortfolioCloudConfigured, uploadFileToPortfolioLibrary, type PortfolioUploadProgress } from "./portfolio-upload";
+import { isPortfolioCloudConfigured, retryPortfolioMetadataSave, uploadFileToPortfolioLibrary, type PortfolioUploadProgress } from "./portfolio-upload";
 import type { PortfolioProjectSnapshot } from "./portfolio-studio/types";
 
 export type PortfolioMigrationProgress = {
@@ -71,11 +71,11 @@ async function uploadOrReuseImage(
   const result = await uploadFileToPortfolioLibrary(file, (upload) => {
     onProgress({ current, total, fileName: file.name, stage: upload.stage === "saving" ? "verifying" : "uploading", upload });
   });
-  if (result.status === "metadata-pending") {
-    throw new Error("The original uploaded but its metadata is pending: " + result.error + ". The local document was not changed; retry migration to reuse the verified upload.");
-  }
-  await verifyCloudAsset(metadata, result.asset.id);
-  return { id: result.asset.id, reused: false };
+  const savedAsset = result.status === "saved"
+    ? result.asset
+    : await retryPortfolioMetadataSave(result.metadata);
+  await verifyCloudAsset(metadata, savedAsset.id);
+  return { id: savedAsset.id, reused: false };
 }
 
 /**
