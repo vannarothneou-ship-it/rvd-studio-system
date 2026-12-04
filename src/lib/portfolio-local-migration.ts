@@ -31,7 +31,7 @@ export type LocalMigrationCheckpoint = {
   key: string;
   source: LocalMigrationSource;
   sourceId: string;
-  status: "pending" | "uploaded" | "metadata-pending" | "verified" | "failed";
+  status: "pending" | "uploading" | "uploaded" | "metadata-pending" | "verified" | "failed";
   assetId?: string;
   sha256?: string;
   sizeBytes: number;
@@ -461,6 +461,8 @@ export async function migrateLocalPortfolioInventory(
       continue;
     }
 
+    let pendingAssetId = prior?.assetId;
+    let pendingSha256 = prior?.sha256;
     try {
       options.onProgress?.({ index: index + 1, total: inventory.items.length, item, stage: "checking" });
 
@@ -491,6 +493,7 @@ export async function migrateLocalPortfolioInventory(
       const file = dataUrlToFile(item.dataUrl, item.name);
       const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
       const sha256 = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+      pendingSha256 = sha256;
       const existing = await metadata.findAssetBySha256(sha256);
 
       if (existing) {
@@ -518,6 +521,16 @@ export async function migrateLocalPortfolioInventory(
         continue;
       }
 
+      pendingAssetId = prior?.sha256 === sha256 && prior.assetId ? prior.assetId : crypto.randomUUID();
+      await saveLocalMigrationCheckpoint({
+        key: item.key,
+        source: item.source,
+        sourceId: item.sourceId,
+        status: "uploading",
+        assetId: pendingAssetId,
+        sha256,
+        sizeBytes: file.size,
+      });
       const uploaded = await uploadFileToPortfolioLibrary(file, (upload) => {
         options.onProgress?.({
           index: index + 1,
@@ -526,7 +539,7 @@ export async function migrateLocalPortfolioInventory(
           stage: upload.stage === "saving" ? "saving" : "uploading",
           upload,
         });
-      });
+      }, pendingAssetId);
 
       if (uploaded.status === "metadata-pending") {
         await saveLocalMigrationCheckpoint({
@@ -582,6 +595,8 @@ export async function migrateLocalPortfolioInventory(
           source: item.source,
           sourceId: item.sourceId,
           status: "failed",
+          assetId: pendingAssetId,
+          sha256: pendingSha256,
           sizeBytes: item.sizeBytes,
           error: message,
         });
