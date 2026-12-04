@@ -226,6 +226,10 @@ function isOwnedKey(userId: string, key: string): boolean {
   return key.split("/").every((part) => part.length > 0 && part !== "." && part !== "..");
 }
 
+function isAssetOriginalKey(userId: string, assetId: string, key: string): boolean {
+  return isOwnedKey(userId, key) && key.startsWith(`${userId}/assets/${assetId}/original/`);
+}
+
 export async function handleR2Request(request: Request, env?: unknown): Promise<Response> {
   const envObj = env && typeof env === "object" ? env as Env : undefined;
   if (!isAllowedOrigin(request, envObj)) return json({ ok: false, error: "Forbidden origin" }, 403);
@@ -264,7 +268,7 @@ export async function handleR2Request(request: Request, env?: unknown): Promise<
       const initiateUrl = await presign(cfg, "POST", key, 120, undefined, {}, { uploads: "" });
       const initiated = await fetch(initiateUrl, { method: "POST", signal: AbortSignal.timeout(15000) });
       const xml = await initiated.text().catch(() => "");
-      const uploadId = xml.match(/<UploadId>([\\s\\S]*?)<\\/UploadId>/i)?.[1];
+      const uploadId = xml.match(/<UploadId>([\s\S]*?)<\/UploadId>/i)?.[1];
       if (!initiated.ok || !uploadId) return json({ ok: false, error: "R2 could not initiate multipart upload.", providerStatus: initiated.status }, 502);
       return json({ ok: true, objectKey: key, uploadId, partSizeBytes: MULTIPART_PART_SIZE, expectedSizeBytes: data.sizeBytes });
     }
@@ -278,15 +282,15 @@ export async function handleR2Request(request: Request, env?: unknown): Promise<
     if (data.action === "completeMultipart") {
       if (!data.objectKey.startsWith(`${user.id}/assets/${data.assetId}/original/`)) return json({ ok: false, error: "Multipart key does not match the asset." }, 400);
       const ordered = [...data.parts].sort((a, b) => a.partNumber - b.partNumber);
-      if (ordered.some((part, index) => part.partNumber !== index + 1 || !/^[\\w+\\/=.-]+$/.test(part.etag.replace(/^\\"|\\"$/g, "")))) {
+      if (ordered.some((part, index) => part.partNumber !== index + 1 || !/^[\w+/=.-]+$/.test(part.etag.replace(/^"|"$/g, "")))) {
         return json({ ok: false, error: "Multipart parts must be contiguous and have valid ETags." }, 400);
       }
-      const partXml = ordered.map((part) => `<Part><PartNumber>${part.partNumber}</PartNumber><ETag>${part.etag.startsWith("\\\"") ? part.etag : `\\"${part.etag}\\"`}</ETag></Part>`).join("");
+      const partXml = ordered.map((part) => { const etag = part.etag.replace(/^"|"$/g, ""); return `<Part><PartNumber>${part.partNumber}</PartNumber><ETag>"${etag}"</ETag></Part>`; }).join("");
       const completeXml = `<?xml version="1.0" encoding="UTF-8"?><CompleteMultipartUpload>${partXml}</CompleteMultipartUpload>`;
       const completeUrl = await presign(cfg, "POST", data.objectKey, 120, undefined, {}, { uploadId: data.uploadId });
       const completed = await fetch(completeUrl, { method: "POST", headers: { "content-type": "application/xml" }, body: completeXml, signal: AbortSignal.timeout(30000) });
       const completeBody = await completed.text().catch(() => "");
-      if (!completed.ok || /<Error[\\s>]/i.test(completeBody)) return json({ ok: false, error: "R2 could not complete the multipart upload.", providerStatus: completed.status }, 502);
+      if (!completed.ok || /<Error[\s>]/i.test(completeBody)) return json({ ok: false, error: "R2 could not complete the multipart upload.", providerStatus: completed.status }, 502);
       const headUrl = await presign(cfg, "HEAD", data.objectKey, 60);
       const head = await fetch(headUrl, { method: "HEAD", signal: AbortSignal.timeout(10000) });
       if (!head.ok) return json({ ok: false, error: "Completed multipart object could not be verified.", providerStatus: head.status }, 502);
