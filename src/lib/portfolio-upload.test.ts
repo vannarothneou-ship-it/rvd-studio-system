@@ -135,6 +135,9 @@ describe("portfolio upload pipeline", () => {
     vi.stubGlobal("XMLHttpRequest", FakeMultipartXhr);
     const file = fakeLargeFile();
     const fingerprint = await createMultipartFileFingerprint(file);
+    const partSample = await file.slice(0, 16 * 1024 * 1024).arrayBuffer();
+    const partDigest = await crypto.subtle.digest("SHA-256", partSample);
+    const partSha256 = Array.from(new Uint8Array(partDigest), (byte) => byte.toString(16).padStart(2, "0")).join("");
     const resume: MultipartUploadCheckpoint = {
       assetId,
       objectKey: userId + "/assets/" + assetId + "/original/resume.psd",
@@ -144,8 +147,8 @@ describe("portfolio upload pipeline", () => {
       sizeBytes: file.size,
       fingerprint,
       completedParts: [
-        { partNumber: 1, etag: "saved-etag-1" },
-        { partNumber: 2, etag: "saved-etag-2" },
+        { partNumber: 1, etag: "saved-etag-1", sha256: partSha256 },
+        { partNumber: 2, etag: "saved-etag-2", sha256: partSha256 },
       ],
       createdAt: "2026-12-04T00:00:00.000Z",
     };
