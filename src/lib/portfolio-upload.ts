@@ -87,6 +87,7 @@ export async function isPortfolioCloudConfigured(): Promise<boolean> {
 export async function uploadFileToPortfolioLibrary(
   file: File,
   onProgress: (progress: PortfolioUploadProgress) => void,
+  stableAssetId?: string,
 ): Promise<PortfolioUploadResult> {
   if (file.size <= 0) throw new Error("The selected file is empty.");
   if (file.size > MAX_PORTFOLIO_FILE_BYTES) {
@@ -97,7 +98,7 @@ export async function uploadFileToPortfolioLibrary(
 
   const storage = new CloudflareR2Storage(async () => getSupabaseSession()?.accessToken ?? null);
   const metadataClient = new PortfolioMetadataClient(async () => getSupabaseSession()?.accessToken ?? null);
-  const assetId = crypto.randomUUID();
+  const assetId = stableAssetId || crypto.randomUUID();
   const mimeType = fileMimeType(file);
   const fileName = safeFileName(file.name);
   const sha256 = await sha256Hex(file);
