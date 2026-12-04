@@ -111,8 +111,8 @@ export class CloudflareR2Storage implements PortfolioObjectStorage {
     return {
       key: result.objectKey,
       sizeBytes: result.sizeBytes,
-      etag: result.etag,
-      contentType: result.contentType,
+      ...(result.etag !== undefined ? { etag: result.etag } : {}),
+      ...(result.contentType !== undefined ? { contentType: result.contentType } : {}),
     };
   }
 
@@ -161,8 +161,8 @@ export class CloudflareR2Storage implements PortfolioObjectStorage {
     return {
       key: result.key,
       sizeBytes: result.sizeBytes,
-      etag: result.etag,
-      contentType: result.contentType,
+      ...(result.etag !== undefined ? { etag: result.etag } : {}),
+      ...(result.contentType !== undefined ? { contentType: result.contentType } : {}),
     };
   }
 }
