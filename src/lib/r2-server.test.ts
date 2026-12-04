@@ -150,6 +150,79 @@ describe("portfolio R2 server", () => {
     expect((fetchSpy.mock.calls[1]?.[1]?.headers as Record<string, string>)["x-amz-copy-source"]).toContain("/rothvan-portfolio/");
   });
 
+  it("initiates multipart uploads only for authenticated supported assets", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: userId }), { status: 200 }))
+      .mockResolvedValueOnce(new Response("<InitiateMultipartUploadResult><UploadId>upload-token-123</UploadId></InitiateMultipartUploadResult>", { status: 200 }));
+    const response = await handleR2Request(request({
+      action: "initiateMultipart",
+      assetId: userId,
+      fileName: "large-design.psd",
+      contentType: "application/vnd.adobe.photoshop",
+      sizeBytes: 80 * 1024 * 1024,
+    }), env);
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      ok: true,
+      objectKey: `${userId}/assets/${userId}/original/large-design.psd`,
+      uploadId: "upload-token-123",
+      partSizeBytes: 16 * 1024 * 1024,
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(String(fetchSpy.mock.calls[1]?.[0])).toContain("uploads=");
+    expect(fetchSpy.mock.calls[1]?.[1]?.method).toBe("POST");
+  });
+
+  it("signs only parts for the authenticated asset namespace", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ id: userId }), { status: 200 }),
+    );
+    const response = await handleR2Request(request({
+      action: "signMultipartPart",
+      assetId: userId,
+      objectKey: `${userId}/assets/${userId}/original/large.psd`,
+      uploadId: "upload-token-123",
+      partNumber: 2,
+    }), env);
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body).toMatchObject({ ok: true, method: "PUT", partNumber: 2 });
+    expect(body.url).toContain("partNumber=2");
+    expect(body.url).toContain("uploadId=upload-token-123");
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects non-contiguous multipart parts before contacting R2", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ id: userId }), { status: 200 }),
+    );
+    const response = await handleR2Request(request({
+      action: "completeMultipart",
+      assetId: userId,
+      objectKey: `${userId}/assets/${userId}/original/large.psd`,
+      uploadId: "upload-token-123",
+      expectedSizeBytes: 80 * 1024 * 1024,
+      parts: [{ partNumber: 1, etag: "abc123" }, { partNumber: 3, etag: "def456" }],
+    }), env);
+    expect(response.status).toBe(400);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects multipart keys containing traversal segments", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ id: userId }), { status: 200 }),
+    );
+    const response = await handleR2Request(request({
+      action: "signMultipartPart",
+      assetId: userId,
+      objectKey: `${userId}/assets/${userId}/original/../../other-user/file.psd`,
+      uploadId: "upload-token-123",
+      partNumber: 1,
+    }), env);
+    expect(response.status).toBe(400);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
   it("rejects object keys containing traversal segments", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(JSON.stringify({ id: userId }), { status: 200 }));
     const response = await handleR2Request(request({
