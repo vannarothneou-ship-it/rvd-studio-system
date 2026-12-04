@@ -58,6 +58,7 @@ function cloudRecord(overrides: Partial<PortfolioDocumentRecord> = {}): Portfoli
     created_at: "2026-12-04T00:00:00.000Z",
     updated_at: "2026-12-04T00:00:00.000Z",
     document_data: documentData,
+    assets: [{ asset_id: assetId, role: "cover", caption: "", sort_order: 0 }],
     ...overrides,
   };
 }
