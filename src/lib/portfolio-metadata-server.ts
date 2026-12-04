@@ -43,7 +43,7 @@ const assetUpdateSchema = z.object({
 }).strict().refine((value) => Object.keys(value).length > 0, "At least one asset field is required.");
 
 const actionSchema = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("listAssets"), projectId: z.string().max(160).optional(), clientId: z.string().max(160).optional(), limit: z.number().int().min(1).max(100).default(50) }),
+  z.object({ action: z.literal("listAssets"), projectId: z.string().max(160).optional(), clientId: z.string().max(160).optional(), limit: z.number().int().min(1).max(100).default(50), offset: z.number().int().min(0).max(100000).default(0) }),
   z.object({ action: z.literal("createAsset"), asset: assetCreateSchema }),
   z.object({ action: z.literal("updateAsset"), id: uuid, patch: assetUpdateSchema }),
 ]);
@@ -163,7 +163,7 @@ export async function handlePortfolioMetadataRequest(request: Request, env?: unk
     let method = "GET";
     let body: string | undefined;
     if (parsed.data.action === "listAssets") {
-      const params = new URLSearchParams({ select: "*", user_id: "eq." + user.id, order: "uploaded_at.desc", limit: String(parsed.data.limit) });
+      const params = new URLSearchParams({ select: "*", user_id: "eq." + user.id, order: "uploaded_at.desc,id.desc", limit: String(parsed.data.limit), offset: String(parsed.data.offset) });
       if (parsed.data.projectId) params.set("project_id", "eq." + parsed.data.projectId);
       if (parsed.data.clientId) params.set("client_id", "eq." + parsed.data.clientId);
       url += "?" + params.toString();
