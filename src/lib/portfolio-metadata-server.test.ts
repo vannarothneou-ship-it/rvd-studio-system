@@ -51,6 +51,23 @@ describe("portfolio metadata API", () => {
     expect((options?.headers as Record<string, string>)["authorization"]).toBe("Bearer valid-user-token");
   });
 
+  it("applies a bounded offset to paginated asset listing", async () => {
+    const spy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: userId }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify([]), { status: 200 }));
+    const response = await handlePortfolioMetadataRequest(request({ action: "listAssets", limit: 100, offset: 200 }), env);
+    expect(response.status).toBe(200);
+    const [url] = spy.mock.calls[1]!;
+    expect(new URL(String(url)).searchParams.get("limit")).toBe("100");
+    expect(new URL(String(url)).searchParams.get("offset")).toBe("200");
+    expect(new URL(String(url)).searchParams.get("order")).toBe("uploaded_at.desc,id.desc");
+  });
+
+  it("rejects excessive pagination offsets", async () => {
+    const response = await handlePortfolioMetadataRequest(request({ action: "listAssets", offset: 100001 }), env);
+    expect(response.status).toBe(400);
+  });
+
   it("rejects R2 keys that do not match the authenticated user and asset", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(JSON.stringify({ id: userId }), { status: 200 }));
     const response = await handlePortfolioMetadataRequest(request({
