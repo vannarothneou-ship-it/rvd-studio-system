@@ -76,6 +76,9 @@ export function StudioLeftPanel({
   isLoadingCloudAssets = false,
   onLoadCloudAssets,
   onImportCloudAsset,
+  onMigrateLocalDeck,
+  isMigratingLocalDeck = false,
+  migrationProgress = null,
   onSelectPage,
   onAddBlankPage,
   onUploadFiles,
@@ -109,6 +112,9 @@ export function StudioLeftPanel({
   isLoadingCloudAssets?: boolean;
   onLoadCloudAssets?: () => void;
   onImportCloudAsset?: (asset: PortfolioAsset) => void;
+  onMigrateLocalDeck?: () => void;
+  isMigratingLocalDeck?: boolean;
+  migrationProgress?: { current: number; total: number; fileName: string; stage: string } | null;
   onSelectPage: (index: number) => void;
   onAddBlankPage: () => void;
   onUploadFiles: (files: FileList | File[]) => void;
@@ -229,6 +235,20 @@ export function StudioLeftPanel({
                 {showCloudAssets && <button type="button" onClick={onLoadCloudAssets} disabled={isLoadingCloudAssets} aria-label="Refresh cloud assets" className="grid h-[30px] w-[30px] place-items-center rounded-lg border border-border text-muted-foreground hover:text-foreground disabled:opacity-50"><RefreshCw className={cn("h-3.5 w-3.5", isLoadingCloudAssets && "animate-spin")} /></button>}
               </div>
             </div>
+            {!isProjectMode && onMigrateLocalDeck && (
+              <div className="space-y-1.5">
+                <button type="button" onClick={onMigrateLocalDeck} disabled={isMigratingLocalDeck} className="flex min-h-9 w-full items-center justify-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 text-xs font-medium text-foreground transition-colors hover:bg-primary/10 disabled:cursor-wait disabled:opacity-60">
+                  <FolderSync className={cn("h-3.5 w-3.5", isMigratingLocalDeck && "animate-pulse")} />
+                  {isMigratingLocalDeck ? "Migrating local deck…" : "Migrate local deck to cloud"}
+                </button>
+                {migrationProgress && isMigratingLocalDeck && (
+                  <p className="text-[0.65rem] text-muted-foreground">
+                    {migrationProgress.stage} · {migrationProgress.current}/{migrationProgress.total} · {migrationProgress.fileName}
+                  </p>
+                )}
+              </div>
+            )}
+
             {showCloudAssets && (
               <div className="max-h-56 space-y-1 overflow-y-auto">
                 {isLoadingCloudAssets ? <p className="p-2 text-xs text-muted-foreground">Loading cloud assets…</p> :
