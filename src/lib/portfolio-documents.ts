@@ -14,6 +14,7 @@ export type PortfolioDocumentSummary = {
 export type PortfolioDocumentRecord = PortfolioDocumentSummary & {
   user_id: string;
   document_data: Record<string, unknown>;
+  assets?: Array<{ asset_id: string; role: string; caption: string; sort_order: number }>;
 };
 
 export type DeckAssetRelationship = {
