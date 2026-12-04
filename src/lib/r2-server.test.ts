@@ -1,0 +1,136 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { handleR2Request } from "./r2-server";
+
+const userId = "550e8400-e29b-41d4-a716-446655440000";
+const env = {
+  SUPABASE_URL: "https://demo.supabase.co",
+  SUPABASE_ANON_KEY: "anon-demo-key",
+  R2_ACCOUNT_ID: "account-demo",
+  R2_ACCESS_KEY_ID: "access-demo",
+  R2_SECRET_ACCESS_KEY: "secret-demo",
+  R2_BUCKET_NAME: "rothvan-portfolio",
+  APP_URL: "https://rvd-studio-system.vercel.app",
+};
+
+function request(body?: unknown, authorization = "Bearer valid-user-token") {
+  return new Request("https://rvd-studio-system.vercel.app/api/portfolio-storage", {
+    method: body ? "POST" : "GET",
+    headers: {
+      host: "rvd-studio-system.vercel.app",
+      origin: "https://rvd-studio-system.vercel.app",
+      ...(body ? { "content-type": "application/json" } : {}),
+      ...(authorization ? { authorization } : {}),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+}
+
+describe("portfolio R2 server", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("reports an unconfigured provider without exposing credentials", async () => {
+    const response = await handleR2Request(request(), {});
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body).toMatchObject({ ok: true, configured: false, provider: "cloudflare-r2" });
+    expect(JSON.stringify(body)).not.toContain("R2_SECRET_ACCESS_KEY");
+  });
+
+  it("rejects cross-origin requests", async () => {
+    const response = await handleR2Request(
+      new Request("https://rvd-studio-system.vercel.app/api/portfolio-storage", {
+        method: "POST",
+        headers: { host: "rvd-studio-system.vercel.app", origin: "https://evil.example", "content-type": "application/json" },
+        body: JSON.stringify({ action: "createUpload" }),
+      }),
+      env,
+    );
+    expect(response.status).toBe(403);
+  });
+
+  it("requires a verified Supabase session before signing an upload", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const response = await handleR2Request(request({
+      action: "createUpload",
+      assetId: userId,
+      fileName: "logo.png",
+      contentType: "image/png",
+      sizeBytes: 1024,
+    }, ""), env);
+    expect(response.status).toBe(401);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("rejects unsupported file types before contacting object storage", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ id: userId }), { status: 200 }),
+    );
+    const response = await handleR2Request(request({
+      action: "createUpload",
+      assetId: userId,
+      fileName: "payload.exe",
+      contentType: "application/x-msdownload",
+      sizeBytes: 1024,
+    }), env);
+    expect(response.status).toBe(415);
+  });
+
+  it("creates a short-lived, user-scoped direct PUT URL without returning credentials", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ id: userId, email: "owner@example.test" }), { status: 200 }),
+    );
+    const response = await handleR2Request(request({
+      action: "createUpload",
+      assetId: userId,
+      fileName: "Brand Logo Final.png",
+      contentType: "image/png",
+      sizeBytes: 1024,
+      sha256: "a".repeat(64),
+    }), env);
+    expect(response.status).toBe(200);
+    const body = await response.json() as {
+      ok: boolean; objectKey: string; uploadUrl: string; method: string;
+      requiredHeaders: Record<string, string>; expiresInSeconds: number;
+    };
+    expect(body.ok).toBe(true);
+    expect(body.objectKey).toContain(`${userId}/assets/${userId}/original/`);
+    expect(body.uploadUrl).toContain("account-demo.r2.cloudflarestorage.com");
+    expect(body.uploadUrl).toContain("X-Amz-Signature=");
+    expect(body.method).toBe("PUT");
+    expect(body.requiredHeaders["Content-Type"]).toBe("image/png");
+    expect(body.expiresInSeconds).toBe(300);
+    expect(JSON.stringify(body)).not.toContain("secret-demo");
+  });
+
+  it("does not sign reads outside the authenticated user's object prefix", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ id: userId }), { status: 200 }),
+    );
+    const response = await handleR2Request(request({
+      action: "signRead",
+      objectKey: "another-user/assets/asset/original/file.png",
+    }), env);
+    expect(response.status).toBe(403);
+  });
+
+  it("verifies upload size with an authenticated provider HEAD request", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: userId }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(null, {
+        status: 200,
+        headers: { "content-length": "1024", etag: '"abc123"', "content-type": "image/png" },
+      }));
+    const response = await handleR2Request(request({
+      action: "completeUpload",
+      assetId: userId,
+      objectKey: `${userId}/assets/${userId}/original/logo.png`,
+      expectedSizeBytes: 1024,
+    }), env);
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      ok: true, verified: true, sizeBytes: 1024, etag: "abc123",
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(fetchSpy.mock.calls[1]?.[1]?.method).toBe("HEAD");
+  });
+});
