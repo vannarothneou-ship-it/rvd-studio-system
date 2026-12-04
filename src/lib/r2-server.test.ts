@@ -192,6 +192,50 @@ describe("portfolio R2 server", () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
+  it("completes multipart uploads and verifies the exact final object size", async () => {
+    const expectedSizeBytes = 80 * 1024 * 1024;
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: userId }), { status: 200 }))
+      .mockResolvedValueOnce(new Response("<CompleteMultipartUploadResult/>", { status: 200 }))
+      .mockResolvedValueOnce(new Response(null, {
+        status: 200,
+        headers: { "content-length": String(expectedSizeBytes), etag: '"multipart-final"', "content-type": "application/vnd.adobe.photoshop" },
+      }));
+    const response = await handleR2Request(request({
+      action: "completeMultipart",
+      assetId: userId,
+      objectKey: `${userId}/assets/${userId}/original/large.psd`,
+      uploadId: "upload-token-123",
+      expectedSizeBytes,
+      parts: [1, 2, 3, 4, 5].map((partNumber) => ({ partNumber, etag: `part-etag-${partNumber}` })),
+    }), env);
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      ok: true, verified: true, sizeBytes: expectedSizeBytes, etag: "multipart-final",
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
+    expect(fetchSpy.mock.calls[1]?.[1]?.method).toBe("POST");
+    expect(String(fetchSpy.mock.calls[1]?.[1]?.body)).toContain('<ETag>"part-etag-1"</ETag>');
+    expect(fetchSpy.mock.calls[2]?.[1]?.method).toBe("HEAD");
+  });
+
+  it("aborts a multipart upload only inside the authenticated asset namespace", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: userId }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const response = await handleR2Request(request({
+      action: "abortMultipart",
+      assetId: userId,
+      objectKey: `${userId}/assets/${userId}/original/large.psd`,
+      uploadId: "upload-token-123",
+    }), env);
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({ ok: true, aborted: true });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(fetchSpy.mock.calls[1]?.[1]?.method).toBe("DELETE");
+    expect(String(fetchSpy.mock.calls[1]?.[0])).toContain("uploadId=upload-token-123");
+  });
+
   it("rejects non-contiguous multipart parts before contacting R2", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       new Response(JSON.stringify({ id: userId }), { status: 200 }),
