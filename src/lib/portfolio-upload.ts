@@ -27,7 +27,19 @@ function safeFileName(name: string): string {
 }
 
 function fileMimeType(file: File): string {
-  return file.type.trim().toLowerCase() || "application/octet-stream";
+  if (file.type.trim()) return file.type.trim().toLowerCase();
+  const extension = file.name.split(".").pop()?.toLowerCase();
+  const byExtension: Record<string, string> = {
+    ai: "application/illustrator",
+    eps: "application/postscript",
+    psd: "application/vnd.adobe.photoshop",
+    pdf: "application/pdf",
+    dxf: "application/octet-stream",
+    dwg: "application/octet-stream",
+    cad: "application/octet-stream",
+    zip: "application/zip",
+  };
+  return (extension && byExtension[extension]) || "application/octet-stream";
 }
 
 function uploadWithProgress(
@@ -81,26 +93,41 @@ export async function uploadFileToPortfolioLibrary(
   const fileName = safeFileName(file.name);
   onProgress({ fileName: file.name, loaded: 0, total: file.size, percent: 0, stage: "authorizing" });
 
-  const authorization = await storage.createUpload({
-    assetId,
-    fileName,
-    contentType: mimeType,
-    sizeBytes: file.size,
-  });
-
-  onProgress({ fileName: file.name, loaded: 0, total: file.size, percent: 0, stage: "uploading" });
-  await uploadWithProgress(
-    authorization.uploadUrl,
-    authorization.requiredHeaders,
-    file,
-    (loaded, total) => onProgress({
-      fileName: file.name,
-      loaded,
-      total,
-      percent: total > 0 ? Math.min(100, Math.round((loaded / total) * 100)) : 0,
-      stage: "uploading",
-    }),
-  );
+  let authorization: Awaited<ReturnType<typeof storage.createUpload>> | null = null;
+  let uploadError: unknown = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    authorization = await storage.createUpload({
+      assetId,
+      fileName,
+      contentType: mimeType,
+      sizeBytes: file.size,
+    });
+    onProgress({ fileName: file.name, loaded: 0, total: file.size, percent: 0, stage: "uploading" });
+    try {
+      await uploadWithProgress(
+        authorization.uploadUrl,
+        authorization.requiredHeaders,
+        file,
+        (loaded, total) => onProgress({
+          fileName: file.name,
+          loaded,
+          total,
+          percent: total > 0 ? Math.min(100, Math.round((loaded / total) * 100)) : 0,
+          stage: "uploading",
+        }),
+      );
+      uploadError = null;
+      break;
+    } catch (error) {
+      uploadError = error;
+      if (attempt === 0) {
+        onProgress({ fileName: file.name, loaded: 0, total: file.size, percent: 0, stage: "authorizing" });
+      }
+    }
+  }
+  if (uploadError || !authorization) {
+    throw uploadError instanceof Error ? uploadError : new Error("Upload failed after retry.");
+  }
 
   onProgress({ fileName: file.name, loaded: file.size, total: file.size, percent: 100, stage: "verifying" });
   const verified = await storage.verifyUpload({
