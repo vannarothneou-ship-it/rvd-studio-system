@@ -241,8 +241,8 @@ export async function buildCaseStudyStudioSnapshot(options: {
 }> {
   const { item, existingDoc, mediaList, db } = options;
   const resolvedUrlMap = new Map<string, string>();
-  const cloudAssetIdByMediaId = new Map(
-    mediaList.filter((media) => media.cloudAssetId).map((media) => [media.id, media.cloudAssetId!]),
+  const cloudAssetIdByMediaId = new Map<string, string>(
+    mediaList.filter((media) => media.cloudAssetId).map((media): [string, string] => [media.id, media.cloudAssetId!]),
   );
   const lib: PortfolioImageAsset[] = [];
 
@@ -285,8 +285,16 @@ export async function buildCaseStudyStudioSnapshot(options: {
     const savedLibById = new Map((saved.lib ?? []).map((a) => [a.id, a]));
     const mergedLib: PortfolioImageAsset[] = [...lib];
     for (const asset of saved.lib ?? []) {
-      if (!mergedLib.some((x) => x.id === asset.id || x.src === asset.src)) {
+      const existingIndex = mergedLib.findIndex((x) => x.id === asset.id || (asset.src && x.src === asset.src));
+      if (existingIndex < 0) {
         mergedLib.push(asset);
+      } else {
+        const current = mergedLib[existingIndex]!;
+        mergedLib[existingIndex] = {
+          ...asset,
+          ...current,
+          cloudAssetId: current.cloudAssetId || asset.cloudAssetId,
+        };
       }
     }
     const mergedUrlById = new Map(mergedLib.map((a) => [a.id, a.src]));
@@ -524,8 +532,8 @@ export function prepareCloudCaseStudyDocument(
   documentData: Record<string, unknown>;
   assets: Array<{ assetId: string; role: "cover" | "hero" | "gallery"; caption: string }>;
 } | null {
-  const cloudAssetIdBySrc = new Map(
-    snapshot.lib.filter((asset) => asset.cloudAssetId && asset.src).map((asset) => [asset.src, asset.cloudAssetId!]),
+  const cloudAssetIdBySrc = new Map<string, string>(
+    snapshot.lib.filter((asset) => asset.cloudAssetId && asset.src).map((asset): [string, string] => [asset.src, asset.cloudAssetId!]),
   );
   const relationships = new Map<string, { assetId: string; role: "cover" | "hero" | "gallery"; caption: string }>();
   let hasLocalOnlyMedia = false;
