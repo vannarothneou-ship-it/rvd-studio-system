@@ -78,3 +78,16 @@ Portfolio Studio now uses the R2 upload pipeline when the owner has an active in
 The toolbar shows per-file upload progress. Direct PUT uploads retry once with a fresh signed URL. If R2 verification succeeds but the metadata API is unavailable, the metadata payload is retained in a local retry queue (no access token is stored there) and the toolbar offers a metadata retry action. Metadata inserts use the stable asset UUID as an idempotency key, so retrying an uncertain request does not create duplicate records.
 
 The R2 original upload supports files up to 250 MiB. The current local editor processing path remains capped at 15 MiB; larger files can be preserved in the cloud library but are not attached to the current canvas/editor session. R2 must be configured and the Supabase migration applied for this cloud workflow to activate. Without those prerequisites, the existing local workflow remains available.
+
+
+## Implementation status (Phase E — Cloud Portfolio Library interface)
+
+A dedicated **Cloud Library** view is now available under Portfolio, alongside Summary, Gallery, and Deck Studio. It reads the authenticated owner's asset metadata through the existing metadata API and provides:
+- Search across title, original filename, description, design notes, industry, extension, and MIME type.
+- Filters for file type, client, project, visibility, and publication status.
+- Asset count, image count, and total original storage size.
+- Per-asset detail editor for title, description, design notes, industry, project year, linked client/project, visibility, permission status, publication status, and featured state.
+- Short-lived signed URL access for private image previews and original downloads. Existing thumbnail/preview object keys are preferred when present; the original is used as a fallback.
+- Explicit empty/loading/error feedback. This UI does not delete objects or publish anything automatically.
+
+The current list API is capped at 100 most-recent assets per request; search and filters are applied client-side to that loaded set. Pagination, taxonomy/tag management, server-generated thumbnails, and bulk actions remain future work. Preview access requires the R2 object and valid signed-read configuration. Permission status is surfaced prominently: changing visibility does not itself make an asset public, and users should only mark rights as approved after confirming authorization.
