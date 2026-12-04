@@ -44,7 +44,12 @@ export interface PortfolioObjectStorage {
 }
 
 export type PortfolioStorageStatus = {
+  /** R2 account, bucket, and access credentials are present and syntactically valid. */
   configured: boolean;
+  /** Supabase URL and anon key are present; this does not validate the project or session. */
+  supabaseConfigured: boolean;
+  /** Both R2 and Supabase environment configuration values are present. */
+  ready: boolean;
   provider: "cloudflare-r2";
   maxSingleUploadBytes: number;
   signedUrlTtlSeconds: number;
