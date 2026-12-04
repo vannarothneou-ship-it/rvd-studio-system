@@ -705,6 +705,7 @@ export interface CaseStudyDoc {
   studioSnapshot?: unknown;
   /** Stable UUID for the cloud portfolio document; `id` remains the legacy local key. */
   cloudDocumentId?: string;
+  cloudDocumentVersion?: number;
   updatedAt: string;
 }
 
