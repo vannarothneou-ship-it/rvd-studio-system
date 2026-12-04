@@ -367,7 +367,7 @@ export function dataUrlToFile(dataUrl: string, name: string): File {
   const parsed = parseDataUrl(dataUrl);
   if (!parsed) throw new Error("The local migration source is not a valid data URL.");
   const bytes = dataUrlToBytes(dataUrl);
-  return new File([bytes.buffer], name, { type: parsed.mimeType });
+  return new File([bytes.buffer as ArrayBuffer], name, { type: parsed.mimeType });
 }
 
 
