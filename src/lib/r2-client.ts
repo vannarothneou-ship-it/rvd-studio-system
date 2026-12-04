@@ -122,7 +122,7 @@ export class CloudflareR2Storage implements PortfolioObjectStorage {
     contentType: string;
     sizeBytes: number;
   }): Promise<{ objectKey: string; uploadId: string; partSizeBytes: number }> {
-    return this.request({
+    return this.request<{ objectKey: string; uploadId: string; partSizeBytes: number }>({
       action: "initiateMultipart",
       ...input,
     });
@@ -134,7 +134,7 @@ export class CloudflareR2Storage implements PortfolioObjectStorage {
     uploadId: string;
     partNumber: number;
   }): Promise<{ url: string; method: "PUT" }> {
-    return this.request({
+    return this.request<{ url: string; method: "PUT" }>({
       action: "signMultipartPart",
       ...input,
     });
