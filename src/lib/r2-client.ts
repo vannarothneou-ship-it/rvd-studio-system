@@ -87,7 +87,7 @@ export class CloudflareR2Storage implements PortfolioObjectStorage {
       method: input.authorization.method,
       headers: input.authorization.requiredHeaders,
       body: input.file,
-      signal: input.signal,
+      ...(input.signal ? { signal: input.signal } : {}),
     });
     if (!response.ok) {
       throw new R2StorageError(
@@ -138,9 +138,8 @@ export class CloudflareR2Storage implements PortfolioObjectStorage {
 
   async headObject(key: string): Promise<StorageObjectMetadata> {
     const url = await this.request<{ url: string }>({
-      action: "signRead",
+      action: "signHead",
       objectKey: key,
-      expiresInSeconds: 60,
     });
     const response = await this.fetcher(url.url, { method: "HEAD" });
     if (!response.ok) throw new R2StorageError("Could not read object metadata.", response.status);
