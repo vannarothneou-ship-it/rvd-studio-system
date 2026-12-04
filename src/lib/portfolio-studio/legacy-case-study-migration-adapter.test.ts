@@ -199,7 +199,7 @@ describe("migrateLegacyCaseStudyToCloud", () => {
 
     expect(result.state).toBe("already-migrated");
     expect(state.documents.saveCaseStudy).not.toHaveBeenCalled();
-    expect(state.documents.getCaseStudy).not.toHaveBeenCalled();
+    expect(state.documents.getCaseStudy).toHaveBeenCalledWith(documentId);
   });
 
   it("refuses a document owned by a different account", async () => {
