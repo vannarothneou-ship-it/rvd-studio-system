@@ -89,6 +89,7 @@ import {
   hydrateProjectSnapshot,
   loadPortfolioStudioState,
   parsePortfolioProjectJson,
+  readImageFileAsDataUrl,
   renderBlurredBackgroundDataUrl,
   savePortfolioStudioState,
 } from "@/lib/portfolio-studio/persistence";
