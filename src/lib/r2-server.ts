@@ -240,7 +240,7 @@ export async function handleR2Request(request: Request, env?: unknown): Promise<
       });
     }
 
-    if (!isOwnedKey(user.id, data.objectKey)) return json({ ok: false, error: "Object is outside the authenticated user's storage namespace." }, 403);
+    if ("objectKey" in data && !isOwnedKey(user.id, data.objectKey)) return json({ ok: false, error: "Object key is invalid or outside the authenticated user storage namespace." }, 403);
 
     if (data.action === "completeUpload") {
       if (!data.objectKey.startsWith(`${user.id}/assets/${data.assetId}/original/`)) {
