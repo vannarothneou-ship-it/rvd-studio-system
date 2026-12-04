@@ -151,7 +151,18 @@ export class CloudflareR2Storage implements PortfolioObjectStorage {
     };
   }
 
-  async copyObject(_sourceKey: string, _destinationKey: string): Promise<StorageObjectMetadata> {
-    throw new R2StorageError("Server-side copy is not available in this storage API version.", 501);
+  async copyObject(sourceKey: string, destinationKey: string): Promise<StorageObjectMetadata> {
+    const result = await this.request<{
+      key: string;
+      sizeBytes: number;
+      etag?: string | null;
+      contentType?: string | null;
+    }>({ action: "copyObject", sourceKey, destinationKey });
+    return {
+      key: result.key,
+      sizeBytes: result.sizeBytes,
+      etag: result.etag,
+      contentType: result.contentType,
+    };
   }
 }
