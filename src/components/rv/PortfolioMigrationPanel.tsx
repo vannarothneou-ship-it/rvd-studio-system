@@ -5,7 +5,8 @@ import type { DB } from "@/lib/domain/types";
 import { formatBytes } from "@/lib/media-store";
 import {
   inventoryLocalPortfolioMedia,
-  migrateLocalPortfolioInventory,\n  linkLocalPortfolioMigrationAsset,
+  migrateLocalPortfolioInventory,
+  linkLocalPortfolioMigrationAsset,
   type LocalMigrationInventory,
   type LocalMigrationProgress,
   type LocalMigrationResult,
@@ -58,7 +59,8 @@ export function PortfolioMigrationPanel({ db }: { db: DB }) {
     try {
       const summary = await migrateLocalPortfolioInventory(inventory, {
         signal: abortController.signal,
-        onProgress: setProgress,\n        onVerified: linkLocalPortfolioMigrationAsset,
+        onProgress: setProgress,
+        onVerified: linkLocalPortfolioMigrationAsset,
       });
       setResult(summary);
       if (summary.failed === 0 && summary.metadataPending === 0) {
