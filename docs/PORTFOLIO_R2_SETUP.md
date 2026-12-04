@@ -55,3 +55,8 @@ Call `GET /api/portfolio-storage` from the application. It reports `configured: 
 ## 5. Deletion safety
 
 The current endpoint can issue a short-lived DELETE URL only for a key inside the authenticated user's asset/deck namespace. The UI must require explicit confirmation and must not invoke object deletion when removing a deck, collection, or case study. Source originals and derivatives must be deleted independently.
+
+
+## 6. Portfolio metadata prerequisite
+
+Apply `supabase/migrations/20261204_0001_portfolio_library.sql` before calling `POST /api/portfolio-metadata`. The endpoint supports listing, creating, and updating asset metadata. It uses the authenticated user's JWT for PostgREST requests rather than a service-role key, preserving the database owner-only RLS policy. The client implementation is in `src/lib/portfolio-metadata.ts`; UI integration and legacy IndexedDB migration are separate follow-up steps.
