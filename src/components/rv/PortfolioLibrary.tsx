@@ -10,6 +10,7 @@ import {
   type UpdatePortfolioAssetInput,
 } from "@/lib/portfolio-metadata";
 import { CloudflareR2Storage } from "@/lib/r2-client";
+import { useDB } from "@/lib/store";
 
 const metadataClient = () => new PortfolioMetadataClient(async () => getSupabaseSession()?.accessToken ?? null);
 const storageClient = () => new CloudflareR2Storage(async () => getSupabaseSession()?.accessToken ?? null);
@@ -35,6 +36,7 @@ function dateLabel(value: string): string {
 }
 
 export function PortfolioLibrary() {
+  const db = useDB((state) => state);
   const [assets, setAssets] = useState<PortfolioAsset[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -42,6 +44,8 @@ export function PortfolioLibrary() {
   const [visibilityFilter, setVisibilityFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [kindFilter, setKindFilter] = useState("all");
+  const [clientFilter, setClientFilter] = useState("all");
+  const [projectFilter, setProjectFilter] = useState("all");
   const [selected, setSelected] = useState<PortfolioAsset | null>(null);
   const [saving, setSaving] = useState(false);
   const [signedUrls, setSignedUrls] = useState<Record<string, string>>({});
@@ -75,9 +79,11 @@ export function PortfolioLibrary() {
       const matchesStatus = statusFilter === "all" || asset.publication_status === statusFilter;
       const kind = assetKind(asset);
       const matchesKind = kindFilter === "all" || kind === kindFilter;
-      return matchesTerm && matchesVisibility && matchesStatus && matchesKind;
+      const matchesClient = clientFilter === "all" || asset.client_id === clientFilter;
+      const matchesProject = projectFilter === "all" || asset.project_id === projectFilter;
+      return matchesTerm && matchesVisibility && matchesStatus && matchesKind && matchesClient && matchesProject;
     });
-  }, [assets, query, visibilityFilter, statusFilter, kindFilter]);
+  }, [assets, query, visibilityFilter, statusFilter, kindFilter, clientFilter, projectFilter]);
 
   const requestPreview = useCallback(async (asset: PortfolioAsset) => {
     if (!asset.original_key || signedUrls[asset.id]) return;
@@ -160,6 +166,8 @@ export function PortfolioLibrary() {
             <select aria-label="Filter by file type" className="field h-10 min-w-[110px]" value={kindFilter} onChange={(event) => setKindFilter(event.target.value)}>
               <option value="all">All files</option><option value="image">Images</option><option value="pdf">PDFs</option><option value="file">Other files</option>
             </select>
+            <select aria-label="Filter by client" className="field h-10 min-w-[125px]" value={clientFilter} onChange={(event) => setClientFilter(event.target.value)}><option value="all">All clients</option>{db.clients.map((client) => <option key={client.id} value={client.id}>{client.name}</option>)}</select>
+            <select aria-label="Filter by project" className="field h-10 min-w-[125px]" value={projectFilter} onChange={(event) => setProjectFilter(event.target.value)}><option value="all">All projects</option>{db.projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select>
             <select aria-label="Filter by visibility" className="field h-10 min-w-[125px]" value={visibilityFilter} onChange={(event) => setVisibilityFilter(event.target.value)}>
               <option value="all">All visibility</option><option value="private">Private</option><option value="portfolio">Portfolio</option><option value="client-specific">Client-specific</option>
             </select>
@@ -188,7 +196,7 @@ export function PortfolioLibrary() {
         <div className="rounded-xl border border-dashed border-border px-5 py-12 text-center">
           <Filter className="mx-auto h-6 w-6 text-muted-foreground" />
           <p className="mt-2 text-sm font-medium">No assets match these filters</p>
-          <button type="button" className="mt-2 text-sm font-medium text-primary underline-offset-4 hover:underline" onClick={() => { setQuery(""); setVisibilityFilter("all"); setStatusFilter("all"); setKindFilter("all"); }}>Clear filters</button>
+          <button type="button" className="mt-2 text-sm font-medium text-primary underline-offset-4 hover:underline" onClick={() => { setQuery(""); setVisibilityFilter("all"); setStatusFilter("all"); setKindFilter("all"); setClientFilter("all"); setProjectFilter("all"); }}>Clear filters</button>
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
@@ -221,6 +229,8 @@ export function PortfolioLibrary() {
               asset={selected}
               previewUrl={signedUrls[selected.id] ?? null}
               previewLoading={loadingPreview === selected.id}
+              clients={db.clients}
+              projects={db.projects}
               saving={saving}
               onClose={() => setSelected(null)}
               onSave={saveSelected}
@@ -234,11 +244,13 @@ export function PortfolioLibrary() {
 }
 
 function AssetDetails({
-  asset, previewUrl, previewLoading, saving, onClose, onSave, onDownload,
+  asset, previewUrl, previewLoading, clients, projects, saving, onClose, onSave, onDownload,
 }: {
   asset: PortfolioAsset;
   previewUrl: string | null;
   previewLoading: boolean;
+  clients: Array<{ id: string; name: string }>;
+  projects: Array<{ id: string; name: string }>;
   saving: boolean;
   onClose: () => void;
   onSave: (patch: UpdatePortfolioAssetInput) => Promise<void>;
@@ -295,8 +307,8 @@ function AssetDetails({
             <label className="block space-y-1"><span className="text-xs font-medium">Project year</span><input className="field h-10 w-full" inputMode="numeric" value={projectYear} onChange={(event) => setProjectYear(event.target.value)} placeholder="2026" /></label>
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <label className="block space-y-1"><span className="text-xs font-medium">Client ID (optional)</span><input className="field h-10 w-full" value={clientId} onChange={(event) => setClientId(event.target.value)} maxLength={160} placeholder="Link to client record" /></label>
-            <label className="block space-y-1"><span className="text-xs font-medium">Project ID (optional)</span><input className="field h-10 w-full" value={projectId} onChange={(event) => setProjectId(event.target.value)} maxLength={160} placeholder="Link to project record" /></label>
+            <label className="block space-y-1"><span className="text-xs font-medium">Client</span><select className="field h-10 w-full" value={clientId} onChange={(event) => setClientId(event.target.value)}><option value="">No client linked</option>{clients.map((client) => <option key={client.id} value={client.id}>{client.name}</option>)}</select></label>
+            <label className="block space-y-1"><span className="text-xs font-medium">Project</span><select className="field h-10 w-full" value={projectId} onChange={(event) => setProjectId(event.target.value)}><option value="">No project linked</option>{projects.filter((project) => !clientId || project.clientId === clientId).map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <label className="block space-y-1"><span className="text-xs font-medium">Visibility</span><select className="field h-10 w-full" value={visibility} onChange={(event) => setVisibility(event.target.value as typeof visibility)}><option value="private">Private</option><option value="portfolio">Portfolio</option><option value="client-specific">Client-specific</option></select></label>
