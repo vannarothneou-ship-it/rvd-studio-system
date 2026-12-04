@@ -40,7 +40,7 @@ const assetUpdateSchema = z.object({
   projectYear: z.number().int().min(1900).max(2200).nullable().optional(),
   projectId: z.string().max(160).nullable().optional(),
   clientId: z.string().max(160).nullable().optional(),
-}).strict();
+}).strict().refine((value) => Object.keys(value).length > 0, "At least one asset field is required.");
 
 const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("listAssets"), projectId: z.string().max(160).optional(), clientId: z.string().max(160).optional(), limit: z.number().int().min(1).max(100).default(50) }),
@@ -100,6 +100,26 @@ function toDatabasePatch(input: z.infer<typeof assetUpdateSchema>) {
   return Object.fromEntries(Object.entries(input).map(([key, value]) => [map[key], value]));
 }
 
+async function readLimitedText(request: Request): Promise<string | null> {
+  const reader = request.body?.getReader();
+  if (!reader) return "";
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_BODY_BYTES) { await reader.cancel(); return null; }
+      chunks.push(value);
+    }
+  } finally { reader.releaseLock(); }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return new TextDecoder().decode(bytes);
+}
+
 export async function handlePortfolioMetadataRequest(request: Request, env?: unknown): Promise<Response> {
   const envObj = env && typeof env === "object" ? env as Record<string, unknown> : undefined;
   if (!isAllowedOrigin(request, envObj)) return reply({ ok: false, error: "Forbidden origin." }, 403);
@@ -114,8 +134,8 @@ export async function handlePortfolioMetadataRequest(request: Request, env?: unk
 
   let raw: unknown;
   try {
-    const text = await request.text();
-    if (new TextEncoder().encode(text).byteLength > MAX_BODY_BYTES) return reply({ ok: false, error: "Request body is too large." }, 413);
+    const text = await readLimitedText(request);
+    if (text === null) return reply({ ok: false, error: "Request body is too large." }, 413);
     raw = JSON.parse(text);
   } catch {
     return reply({ ok: false, error: "Invalid JSON request." }, 400);
