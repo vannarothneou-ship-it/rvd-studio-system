@@ -62,7 +62,9 @@ import {
   uploadFileToPortfolioLibrary,
   type PortfolioUploadProgress,
 } from "@/lib/portfolio-upload";
-import type { CreatePortfolioAssetInput } from "@/lib/portfolio-metadata";
+import { PortfolioMetadataClient, type CreatePortfolioAssetInput, type PortfolioAsset } from "@/lib/portfolio-metadata";
+import { CloudflareR2Storage } from "@/lib/r2-client";
+import { getSupabaseSession } from "@/lib/supabase-adapter";
 import {
   buildCaseStudyStudioSnapshot,
   buildSocialCaptionFromSnapshot,
@@ -287,6 +289,8 @@ export function PortfolioStudio({
   const [exportBusy, setExportBusy] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [pullingMedia, setPullingMedia] = useState(false);
+  const [cloudAssets, setCloudAssets] = useState<PortfolioAsset[]>([]);
+  const [loadingCloudAssets, setLoadingCloudAssets] = useState(false);
   const [popover, setPopover] = useState<ActivePopover | null>(null);
   const [copiedCaption, setCopiedCaption] = useState(false);
 
@@ -865,6 +869,73 @@ export function PortfolioStudio({
     return () => window.removeEventListener("paste", onPaste);
   }, [previewOpen, exportModalOpen, ingestFiles]);
 
+  const handleLoadCloudAssets = async () => {
+    setLoadingCloudAssets(true);
+    try {
+      const client = new PortfolioMetadataClient(async () => getSupabaseSession()?.accessToken ?? null);
+      const assets = await client.listAssets({ limit: 100, offset: 0 });
+      setCloudAssets(assets.filter((asset) =>
+        asset.storage_provider === "r2" &&
+        Boolean(asset.original_key) &&
+        /^image\/(png|jpeg|webp|gif|avif)$/i.test(asset.mime_type),
+      ));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not load cloud images.");
+    } finally {
+      setLoadingCloudAssets(false);
+    }
+  };
+
+  const handleImportCloudAsset = async (asset: PortfolioAsset) => {
+    if (snapshot.lib.some((item) => item.cloudAssetId === asset.id)) {
+      toast.info("This cloud asset is already in the studio library.");
+      return;
+    }
+    try {
+      const storage = new CloudflareR2Storage(async () => getSupabaseSession()?.accessToken ?? null);
+      const signedUrl = await storage.getSignedReadUrl(asset.thumbnail_key || asset.preview_key || asset.original_key!, 300);
+      const response = await fetch(signedUrl);
+      if (!response.ok) throw new Error("Could not download the cloud preview.");
+      const blob = await response.blob();
+      const file = new File([blob], asset.original_name, { type: blob.type || asset.mime_type });
+      const preview = await readImageFileAsDataUrl(file);
+      if (!preview) throw new Error("Could not prepare a lightweight editor preview for this image.");
+      const image: PortfolioImageAsset = {
+        id: "cloud-" + asset.id,
+        cloudAssetId: asset.id,
+        src: preview,
+        label: asset.title || asset.original_name,
+        source: "upload",
+      };
+      setSnapshot((prev) => {
+        let targetId = selectedBlockId;
+        const selected = targetId ? prev.pages.flatMap((page) => page.blocks).find((block) => block.id === targetId) : null;
+        if (!selected || selected.k !== "img") {
+          targetId = prev.pages.flatMap((page) => page.blocks).find((block) => block.k === "img" && !block.src)?.id ?? null;
+        }
+        if (!targetId) {
+          toast.info("Cloud image added to the library. Select an image frame to place it.");
+          return { ...prev, lib: [...prev.lib, image] };
+        }
+        setSelectedBlockId(targetId);
+        setRightTab("selected");
+        return {
+          ...prev,
+          lib: [...prev.lib, image],
+          pages: prev.pages.map((page) => ({
+            ...page,
+            blocks: page.blocks.map((block) => block.id === targetId
+              ? { ...block, src: image.src, cloudAssetId: asset.id }
+              : block),
+          })),
+        };
+      });
+      toast.success("Cloud image added to Deck Studio.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not import cloud image.");
+    }
+  };
+
   const handlePullStudioMedia = async () => {
     setPullingMedia(true);
     try {
@@ -919,7 +990,7 @@ export function PortfolioStudio({
         pages: prev.pages.map((p) => ({
           ...p,
           blocks: p.blocks.map((b) =>
-            b.id === targetId ? { ...b, src: asset.src } : b,
+            b.id === targetId ? { ...b, src: asset.src, cloudAssetId: asset.cloudAssetId } : b,
           ),
         })),
       };
@@ -2101,6 +2172,10 @@ export function PortfolioStudio({
             customTemplates={snapshot.ct}
             info={snapshot.info}
             isPullingStudioMedia={pullingMedia}
+            cloudAssets={cloudAssets}
+            isLoadingCloudAssets={loadingCloudAssets}
+            onLoadCloudAssets={() => void handleLoadCloudAssets()}
+            onImportCloudAsset={(asset) => void handleImportCloudAsset(asset)}
             onSelectPage={handleSelectPage}
             onAddBlankPage={handleAddBlankPage}
             onUploadFiles={(files) => void ingestFiles(files)}
