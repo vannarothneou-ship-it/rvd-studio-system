@@ -43,6 +43,7 @@ export async function runLegacyCaseStudyMigration(options: {
   const candidates = options.entries.filter((entry) => entry.status === "ready");
   let failedKey: string | null = null;
   let errorMessage: string | null = null;
+  let checkpointUpdatedAt = options.checkpoint.updatedAt;
 
   for (const entry of options.entries) {
     if (entry.status === "already-synced") {
@@ -75,6 +76,7 @@ export async function runLegacyCaseStudyMigration(options: {
         updatedAt: new Date().toISOString(),
       };
       await options.saveCheckpoint(nextCheckpoint);
+      checkpointUpdatedAt = nextCheckpoint.updatedAt;
       completed.add(entry.key);
       outcomes.push({
         status: "migrated",
@@ -99,7 +101,7 @@ export async function runLegacyCaseStudyMigration(options: {
     checkpoint: {
       version: 1,
       completedKeys: [...completed],
-      updatedAt: options.checkpoint.updatedAt,
+      updatedAt: checkpointUpdatedAt,
     },
     outcomes,
     failedKey,
