@@ -81,6 +81,38 @@ function uploadWithProgress(
 
 const MULTIPART_THRESHOLD_BYTES = 64 * 1024 * 1024;
 const MULTIPART_CONCURRENCY = 3;
+const FINGERPRINT_SAMPLE_BYTES = 64 * 1024;
+
+export type MultipartUploadCheckpoint = {
+  assetId: string;
+  objectKey: string;
+  uploadId: string;
+  partSizeBytes: number;
+  fileName: string;
+  sizeBytes: number;
+  fingerprint: string;
+  completedParts: Array<{ partNumber: number; etag: string }>;
+  createdAt: string;
+};
+
+export type MultipartUploadOptions = {
+  resume?: MultipartUploadCheckpoint;
+  onCheckpoint?: (checkpoint: MultipartUploadCheckpoint) => void | Promise<void>;
+};
+
+/** Stable bounded fingerprint: metadata plus the first and last 64 KiB. */
+export async function createMultipartFileFingerprint(file: File): Promise<string> {
+  const first = file.slice(0, Math.min(FINGERPRINT_SAMPLE_BYTES, file.size));
+  const lastStart = Math.max(first.size, file.size - FINGERPRINT_SAMPLE_BYTES);
+  const last = file.slice(lastStart, file.size);
+  const prefix = new TextEncoder().encode([file.name, file.type, String(file.size)].join("\\0"));
+  const sample = new Uint8Array(prefix.byteLength + first.size + last.size);
+  sample.set(prefix, 0);
+  sample.set(new Uint8Array(await first.arrayBuffer()), prefix.byteLength);
+  sample.set(new Uint8Array(await last.arrayBuffer()), prefix.byteLength + first.size);
+  const digest = await crypto.subtle.digest("SHA-256", sample);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
 
 function uploadMultipartPart(
   url: string,
@@ -111,12 +143,25 @@ function uploadMultipartPart(
 
 async function uploadMultipartParts(
   storage: CloudflareR2Storage,
-  input: { assetId: string; objectKey: string; uploadId: string; file: File; partSizeBytes: number },
+  input: {
+    assetId: string;
+    objectKey: string;
+    uploadId: string;
+    file: File;
+    partSizeBytes: number;
+    completedParts: Array<{ partNumber: number; etag: string }>;
+    onPartComplete: (part: { partNumber: number; etag: string }) => Promise<void>;
+  },
   onProgress: (loaded: number) => void,
 ): Promise<Array<{ partNumber: number; etag: string }>> {
   const count = Math.ceil(input.file.size / input.partSizeBytes);
   const loadedByPart = new Array<number>(count).fill(0);
   const completed = new Array<{ partNumber: number; etag: string }>(count);
+  for (const part of input.completedParts) {
+    completed[part.partNumber - 1] = part;
+    const start = (part.partNumber - 1) * input.partSizeBytes;
+    loadedByPart[part.partNumber - 1] = Math.min(input.partSizeBytes, input.file.size - start);
+  }
   let nextPart = 0;
   const report = () => onProgress(loadedByPart.reduce((sum, value) => sum + value, 0));
 
@@ -125,6 +170,7 @@ async function uploadMultipartParts(
       const index = nextPart++;
       if (index >= count) return;
       const partNumber = index + 1;
+      if (completed[index]) continue;
       const start = index * input.partSizeBytes;
       const end = Math.min(input.file.size, start + input.partSizeBytes);
       const blob = input.file.slice(start, end);
@@ -145,6 +191,7 @@ async function uploadMultipartParts(
           });
           loadedByPart[index] = blob.size;
           completed[index] = { partNumber, etag };
+          await input.onPartComplete(completed[index]!);
           report();
           lastError = null;
           break;
@@ -163,7 +210,7 @@ async function uploadMultipartParts(
   );
   const failed = results.find((result): result is PromiseRejectedResult => result.status === "rejected");
   if (failed) throw failed.reason;
-  return completed;
+  return completed.filter((part): part is { partNumber: number; etag: string } => Boolean(part));
 }
 
 
@@ -182,6 +229,7 @@ export async function uploadFileToPortfolioLibrary(
   file: File,
   onProgress: (progress: PortfolioUploadProgress) => void,
   stableAssetId?: string,
+  multipartOptions: MultipartUploadOptions = {},
 ): Promise<PortfolioUploadResult> {
   if (file.size <= 0) throw new Error("The selected file is empty.");
   if (file.size > MAX_PORTFOLIO_FILE_BYTES) {
@@ -201,19 +249,82 @@ export async function uploadFileToPortfolioLibrary(
   let verified: { key: string; sizeBytes: number; etag?: string | null; contentType?: string | null };
 
   if (file.size >= MULTIPART_THRESHOLD_BYTES) {
-    const multipart = await storage.initiateMultipart({
-      assetId,
-      fileName,
-      contentType: mimeType,
-      sizeBytes: file.size,
-    });
+    const fingerprint = await createMultipartFileFingerprint(file);
+    const saved = multipartOptions.resume;
+    const resumeMatches = saved
+      && saved.assetId === assetId
+      && saved.fileName === file.name
+      && saved.sizeBytes === file.size
+      && saved.fingerprint === fingerprint
+      && saved.partSizeBytes >= 5 * 1024 * 1024
+      && saved.partSizeBytes <= 5 * 1024 * 1024 * 1024;
+    let multipart = resumeMatches
+      ? {
+          objectKey: saved.objectKey,
+          uploadId: saved.uploadId,
+          partSizeBytes: saved.partSizeBytes,
+        }
+      : null;
+
+    if (saved && !resumeMatches) {
+      await storage.abortMultipart({
+        assetId: saved.assetId,
+        objectKey: saved.objectKey,
+        uploadId: saved.uploadId,
+      }).catch(() => undefined);
+    }
+    if (!multipart) {
+      multipart = await storage.initiateMultipart({
+        assetId,
+        fileName,
+        contentType: mimeType,
+        sizeBytes: file.size,
+      });
+    }
+
+    const partCount = Math.ceil(file.size / multipart.partSizeBytes);
+    const completedParts = resumeMatches
+      ? saved.completedParts.filter((part) =>
+          Number.isInteger(part.partNumber)
+          && part.partNumber >= 1
+          && part.partNumber <= partCount
+          && typeof part.etag === "string"
+          && part.etag.length > 0,
+        )
+      : [];
+    let checkpointChain = Promise.resolve();
+    const persistCheckpoint = (parts: Array<{ partNumber: number; etag: string }>) => {
+      if (!multipartOptions.onCheckpoint) return Promise.resolve();
+      const checkpoint: MultipartUploadCheckpoint = {
+        assetId,
+        objectKey: multipart!.objectKey,
+        uploadId: multipart!.uploadId,
+        partSizeBytes: multipart!.partSizeBytes,
+        fileName: file.name,
+        sizeBytes: file.size,
+        fingerprint,
+        completedParts: [...parts].sort((a, b) => a.partNumber - b.partNumber),
+        createdAt: resumeMatches ? saved.createdAt : new Date().toISOString(),
+      };
+      checkpointChain = checkpointChain.then(() => multipartOptions.onCheckpoint!(checkpoint));
+      return checkpointChain;
+    };
+
     try {
+      await persistCheckpoint(completedParts);
       const parts = await uploadMultipartParts(storage, {
         assetId,
         objectKey: multipart.objectKey,
         uploadId: multipart.uploadId,
         file,
         partSizeBytes: multipart.partSizeBytes,
+        completedParts,
+        onPartComplete: async (part) => {
+          const existingIndex = completedParts.findIndex((entry) => entry.partNumber === part.partNumber);
+          if (existingIndex >= 0) completedParts[existingIndex] = part;
+          else completedParts.push(part);
+          await persistCheckpoint(completedParts);
+        },
       }, (loaded) => onProgress({
         fileName: file.name,
         loaded,
@@ -230,11 +341,15 @@ export async function uploadFileToPortfolioLibrary(
         parts,
       });
     } catch (error) {
-      await storage.abortMultipart({
-        assetId,
-        objectKey: multipart.objectKey,
-        uploadId: multipart.uploadId,
-      }).catch(() => undefined);
+      // Keep the multipart session and completed-part journal for a later resume.
+      // For callers without a durable journal, abort to avoid abandoned sessions.
+      if (!multipartOptions.onCheckpoint) {
+        await storage.abortMultipart({
+          assetId,
+          objectKey: multipart.objectKey,
+          uploadId: multipart.uploadId,
+        }).catch(() => undefined);
+      }
       throw error;
     }
   } else {
