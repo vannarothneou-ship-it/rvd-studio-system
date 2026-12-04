@@ -6,7 +6,7 @@ The application now exposes an authenticated server endpoint at `/api/portfolio-
 
 Create a Cloudflare R2 bucket (suggested name: `rothvan-portfolio`). Keep public access disabled. Use a dedicated R2 API token with Object Read & Write permissions scoped to this bucket.
 
-Configure these server-side environment variables in Vercel (Production, Preview, and Development as appropriate):
+Configure these server-side environment variables in the runtime that executes the app. **You do not need to deploy to Vercel to prepare or test this integration.** For local development, place them in the repository-root `.env.local` file (keep it untracked); the existing Vite dev API adapter passes local process environment variables to the server handlers. For a hosted environment, use that host's private server-environment settings. Vercel is only one possible host configuration:
 
 - `R2_ACCOUNT_ID`
 - `R2_ACCESS_KEY_ID`
@@ -16,6 +16,28 @@ Configure these server-side environment variables in Vercel (Production, Preview
 - `R2_SIGNED_URL_TTL_SECONDS` (optional; server clamps this to 30–900 seconds)
 
 Keep all credentials server-side. Do not use a `VITE_` prefix and do not commit actual values.
+
+## 1A. Local development without a deployment
+
+Before testing uploads locally, also configure these server-side Supabase values in `.env.local`:
+
+- `SUPABASE_URL`
+- `SUPABASE_ANON_KEY`
+
+These are required to validate the signed-in Supabase user and to write portfolio metadata under that user's RLS policy. Use the same Supabase project that contains the app's existing owner account. Do not add a service-role key for this workflow.
+
+Recommended local sequence:
+
+1. Create the private R2 bucket and a bucket-scoped Object Read & Write token.
+2. Add the Supabase and R2 variables above to the ignored `.env.local` file. Never commit it or paste secret values into chat.
+3. Apply `supabase/migrations/20261204_0001_portfolio_library.sql` to the intended Supabase project using the Supabase SQL editor or your established migration workflow. Review the target project before applying; this is a schema change.
+4. Add the local development origin (normally `http://localhost:3000`) to the bucket CORS AllowedOrigins list, alongside only the exact origins you control.
+5. Run `npm run dev` and sign into the app with the Supabase owner account.
+6. Open `GET http://localhost:3000/api/portfolio-storage`. A response with `configured: true` confirms that the required R2 variables are present, but does not validate token permissions, CORS, or object operations.
+7. Use the Portfolio Studio upload flow for a small test file first. Confirm upload completion, R2 HEAD verification, and the corresponding `rv_portfolio_assets` metadata row before testing a large multipart file.
+8. For the multipart test, use a non-sensitive disposable file larger than 64 MiB. Confirm part ETags are exposed by CORS, complete-object verification succeeds, and metadata is saved. Then test interruption/resume with a reselected matching source file.
+
+Do not use a production portfolio original as a test file. Do not delete local IndexedDB data during these tests. A successful local test does not require a Vercel deployment and does not consume Vercel deployment storage.
 
 ## 2. Configure bucket CORS
 
