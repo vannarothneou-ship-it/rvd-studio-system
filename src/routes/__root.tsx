@@ -187,6 +187,10 @@ function RootComponent() {
     void import("@/lib/repository")
       .then(async ({ ledgerRepository }) => {
         if (cancelled) return;
+        const { restoreSupabaseSession, createSupabaseRepositoryAdapter } = await import("@/lib/supabase-adapter");
+        const session = await restoreSupabaseSession();
+        if (cancelled) return;
+        ledgerRepository.setSyncAdapter(session ? createSupabaseRepositoryAdapter() : null);
         const snapshot = await ledgerRepository.initialize();
         if (cancelled) return;
 

@@ -29,6 +29,7 @@ const supabaseActionSchema = z.discriminatedUnion("action", [
     email: z.string().trim().email().max(254),
     password: z.string().min(6).max(256),
   }),
+  z.object({ action: z.literal("restoreSession") }),
   z.object({
     action: z.literal("refreshSession"),
     refreshToken: z.string().min(10).max(4096),
@@ -224,6 +225,54 @@ export function sanitizeAttachmentObjectPath(
   return `${cleanUser}/${cleanFile}`;
 }
 
+const SESSION_COOKIE = "rv_supabase_refresh";
+const SESSION_COOKIE_MAX_AGE = 60 * 60 * 24 * 60;
+
+function readRefreshCookie(request: Request): string | null {
+  const cookieHeader = request.headers.get("cookie") || "";
+  for (const part of cookieHeader.split(";")) {
+    const [rawName, ...rawValue] = part.trim().split("=");
+    if (rawName === SESSION_COOKIE) {
+      const value = rawValue.join("=");
+      try { return decodeURIComponent(value) || null; } catch { return null; }
+    }
+  }
+  return null;
+}
+
+function sessionCookie(refreshToken: string, request: Request): string {
+  const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
+  return `${SESSION_COOKIE}=${encodeURIComponent(refreshToken)}; Path=/api/supabase; HttpOnly; SameSite=Lax; Max-Age=${SESSION_COOKIE_MAX_AGE}${secure}`;
+}
+
+function clearSessionCookie(request: Request): string {
+  const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
+  return `${SESSION_COOKIE}=; Path=/api/supabase; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
+}
+
+async function refreshSupabaseSession(
+  cfg: SupabaseEnvConfig,
+  refreshToken: string,
+): Promise<{ accessToken: string; refreshToken: string; expiresIn: number; user: { id: string; email: string | null } } | null> {
+  const upstream = await fetch(`${cfg.url}/auth/v1/token?grant_type=refresh_token`, {
+    method: "POST",
+    headers: { apikey: cfg.anonKey, "content-type": "application/json" },
+    body: JSON.stringify({ refresh_token: refreshToken }),
+    signal: AbortSignal.timeout(8000),
+  });
+  const body = (await upstream.json().catch(() => ({}))) as {
+    access_token?: string; refresh_token?: string; expires_in?: number;
+    user?: { id?: string; email?: string };
+  };
+  if (!upstream.ok || !body.access_token || !body.user?.id) return null;
+  return {
+    accessToken: body.access_token,
+    refreshToken: body.refresh_token ?? refreshToken,
+    expiresIn: body.expires_in ?? 3600,
+    user: { id: body.user.id, email: body.user.email ?? null },
+  };
+}
+
 function extractBearerToken(request: Request): string | null {
   const auth = request.headers.get("authorization") || "";
   const match = auth.match(/^Bearer\s+([^\s]+)$/i);
@@ -409,14 +458,10 @@ export async function handleSupabaseRequest(
         ok: true,
         session: {
           accessToken: body.access_token,
-          refreshToken: body.refresh_token ?? "",
           expiresIn: body.expires_in ?? 3600,
-          user: {
-            id: body.user.id,
-            email: body.user.email ?? reqData.email,
-          },
+          user: { id: body.user.id, email: body.user.email ?? reqData.email },
         },
-      });
+      }, 200, { "set-cookie": sessionCookie(body.refresh_token ?? "", request) });
     }
 
     if (reqData.action === "signUp") {
@@ -454,7 +499,6 @@ export async function handleSupabaseRequest(
           body.access_token && body.user?.id
             ? {
                 accessToken: body.access_token,
-                refreshToken: body.refresh_token ?? "",
                 expiresIn: body.expires_in ?? 3600,
                 user: {
                   id: body.user.id,
@@ -462,7 +506,19 @@ export async function handleSupabaseRequest(
                 },
               }
             : null,
-      });
+      }, 200, body.refresh_token ? { "set-cookie": sessionCookie(body.refresh_token, request) } : undefined);
+    }
+
+    if (reqData.action === "restoreSession") {
+      const refreshToken = readRefreshCookie(request);
+      if (!refreshToken) {
+        return jsonReply({ ok: true, session: null }, 200, { "set-cookie": clearSessionCookie(request) });
+      }
+      const session = await refreshSupabaseSession(cfg, refreshToken);
+      if (!session) {
+        return jsonReply({ ok: true, session: null }, 200, { "set-cookie": clearSessionCookie(request) });
+      }
+      return jsonReply({ ok: true, session: { accessToken: session.accessToken, expiresIn: session.expiresIn, user: session.user } }, 200, { "set-cookie": sessionCookie(session.refreshToken, request) });
     }
 
     if (reqData.action === "refreshSession") {
@@ -504,24 +560,24 @@ export async function handleSupabaseRequest(
       });
     }
 
+    if (reqData.action === "signOut") {
+      const token = extractBearerToken(request);
+      if (token) {
+        await fetch(`${cfg.url}/auth/v1/logout`, { method: "POST", headers: { apikey: cfg.anonKey, authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(5000) }).catch(() => undefined);
+      }
+      const refreshToken = readRefreshCookie(request);
+      if (refreshToken) {
+        await fetch(`${cfg.url}/auth/v1/logout`, { method: "POST", headers: { apikey: cfg.anonKey, "content-type": "application/json" }, body: JSON.stringify({ refresh_token: refreshToken }), signal: AbortSignal.timeout(5000) }).catch(() => undefined);
+      }
+      return jsonReply({ ok: true }, 200, { "set-cookie": clearSessionCookie(request) });
+    }
+
     const token = extractBearerToken(request);
     if (!token) {
       return jsonReply(
         { ok: false, error: "Authentication token required." },
         401,
       );
-    }
-
-    if (reqData.action === "signOut") {
-      await fetch(`${cfg.url}/auth/v1/logout`, {
-        method: "POST",
-        headers: {
-          apikey: cfg.anonKey,
-          authorization: `Bearer ${token}`,
-        },
-        signal: AbortSignal.timeout(5000),
-      }).catch(() => undefined);
-      return jsonReply({ ok: true });
     }
 
     const user = await verifyAuthenticatedUser(cfg, token);

@@ -96,6 +96,40 @@ describe("supabase-server proxy", () => {
     expect(res.status).toBe(401);
   });
 
+  it("restores a session from an HttpOnly refresh cookie and rotates the cookie", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({
+        access_token: "fresh-access-token",
+        refresh_token: "rotated-refresh-token",
+        expires_in: 3600,
+        user: { id: "550e8400-e29b-41d4-a716-446655440000", email: "owner@example.com" },
+      }), { status: 200, headers: { "content-type": "application/json" } }),
+    );
+    const res = await handleSupabaseRequest(
+      new Request("https://rvd-studio-system.vercel.app/api/supabase", {
+        method: "POST",
+        headers: {
+          "sec-fetch-site": "same-origin",
+          host: "rvd-studio-system.vercel.app",
+          cookie: "rv_supabase_refresh=old-refresh-token",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ action: "restoreSession" }),
+      }),
+      { SUPABASE_URL: "https://demo.supabase.co", SUPABASE_ANON_KEY: "anon-demo-key" },
+    );
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toMatchObject({
+      ok: true,
+      session: { accessToken: "fresh-access-token", user: { id: "550e8400-e29b-41d4-a716-446655440000" } },
+    });
+    const cookie = res.headers.get("set-cookie") || "";
+    expect(cookie).toContain("rv_supabase_refresh=rotated-refresh-token");
+    expect(cookie).toContain("HttpOnly");
+    expect(cookie).toContain("SameSite=Lax");
+    expect(cookie).toContain("Secure");
+  });
+
   it("sanitizes storage object paths and rejects traversal attempts", () => {
     const valid = sanitizeAttachmentObjectPath(
       "550e8400-e29b-41d4-a716-446655440000",
