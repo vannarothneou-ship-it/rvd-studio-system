@@ -61,6 +61,27 @@ export async function fetchSupabaseServerStatus(): Promise<SupabaseServerStatus>
   }
 }
 
+export async function restoreSupabaseSession(): Promise<SupabaseSession | null> {
+  try {
+    const res = await fetch("/api/supabase", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify({ action: "restoreSession" }),
+    });
+    const data = (await res.json()) as { ok?: boolean; session?: Omit<SupabaseSession, "refreshToken"> | null };
+    if (!res.ok || !data.ok || !data.session?.accessToken || !data.session.user?.id) {
+      setSupabaseSession(null);
+      return null;
+    }
+    const session: SupabaseSession = { ...data.session, refreshToken: "" };
+    setSupabaseSession(session);
+    return session;
+  } catch {
+    return null;
+  }
+}
+
 export async function signInSupabase(
   email: string,
   password: string,
@@ -130,14 +151,14 @@ export async function signUpSupabase(
 export async function signOutSupabase(): Promise<void> {
   const token = activeSession?.accessToken;
   setSupabaseSession(null);
-  if (!token) return;
   try {
     await fetch("/api/supabase", {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        authorization: `Bearer ${token}`,
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
       },
+      credentials: "same-origin",
       body: JSON.stringify({ action: "signOut" }),
     });
   } catch {
