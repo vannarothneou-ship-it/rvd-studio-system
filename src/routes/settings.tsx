@@ -919,7 +919,7 @@ function Page() {
                   </p>
                   {cloudSnapshotStatus.counts && (
                     <p className="mt-1 text-muted-foreground">
-                      Clients {cloudSnapshotStatus.counts.clients ?? 0} · Projects {cloudSnapshotStatus.counts.projects ?? 0} · Invoices {cloudSnapshotStatus.counts.invoices ?? 0} · Payments {cloudSnapshotStatus.counts.payments ?? 0} · Expenses {cloudSnapshotStatus.counts.expenses ?? 0}
+                      Clients {cloudSnapshotStatus.counts["clients"] ?? 0} · Projects {cloudSnapshotStatus.counts["projects"] ?? 0} · Invoices {cloudSnapshotStatus.counts["invoices"] ?? 0} · Payments {cloudSnapshotStatus.counts["payments"] ?? 0} · Expenses {cloudSnapshotStatus.counts["expenses"] ?? 0}
                     </p>
                   )}
                   <p className="mt-1 text-muted-foreground">
