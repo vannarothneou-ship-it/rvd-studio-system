@@ -237,6 +237,7 @@ function CommandDashboard() {
 
   const hideBalances = useUIStore((s) => s.privacyHidden);
   const globalScope = useUIStore((s) => s.scope);
+  const openQuickAdd = useUIStore((s) => s.openQuickAdd);
 
   const [cashRange, setCashRange] = useRememberedFilter<CashRange>(
     "home.cashRange",
@@ -847,6 +848,28 @@ function CommandDashboard() {
   return (
     <>
       <PageHeader title="Today" owner={db.settings.ownerName} />
+
+      <section className="mb-5 flex flex-col gap-3 rounded-2xl border border-primary/25 bg-card/90 p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:px-5">
+        <div className="flex min-w-0 items-start gap-3">
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary">
+            <Plus className="h-5 w-5" />
+          </span>
+          <div className="min-w-0">
+            <h2 className="text-sm font-semibold tracking-tight text-foreground">Smart Add</h2>
+            <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+              Type naturally — for example, <span className="font-medium text-foreground">coffee 1.65</span> — and review the details before saving.
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => openQuickAdd("expense")}
+          className="ios-tap inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-full bg-primary px-4 text-xs font-semibold text-primary-foreground transition-colors hover:bg-[var(--primary-hover,var(--primary))]"
+        >
+          <Plus className="h-4 w-4" />
+          Open Smart Add
+        </button>
+      </section>
 
       <TodayFocusCard
         db={db}
