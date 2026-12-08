@@ -50,6 +50,7 @@ const supabaseActionSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("pullSnapshot"),
   }),
+  z.object({ action: z.literal("inspectSnapshot") }),
   z.object({
     action: z.literal("uploadAttachment"),
     fileId: z
