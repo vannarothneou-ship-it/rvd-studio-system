@@ -147,6 +147,12 @@ function summarizeDiffAction(prev: DB, next: DB): ActivityLogRecord | null {
   return null;
 }
 
+export interface RepositoryPersistenceStatus {
+  state: "idle" | "saving" | "saved" | "failed";
+  lastSavedAt: string | null;
+  lastError: string | null;
+}
+
 export class RothVanRepository {
   private readonly dexieDb: RothVanLedgerDB;
   private syncAdapter: RepositorySyncAdapter | null = null;
@@ -155,6 +161,14 @@ export class RothVanRepository {
   private snapshotMutationQueue: Promise<void> = Promise.resolve();
   private changeListeners = new Set<(snapshot: DB) => void>();
   private queueListeners = new Set<(items: SyncQueueItem[]) => void>();
+  private persistenceListeners = new Set<() => void>();
+  private persistenceStatus: RepositoryPersistenceStatus = {
+    state: "idle",
+    lastSavedAt: null,
+    lastError: null,
+  };
+  private latestQueuedSnapshot: DB | null = null;
+  private persistRevision = 0;
   private syncQueueActive = false;
 
   private sinkAttached = false;
@@ -194,6 +208,18 @@ export class RothVanRepository {
   subscribeSyncQueue(listener: (items: SyncQueueItem[]) => void): () => void {
     this.queueListeners.add(listener);
     return () => this.queueListeners.delete(listener);
+  }
+
+  subscribePersistenceStatus = (listener: () => void) => {
+    this.persistenceListeners.add(listener);
+    return () => this.persistenceListeners.delete(listener);
+  };
+
+  getPersistenceStatus = () => this.persistenceStatus;
+
+  private updatePersistenceStatus(next: RepositoryPersistenceStatus) {
+    this.persistenceStatus = next;
+    this.persistenceListeners.forEach((listener) => listener());
   }
 
   private emit(snapshot: DB) {
@@ -292,10 +318,40 @@ export class RothVanRepository {
   }
 
   private enqueueWrite(snapshot: DB, logEntry?: ActivityLogRecord) {
+    this.latestQueuedSnapshot = snapshot;
+    const revision = ++this.persistRevision;
+    this.updatePersistenceStatus({
+      ...this.persistenceStatus,
+      state: "saving",
+      lastError: null,
+    });
+
     this.persistQueue = this.persistQueue
       .then(async () => {
-        const bundle = dbToNormalizedBundle(snapshot);
-        await writeBundleToDexie(this.dexieDb, snapshot, bundle);
+        try {
+          const bundle = dbToNormalizedBundle(snapshot);
+          await writeBundleToDexie(this.dexieDb, snapshot, bundle);
+          if (revision === this.persistRevision) {
+            this.updatePersistenceStatus({
+              state: "saved",
+              lastSavedAt: new Date().toISOString(),
+              lastError: null,
+            });
+          }
+        } catch (err) {
+          if (revision === this.persistRevision) {
+            this.updatePersistenceStatus({
+              ...this.persistenceStatus,
+              state: "failed",
+              lastError:
+                err instanceof Error
+                  ? err.message
+                  : "Could not save the local database.",
+            });
+          }
+          throw err;
+        }
+
         if (this.isSyncQueueActive()) {
           await this.enqueueSyncMutation({
             entity: (logEntry?.entity as SyncQueueEntity) || "snapshot",
@@ -311,6 +367,49 @@ export class RothVanRepository {
       .catch((err) => {
         console.warn("RothVan Dexie write warning:", err);
       });
+  }
+
+  async retryPersistence(): Promise<RepositoryPersistenceStatus> {
+    const snapshot = this.latestQueuedSnapshot;
+    if (!snapshot || this.persistenceStatus.state !== "failed") {
+      return this.persistenceStatus;
+    }
+
+    const revision = ++this.persistRevision;
+    this.updatePersistenceStatus({
+      ...this.persistenceStatus,
+      state: "saving",
+      lastError: null,
+    });
+
+    this.persistQueue = this.persistQueue.then(async () => {
+      try {
+        const bundle = dbToNormalizedBundle(snapshot);
+        await writeBundleToDexie(this.dexieDb, snapshot, bundle);
+        if (revision === this.persistRevision) {
+          this.updatePersistenceStatus({
+            state: "saved",
+            lastSavedAt: new Date().toISOString(),
+            lastError: null,
+          });
+        }
+      } catch (err) {
+        if (revision === this.persistRevision) {
+          this.updatePersistenceStatus({
+            ...this.persistenceStatus,
+            state: "failed",
+            lastError:
+              err instanceof Error
+                ? err.message
+                : "Could not save the local database.",
+          });
+        }
+        console.warn("RothVan Dexie retry warning:", err);
+      }
+    });
+
+    await this.persistQueue;
+    return this.persistenceStatus;
   }
 
   async waitForPendingWrites(): Promise<void> {

@@ -7,7 +7,7 @@ import {
   computeBackupStatus,
   type RepositorySyncAdapter,
 } from "./repository";
-import { SCHEMA_VERSION, emptyDB } from "./store";
+import { SCHEMA_VERSION, emptyDB, setDB } from "./store";
 
 describe("RothVanRepository over Dexie", () => {
   let dexieDb: RothVanLedgerDB;
@@ -209,6 +209,41 @@ describe("RothVanRepository over Dexie", () => {
     expect(computeBackupStatus(twoDaysAgo).needsBackupNudge).toBe(false);
   });
 
+
+  it("reports failed IndexedDB writes and retries the latest snapshot", async () => {
+    await repo.initialize();
+    const note = await repo.addNote({
+      title: "Before retry",
+      scope: "Studio",
+    });
+
+    const transactionSpy = vi
+      .spyOn(dexieDb, "transaction")
+      .mockRejectedValueOnce(new Error("IndexedDB temporarily unavailable"));
+
+    setDB((current) => ({
+      ...current,
+      notes: current.notes.map((item) =>
+        item.id === note.id ? { ...item, title: "Recovered after retry" } : item,
+      ),
+    }));
+
+    await repo.waitForPendingWrites();
+    expect(repo.getPersistenceStatus().state).toBe("failed");
+    expect(repo.getPersistenceStatus().lastError).toContain(
+      "IndexedDB temporarily unavailable",
+    );
+
+    transactionSpy.mockRestore();
+    const recovered = await repo.retryPersistence();
+
+    expect(recovered.state).toBe("saved");
+    expect(recovered.lastError).toBeNull();
+    const snapshot = await repo.getSnapshot();
+    expect(
+      snapshot.notes?.find((item) => item.id === note.id)?.title,
+    ).toBe("Recovered after retry");
+  });
 
   it("preserves concurrent note writes by applying each update to the latest snapshot", async () => {
     await repo.initialize();
