@@ -441,6 +441,18 @@ function ShellInner({ children }: { children: ReactNode }) {
               </span>
             </Link>
 
+            <Link
+              to="/settings"
+              aria-label="Open Settings"
+              title="Settings"
+              className={cn(
+                "ios-tap grid h-10 w-10 shrink-0 place-items-center rounded-full border border-border/70 text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground sm:hidden",
+                path.startsWith("/settings") && "border-primary/45 bg-primary/10 text-primary",
+              )}
+            >
+              <Settings className="h-4 w-4" />
+            </Link>
+
             {/* Global Scope Switch (Personal / All / Studio) */}
             <div
               role="group"
