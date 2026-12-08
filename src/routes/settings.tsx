@@ -50,6 +50,8 @@ import {
 import {
   createSupabaseRepositoryAdapter,
   fetchSupabaseServerStatus,
+  inspectCloudSnapshot,
+  type CloudSnapshotStatus,
   getSupabaseSession,
   signInSupabase,
   signOutSupabase,
@@ -160,6 +162,7 @@ function Page() {
   const [cloudPassword, setCloudPassword] = useState("");
   const [cloudBusy, setCloudBusy] = useState(false);
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
+  const [cloudSnapshotStatus, setCloudSnapshotStatus] = useState<CloudSnapshotStatus | null>(null);
   const [ownerToken, setOwnerTokenDraft] = useState(() => getOwnerToken());
 
   useEffect(() => {
@@ -359,6 +362,23 @@ function Page() {
           toast.success("Cloud sync account created and connected.");
         }
       }
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const handleInspectCloud = async () => {
+    setCloudBusy(true);
+    try {
+      const status = await inspectCloudSnapshot();
+      setCloudSnapshotStatus(status);
+      if (status.exists) {
+        toast.success("Cloud snapshot inspected. No data was changed.");
+      } else {
+        toast.info("No cloud snapshot exists for this account yet.");
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not inspect cloud snapshot.");
     } finally {
       setCloudBusy(false);
     }
@@ -830,6 +850,7 @@ function Page() {
         </div>
 
         {supabaseSession ? (
+          <>
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/75 bg-muted/25 p-3.5">
             <div className="min-w-0">
               <p className="text-sm font-semibold text-foreground">
@@ -837,11 +858,20 @@ function Page() {
                 {supabaseSession.user.email ?? supabaseSession.user.id}
               </p>
               <p className="text-xs text-muted-foreground">
-                Session stored in memory only · Bucket:{" "}
+                Refresh token secured in browser cookie · Bucket:{" "}
                 {supabaseStatus?.storageBucket ?? "rothvan-attachments"}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <Btn
+                type="button"
+                disabled={cloudBusy}
+                onClick={() => void handleInspectCloud()}
+                className="min-h-[44px] px-3 text-xs"
+              >
+                <Database className="h-3.5 w-3.5" />
+                Inspect Cloud
+              </Btn>
               <Btn
                 type="button"
                 variant="gold"
@@ -874,6 +904,36 @@ function Page() {
               </Btn>
             </div>
           </div>
+          {cloudSnapshotStatus && (
+            <div className="mt-3 rounded-xl border border-border/75 bg-muted/20 p-3 text-xs">
+              <p className="font-semibold text-foreground">
+                Cloud snapshot: {cloudSnapshotStatus.exists ? "Found" : "Not created"}
+              </p>
+              {cloudSnapshotStatus.exists ? (
+                <>
+                  <p className="mt-1 text-muted-foreground">
+                    Schema v{cloudSnapshotStatus.schemaVersion ?? "unknown"} · Updated{" "}
+                    {cloudSnapshotStatus.updatedAt
+                      ? new Date(cloudSnapshotStatus.updatedAt).toLocaleString()
+                      : "time unavailable"}
+                  </p>
+                  {cloudSnapshotStatus.counts && (
+                    <p className="mt-1 text-muted-foreground">
+                      Clients {cloudSnapshotStatus.counts.clients ?? 0} · Projects {cloudSnapshotStatus.counts.projects ?? 0} · Invoices {cloudSnapshotStatus.counts.invoices ?? 0} · Payments {cloudSnapshotStatus.counts.payments ?? 0} · Expenses {cloudSnapshotStatus.counts.expenses ?? 0}
+                    </p>
+                  )}
+                  <p className="mt-1 text-muted-foreground">
+                    Read-only check — no ledger records were downloaded or changed.
+                  </p>
+                </>
+              ) : (
+                <p className="mt-1 text-muted-foreground">
+                  No snapshot exists for this signed-in account. The local ledger remains unchanged.
+                </p>
+              )}
+            </div>
+          )}
+          </>
         ) : (
           <div className="grid grid-cols-1 gap-3 rounded-2xl border border-border/75 bg-muted/25 p-3.5 sm:grid-cols-3">
             <F label="Cloud account email">

@@ -50,6 +50,7 @@ const supabaseActionSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("pullSnapshot"),
   }),
+  z.object({ action: z.literal("inspectSnapshot") }),
   z.object({
     action: z.literal("uploadAttachment"),
     fileId: z
@@ -686,6 +687,65 @@ export async function handleSupabaseRequest(
         snapshot: first?.snapshot ?? null,
         schemaVersion: first?.schema_version ?? null,
         updatedAt: first?.updated_at ?? null,
+      });
+    }
+
+    if (reqData.action === "inspectSnapshot") {
+      const url = `${cfg.url}/rest/v1/rv_ledger_snapshots?user_id=eq.${encodeURIComponent(
+        user.id,
+      )}&select=snapshot,schema_version,updated_at&limit=1`;
+      const upstream = await fetch(url, {
+        method: "GET",
+        headers: {
+          apikey: cfg.anonKey,
+          authorization: `Bearer ${token}`,
+        },
+        signal: AbortSignal.timeout(10000),
+      });
+
+      if (!upstream.ok) {
+        return jsonReply(
+          { ok: false, error: "Failed to inspect cloud snapshot." },
+          upstream.status >= 400 && upstream.status < 500
+            ? upstream.status
+            : 502,
+        );
+      }
+
+      const rows = (await upstream.json().catch(() => [])) as Array<{
+        snapshot?: unknown;
+        schema_version?: number;
+        updated_at?: string;
+      }>;
+      const first = rows[0];
+      const snapshot =
+        first?.snapshot && typeof first.snapshot === "object" && !Array.isArray(first.snapshot)
+          ? (first.snapshot as Record<string, unknown>)
+          : null;
+      const arrayKeys = [
+        "clients", "services", "projects", "invoices", "payments",
+        "expenses", "personalIncome", "studioIncome", "transfers",
+        "workTasks", "reminders", "goals", "recurringEntries", "notes",
+        "events", "activityLog",
+      ];
+      const mapKeys = ["caseStudies", "categoryLimits", "mediaBlobs"];
+      const counts: Record<string, number> = {};
+      for (const key of arrayKeys) {
+        counts[key] = Array.isArray(snapshot?.[key]) ? (snapshot[key] as unknown[]).length : 0;
+      }
+      for (const key of mapKeys) {
+        const value = snapshot?.[key];
+        counts[key] =
+          value && typeof value === "object" && !Array.isArray(value)
+            ? Object.keys(value).length
+            : 0;
+      }
+      return jsonReply({
+        ok: true,
+        exists: Boolean(first),
+        schemaVersion: first?.schema_version ?? null,
+        updatedAt: first?.updated_at ?? null,
+        counts: first ? counts : null,
       });
     }
 
