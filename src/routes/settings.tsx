@@ -54,6 +54,7 @@ import {
   type CloudSnapshotStatus,
   getSupabaseSession,
   signInSupabase,
+  restoreSupabaseSession,
   signOutSupabase,
   signUpSupabase,
   subscribeSupabaseSession,
@@ -362,6 +363,27 @@ function Page() {
           toast.success("Cloud sync account created and connected.");
         }
       }
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const handleRestoreCloudSession = async () => {
+    setCloudBusy(true);
+    try {
+      const session = await restoreSupabaseSession();
+      if (!session) {
+        toast.info("No saved cloud session was found on this device. Sign in to RothVan once to connect it.");
+        return;
+      }
+      setSupabaseSessionState(session);
+      ledgerRepository.setSyncAdapter(createSupabaseRepositoryAdapter());
+      toast.success("Saved RothVan cloud session restored.");
+      const status = await inspectCloudSnapshot();
+      setCloudSnapshotStatus(status);
+      toast.success(status.exists ? "Cloud snapshot inspected. No data was changed." : "No cloud snapshot exists yet.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not restore the saved cloud session.");
     } finally {
       setCloudBusy(false);
     }
@@ -947,7 +969,25 @@ function Page() {
           )}
           </>
         ) : (
-          <div className="grid grid-cols-1 gap-3 rounded-2xl border border-border/75 bg-muted/25 p-3.5 sm:grid-cols-3">
+          <div className="space-y-3 rounded-2xl border border-border/75 bg-muted/25 p-3.5">
+            <div>
+              <p className="text-sm font-semibold text-foreground">Use saved RothVan cloud session</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                RothVan checks this device for its securely saved session automatically. You do not need to open the Supabase website. If the session is not available on this device, connect your RothVan account once below.
+              </p>
+            </div>
+            <Btn
+              type="button"
+              disabled={cloudBusy}
+              onClick={() => void handleRestoreCloudSession()}
+              className="min-h-[44px] w-full justify-center text-xs"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${cloudBusy ? "animate-spin" : ""}`} />
+              Restore saved cloud session &amp; inspect
+            </Btn>
+            <details className="rounded-xl border border-border/70 p-3">
+              <summary className="cursor-pointer text-xs font-semibold text-foreground">Connect this device for the first time</summary>
+              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
             <F label="Cloud account email">
               <input
                 type="email"
@@ -984,7 +1024,8 @@ function Page() {
               >
                 Create Account
               </Btn>
-            </div>
+              </div>
+            </details>
           </div>
         )}
       </Glass>
