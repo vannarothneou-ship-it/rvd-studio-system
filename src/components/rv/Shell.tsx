@@ -25,6 +25,7 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import {
@@ -39,6 +40,7 @@ import {
 import { BackToTop } from "@/components/rv/BackToTop";
 import { scrollToTop, startSafeViewTransition } from "@/lib/scroll";
 import { retryPersistDB, usePersistStatus } from "@/lib/store";
+import { ledgerRepository } from "@/lib/repository";
 import { useUIStore, type GlobalScope } from "@/lib/ui-store";
 import { cn } from "@/lib/utils";
 
@@ -132,6 +134,11 @@ function ShellInner({ children }: { children: ReactNode }) {
   const [quickAddMounted, setQuickAddMounted] = useState(false);
   const [notifMounted, setNotifMounted] = useState(false);
   const persistStatus = usePersistStatus();
+  const indexedDbPersistStatus = useSyncExternalStore(
+    ledgerRepository.subscribePersistenceStatus,
+    ledgerRepository.getPersistenceStatus,
+    ledgerRepository.getPersistenceStatus,
+  );
   const light = theme === "light";
 
   useEffect(() => {
@@ -593,6 +600,37 @@ function ShellInner({ children }: { children: ReactNode }) {
                 </Link>
               </div>
             </div>
+          )}
+          {indexedDbPersistStatus.state === "failed" && (
+            <div
+              role="alert"
+              className="no-print mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/45 bg-destructive/10 px-4 py-3 text-xs text-foreground"
+            >
+              <div className="flex min-w-0 items-start gap-2.5">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+                <div className="min-w-0">
+                  <p className="font-semibold text-destructive">
+                    IndexedDB save failed
+                  </p>
+                  <p className="mt-0.5 text-muted-foreground">
+                    {indexedDbPersistStatus.lastError ??
+                      "Your latest local database update could not be committed."}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void ledgerRepository.retryPersistence()}
+                className="inline-flex min-h-[36px] shrink-0 items-center rounded-full border border-border bg-card px-3.5 font-medium hover:bg-surface-2"
+              >
+                Retry IndexedDB Save
+              </button>
+            </div>
+          )}
+          {indexedDbPersistStatus.state === "saving" && (
+            <p className="no-print mb-3 text-[11px] text-muted-foreground" role="status">
+              Saving local database…
+            </p>
           )}
           {children}
         </main>
