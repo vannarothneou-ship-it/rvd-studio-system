@@ -1025,6 +1025,7 @@ function Page() {
                 Create Account
               </Btn>
               </div>
+              </div>
             </details>
           </div>
         )}
