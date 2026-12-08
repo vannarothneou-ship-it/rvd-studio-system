@@ -821,7 +821,7 @@ function Page() {
         </div>
       </Glass>
 
-      <Glass id="cloud-sync" className="mb-4 min-w-0 scroll-mt-20">
+      <Glass className="mb-4 min-w-0">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2.5">
             <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-primary/35 bg-primary/15 text-primary">
@@ -990,7 +990,7 @@ function Page() {
       </Glass>
 
       <Glass className="mb-4 min-w-0">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div id="cloud-sync" className="mb-3 flex flex-wrap items-center justify-between gap-2 scroll-mt-20">
           <div className="flex min-w-0 items-center gap-2.5">
             <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-primary/35 bg-primary/15 text-primary">
               <Bell className="h-4 w-4" />
