@@ -599,6 +599,18 @@ function Page() {
   return (
     <>
       <PageHeader title="Settings" owner={s.ownerName} />
+      <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-primary/25 bg-primary/5 px-3 py-2.5 sm:hidden">
+        <div className="min-w-0">
+          <p className="text-xs font-semibold text-foreground">Looking for Cloud Sync?</p>
+          <p className="text-[0.7rem] text-muted-foreground">Jump directly to your device sync status.</p>
+        </div>
+        <a
+          href="#cloud-sync"
+          className="inline-flex min-h-[38px] shrink-0 items-center rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground"
+        >
+          Cloud Sync
+        </a>
+      </div>
 
       <Glass className="mb-4 min-w-0 border-primary/25">
         <div className="mb-3 flex items-center justify-between gap-2">
@@ -809,7 +821,7 @@ function Page() {
         </div>
       </Glass>
 
-      <Glass className="mb-4 min-w-0">
+      <Glass id="cloud-sync" className="mb-4 min-w-0 scroll-mt-20">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2.5">
             <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-primary/35 bg-primary/15 text-primary">
