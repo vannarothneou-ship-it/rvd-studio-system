@@ -850,6 +850,7 @@ function Page() {
         </div>
 
         {supabaseSession ? (
+          <>
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/75 bg-muted/25 p-3.5">
             <div className="min-w-0">
               <p className="text-sm font-semibold text-foreground">
@@ -932,6 +933,7 @@ function Page() {
               )}
             </div>
           )}
+          </>
         ) : (
           <div className="grid grid-cols-1 gap-3 rounded-2xl border border-border/75 bg-muted/25 p-3.5 sm:grid-cols-3">
             <F label="Cloud account email">
