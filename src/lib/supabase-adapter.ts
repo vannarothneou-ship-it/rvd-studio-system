@@ -11,6 +11,13 @@ export interface SupabaseSession {
   };
 }
 
+export interface CloudSnapshotStatus {
+  exists: boolean;
+  schemaVersion: number | null;
+  updatedAt: string | null;
+  counts: Record<string, number> | null;
+}
+
 export interface SupabaseServerStatus {
   configured: boolean;
   storageBucket: string;
@@ -227,5 +234,37 @@ export function createSupabaseRepositoryAdapter(
       lastSeenUpdatedAt = data.updatedAt ?? null;
       return data.snapshot ?? null;
     },
+  };
+}
+
+export async function inspectCloudSnapshot(): Promise<CloudSnapshotStatus> {
+  const session = getSupabaseSession();
+  if (!session?.accessToken) {
+    throw new Error("Sign in to Cloud Sync before inspecting the cloud snapshot.");
+  }
+  const res = await fetch("/api/supabase", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${session.accessToken}`,
+    },
+    body: JSON.stringify({ action: "inspectSnapshot" }),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    exists?: boolean;
+    schemaVersion?: number | null;
+    updatedAt?: string | null;
+    counts?: Record<string, number> | null;
+    error?: string;
+  };
+  if (!res.ok || !data.ok) {
+    throw new Error(data.error || "Could not inspect cloud snapshot.");
+  }
+  return {
+    exists: Boolean(data.exists),
+    schemaVersion: data.schemaVersion ?? null,
+    updatedAt: data.updatedAt ?? null,
+    counts: data.counts ?? null,
   };
 }
