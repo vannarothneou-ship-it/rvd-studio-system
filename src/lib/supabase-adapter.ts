@@ -102,8 +102,9 @@ export async function signInSupabase(
     if (!res.ok || !data.ok || !data.session) {
       return { ok: false, error: data.error || "Sign-in failed." };
     }
-    setSupabaseSession(data.session);
-    return { ok: true, session: data.session };
+    const session: SupabaseSession = { ...data.session, refreshToken: "" };
+    setSupabaseSession(session);
+    return { ok: true, session };
   } catch {
     return { ok: false, error: "Network error reaching /api/supabase." };
   }
@@ -135,13 +136,12 @@ export async function signUpSupabase(
     if (!res.ok || !data.ok) {
       return { ok: false, error: data.error || "Sign-up failed." };
     }
-    if (data.session) {
-      setSupabaseSession(data.session);
-    }
+    const session = data.session ? { ...data.session, refreshToken: "" } : null;
+    if (session) setSupabaseSession(session);
     return {
       ok: true,
       needsEmailConfirmation: Boolean(data.needsEmailConfirmation),
-      session: data.session ?? null,
+      session,
     };
   } catch {
     return { ok: false, error: "Network error reaching /api/supabase." };
