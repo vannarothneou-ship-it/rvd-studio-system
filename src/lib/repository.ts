@@ -168,7 +168,6 @@ export class RothVanRepository {
     lastError: null,
   };
   private latestQueuedSnapshot: DB | null = null;
-  private latestQueuedLogEntry: ActivityLogRecord | undefined;
   private persistRevision = 0;
   private syncQueueActive = false;
 
@@ -320,7 +319,6 @@ export class RothVanRepository {
 
   private enqueueWrite(snapshot: DB, logEntry?: ActivityLogRecord) {
     this.latestQueuedSnapshot = snapshot;
-    this.latestQueuedLogEntry = logEntry;
     const revision = ++this.persistRevision;
     this.updatePersistenceStatus({
       ...this.persistenceStatus,
