@@ -620,12 +620,17 @@ export class RothVanRepository {
       mediaBlobs,
       uiPrefs,
     };
-    await this.markBackupCompleted(exportedAt);
     const attachmentCount = Object.keys(mediaBlobs).length;
     const missingAttachments = Math.max(
       0,
       new Set(mediaIds).size - attachmentCount,
     );
+    // Only a backup containing every referenced original attachment counts
+    // as a completed backup. Partial exports remain downloadable but keep the
+    // previous successful-backup timestamp so the reminder stays visible.
+    if (missingAttachments === 0) {
+      await this.markBackupCompleted(exportedAt);
+    }
     return { payload, attachmentCount, missingAttachments };
   }
 

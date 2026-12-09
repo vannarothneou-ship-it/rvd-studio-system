@@ -57,6 +57,45 @@ describe("RothVanRepository over Dexie", () => {
     await dexie2.delete();
   });
 
+  it("does not mark a backup complete when referenced original attachments are missing", async () => {
+    await repo.initialize();
+    const snapshot = await repo.getSnapshot();
+    await repo.saveSnapshot({
+      ...snapshot,
+      projects: [
+        ...snapshot.projects,
+        {
+          id: "project-missing-original",
+          code: "P-MISSING",
+          clientId: "",
+          serviceId: "",
+          name: "Missing original attachment test",
+          status: "active",
+          start: "",
+          due: "",
+          delivered: "",
+          quote: 0,
+          media: [
+            {
+              id: "missing-original-attachment",
+              name: "original.png",
+              mimeType: "image/png",
+              kind: "image",
+              size: 128,
+              createdAt: new Date().toISOString(),
+            },
+          ],
+        },
+      ],
+    });
+
+    const exported = await repo.exportBackupPayload();
+    expect(exported.missingAttachments).toBe(1);
+    const backupStatus = await repo.getBackupStatus();
+    expect(backupStatus.needsBackupNudge).toBe(true);
+    expect(backupStatus.daysSinceBackup).toBeNull();
+  });
+
   it("upgrades existing Dexie v1 IndexedDB to v2 without wiping data and backfills payments", async () => {
     const dbName = `rothvan-upgrade-test-${Math.random()}`;
     const v1 = new Dexie(dbName);

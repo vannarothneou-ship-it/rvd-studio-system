@@ -514,12 +514,13 @@ function Page() {
       await queryClient.invalidateQueries({
         queryKey: LEDGER_QUERY_KEYS.backupStatus,
       });
-      toast.success(
-        `Backup downloaded with ${attachmentCount} original attachments.`,
-      );
-      if (missingAttachments > 0) {
+      if (missingAttachments === 0) {
+        toast.success(
+          `Complete backup downloaded with ${attachmentCount} original attachments.`,
+        );
+      } else {
         toast.warning(
-          `${missingAttachments} original attachments were unavailable; thumbnails and records are still included.`,
+          `Partial backup downloaded: ${missingAttachments} original attachments were unavailable. Thumbnails and records are still included; this backup is not marked complete.`,
         );
       }
     } catch {
