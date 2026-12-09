@@ -131,6 +131,46 @@ describe("RothVanRepository over Dexie", () => {
     await upgraded.delete();
   });
 
+  it("recovers only abandoned syncing records before retrying the queue", async () => {
+    await repo.initialize();
+    const oldTime = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    const recentTime = new Date().toISOString();
+    await dexieDb.syncQueue.bulkPut([
+      {
+        id: "sq-abandoned",
+        entity: "snapshot",
+        entityId: "abandoned",
+        operation: "upsert",
+        status: "syncing",
+        attempts: 2,
+        createdAt: oldTime,
+        updatedAt: oldTime,
+      },
+      {
+        id: "sq-active",
+        entity: "snapshot",
+        entityId: "active",
+        operation: "upsert",
+        status: "syncing",
+        attempts: 1,
+        createdAt: recentTime,
+        updatedAt: recentTime,
+      },
+    ]);
+    repo.setSyncAdapter({
+      id: "supabase",
+      pushSnapshot: vi.fn().mockResolvedValue({ syncedAt: recentTime }),
+      pullSnapshot: vi.fn().mockResolvedValue(null),
+    });
+
+    const result = await repo.flushSyncQueue();
+    expect(result.flushed).toBe(1);
+    expect((await dexieDb.syncQueue.get("sq-abandoned"))?.status).toBe("synced");
+    expect((await dexieDb.syncQueue.get("sq-abandoned"))?.attempts).toBe(3);
+    expect((await dexieDb.syncQueue.get("sq-active"))?.status).toBe("syncing");
+    expect(await repo.getPendingSyncCount()).toBe(1);
+  });
+
   it("queues offline mutations in syncQueue, handles failed sync retries, and flushes cleanly", async () => {
     await repo.initialize();
     repo.setSyncQueueActive(true);
