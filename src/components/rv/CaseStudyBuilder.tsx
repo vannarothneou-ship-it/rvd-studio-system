@@ -1,4 +1,5 @@
-import { Portal } from "@/components/rv/ui";
+import { Portal, useOverlayFocus } from "@/components/rv/ui";
+import { useRef } from "react";
 import { PortfolioStudio } from "@/components/rv/portfolio-studio/PortfolioStudio";
 import type {
   CaseStudyBlock,
@@ -52,9 +53,14 @@ export function CaseStudyBuilder({
   onClose: () => void;
   onSave: (doc: CaseStudyDoc, updatedMedia: DesignMedia[]) => void;
 }) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useOverlayFocus(true, onClose, dialogRef);
+
   return (
     <Portal>
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label={`Case study studio · ${item.title}`}
