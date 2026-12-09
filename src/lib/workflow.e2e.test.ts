@@ -271,6 +271,7 @@ describe("natural language quick command & workflow e2e", () => {
       28,
     );
     inv.sent = true;
+    inv.issue = "2026-10-20"; // Keep issue date before the overdue due date.
     inv.due = "2026-11-18"; // Simulate overdue invoice to test alert queue & Quick Pay
     db = saveDocument(db, inv);
 
