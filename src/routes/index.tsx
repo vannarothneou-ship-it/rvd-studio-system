@@ -311,7 +311,14 @@ function CommandDashboard() {
         cashLens === "method" ? "method" : "category",
         "spending",
       ),
-    [db, cashRange, month, cashLens],
+    [
+      db.expenses,
+      db.personalIncome,
+      db.settings.khrRate,
+      cashRange,
+      month,
+      cashLens,
+    ],
   );
 
   const projectNames = useMemo(() => {
