@@ -3364,6 +3364,31 @@ function estimateDue(inv: Invoice, start: string): string {
 export function saveDocument(db: DB, document: Invoice): DB {
   const rate = safeKhrRate(db.settings.khrRate);
   const inv = { ...document, exchangeRate: document.exchangeRate ?? rate };
+  const previous = db.invoices.find((item) => item.id === inv.id);
+  for (const field of ["issue", "due"] as const) {
+    const value = inv[field];
+    const changed = !previous || value !== previous[field];
+    if (
+      changed &&
+      typeof value === "string" &&
+      value.trim() &&
+      sanitizeIsoDate(value, "") === ""
+    ) {
+      throw new Error(
+        `Document ${field === "issue" ? "issue" : "due"} date must be a valid calendar date.`,
+      );
+    }
+  }
+  const issueDate = sanitizeIsoDate(inv.issue, "");
+  const dueDate = sanitizeIsoDate(inv.due, "");
+  if (
+    (!previous || inv.issue !== previous.issue || inv.due !== previous.due) &&
+    issueDate &&
+    dueDate &&
+    dueDate < issueDate
+  ) {
+    throw new Error("Document due date cannot be earlier than its issue date.");
+  }
   if (!Number.isFinite(inv.exchangeRate) || (inv.exchangeRate ?? 0) <= 0) {
     throw new Error("Document exchange rate must be a finite amount greater than zero.");
   }
@@ -3380,7 +3405,6 @@ export function saveDocument(db: DB, document: Invoice): DB {
   // Run strict amount, quantity and discount checks before any workflow mutation.
   invoiceTotals(inv);
   const kind = documentKind(inv);
-  const previous = db.invoices.find((item) => item.id === inv.id);
   if (previous && documentKind(previous) !== kind) {
     throw new Error("A document's type cannot be changed after creation. Convert it instead.");
   }
