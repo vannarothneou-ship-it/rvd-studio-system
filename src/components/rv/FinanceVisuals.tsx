@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowDownLeft,
@@ -51,6 +51,7 @@ import {
   SlideDrawer,
   SlidingTabs,
   Portal,
+  useOverlayFocus,
 } from "@/components/rv/ui";
 import {
   AnimatedNumber,
@@ -480,6 +481,8 @@ export function CategoryInspectorDrawer({
   onEditExpense?: (expense: Expense) => void;
 }) {
   const privacyHidden = useUIStore((s) => s.privacyHidden);
+  const dialogRef = useRef<HTMLElement>(null);
+  useOverlayFocus(category !== null, onClose, dialogRef);
   const limit = category ? categoryLimit(db, account, category) : 0;
   const [limitInput, setLimitInput] = useState(String(limit));
   const [savedFlash, setSavedFlash] = useState(false);
@@ -515,15 +518,6 @@ export function CategoryInspectorDrawer({
     setShowAllItems(false);
     setSelectedSubCategory("All");
   }, [timelineRange]);
-
-  useEffect(() => {
-    if (!category) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [category, onClose]);
 
   const timeline = useMemo(() => {
     if (!category) return null;
@@ -670,6 +664,8 @@ export function CategoryInspectorDrawer({
 
       {/* Slide-Over Panel */}
       <aside
+        ref={dialogRef}
+        tabIndex={-1}
         onTouchStart={(e) => {
           const t = e.touches[0];
           if (t) {
