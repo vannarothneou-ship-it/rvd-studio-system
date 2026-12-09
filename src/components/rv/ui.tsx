@@ -411,6 +411,60 @@ export function Modal({
   return <Portal>{overlay}</Portal>;
 }
 
+function useOverlayFocus(
+  open: boolean,
+  onClose: () => void,
+  containerRef: { current: HTMLElement | null },
+) {
+  useEffect(() => {
+    if (!open) return;
+    const previouslyFocused = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null;
+    const container = containerRef.current;
+    const focusableSelector =
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    const focusFirst = () => {
+      const focusable = Array.from(
+        container?.querySelectorAll<HTMLElement>(focusableSelector) ?? [],
+      ).filter((element) => element.getClientRects().length > 0);
+      (focusable[0] ?? container)?.focus();
+    };
+    const frame = requestAnimationFrame(focusFirst);
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onClose();
+        return;
+      }
+      if (event.key !== "Tab" || !container) return;
+      const focusable = Array.from(
+        container.querySelectorAll<HTMLElement>(focusableSelector),
+      ).filter((element) => element.getClientRects().length > 0);
+      if (focusable.length === 0) {
+        event.preventDefault();
+        container.focus();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && (document.activeElement === first || !container.contains(document.activeElement))) {
+        event.preventDefault();
+        last?.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || !container.contains(document.activeElement))) {
+        event.preventDefault();
+        first?.focus();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("keydown", handleKeyDown);
+      previouslyFocused?.focus();
+    };
+  }, [open, onClose, containerRef]);
+}
+
 export function BottomSheet({
   open,
   onClose,
@@ -427,15 +481,8 @@ export function BottomSheet({
   children: ReactNode;
 }) {
   const reduced = useReducedMotion();
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useOverlayFocus(open, onClose, dialogRef);
 
   return (
     <Portal>
@@ -458,6 +505,8 @@ export function BottomSheet({
               className="fixed inset-0 bg-black/65 backdrop-blur-xs"
             />
             <m.div
+              ref={dialogRef}
+              tabIndex={-1}
               onClick={(e) => e.stopPropagation()}
               initial={reduced ? false : { opacity: 0, y: 36 }}
               animate={{ opacity: 1, y: 0 }}
@@ -531,13 +580,8 @@ export function SlideDrawer({
   children: ReactNode;
 }) {
   const reduced = useReducedMotion();
-
-  useEffect(() => {
-    if (!open) return;
-    const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", k);
-    return () => window.removeEventListener("keydown", k);
-  }, [open, onClose]);
+  const dialogRef = useRef<HTMLElement>(null);
+  useOverlayFocus(open, onClose, dialogRef);
 
   const xOffset = side === "left" ? -32 : 32;
 
@@ -565,7 +609,9 @@ export function SlideDrawer({
               className="fixed inset-0 bg-black/65 backdrop-blur-[2px]"
             />
             <m.aside
-              initial={reduced ? false : { opacity: 0, x: xOffset }}
+              ref={dialogRef}
+              tabIndex={-1}
+              initial={reduced ? false : { opacity: 0, x: xOffset }
               animate={{ opacity: 1, x: 0 }}
               exit={reduced ? { opacity: 0 } : { opacity: 0, x: xOffset }}
               transition={reduced ? { duration: 0.01 } : MOTION_SPRINGS.sheet}
