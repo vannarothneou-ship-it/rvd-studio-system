@@ -290,6 +290,7 @@ export function PaymentEditorDrawer({
           <input
             type="text"
             placeholder="e.g. 30% deposit, 50% balance, Bakong MD5…"
+            aria-label="Payment reference or milestone"
             value={draft.reference}
             onChange={(e) => setDraft({ ...draft, reference: e.target.value })}
             className="field h-11 rounded-xl text-base sm:text-sm"
@@ -301,6 +302,7 @@ export function PaymentEditorDrawer({
           <input
             type="text"
             placeholder="Internal payment note or client transfer memo"
+            aria-label="Payment note"
             value={draft.note ?? ""}
             onChange={(e) => setDraft({ ...draft, note: e.target.value })}
             className="field h-11 rounded-xl text-base sm:text-sm"
