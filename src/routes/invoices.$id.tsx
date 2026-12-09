@@ -266,6 +266,7 @@ function Editor() {
   const [newClient, setNewClient] = useState(false);
   const [followNote, setFollowNote] = useState("");
   const [draftBusy, setDraftBusy] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const kind = documentKind(draft);
   const effectiveInspectorTab: InspectorTab =
     !isInvoice(draft) && inspectorTab === "payments" ? "setup" : inspectorTab;
@@ -302,31 +303,43 @@ function Editor() {
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
-  const up = (p: Partial<Invoice>) => setDraft((d) => ({ ...d, ...p }));
-  const upItem = (iid: string, p: Partial<Item>) =>
+  const up = (p: Partial<Invoice>) => {
+    setSaveError(null);
+    setDraft((d) => ({ ...d, ...p }));
+  };
+  const upItem = (iid: string, p: Partial<Item>) => {
+    setSaveError(null);
     setDraft((d) => ({
       ...d,
       items: d.items.map((x) => (x.id === iid ? { ...x, ...p } : x)),
     }));
+  };
 
   const save = (extra: Partial<Invoice> = {}) => {
     const inv = { ...draft, ...extra };
     if (!inv.clientId) {
+      const message = "Choose a client in Setup before saving.";
+      setSaveError(message);
       setInspectorTab("setup");
       setTab("form");
-      toast.error("Choose a client in Setup before saving.");
+      toast.error(message);
       return undefined;
     }
     if (!inv.items.some((it) => it.description.trim())) {
+      const message = "Add at least one line item description before saving.";
+      setSaveError(message);
       setInspectorTab("setup");
       setTab("form");
-      toast.error("Add at least one line item description before saving.");
+      toast.error(message);
       return undefined;
     }
     try {
       setDB((d) => saveDocument(d, inv));
+      setSaveError(null);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Unable to save");
+      const message = e instanceof Error ? e.message : "Unable to save";
+      setSaveError(message);
+      toast.error(message);
       return undefined;
     }
     const saved = getDB().invoices.find((i) => i.id === inv.id) ?? inv;
@@ -2529,6 +2542,16 @@ function Editor() {
             }}
           />
         </div>
+      )}
+
+      {saveError && (
+        <p
+          role="alert"
+          aria-live="assertive"
+          className="no-print mb-3 rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2.5 text-sm text-destructive"
+        >
+          {saveError}
+        </p>
       )}
 
       {/* Docked command bar: opaque full-bleed strip beneath Shell so paper never peeks or overlaps */}
