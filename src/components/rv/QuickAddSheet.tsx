@@ -870,6 +870,7 @@ export function QuickAddSheet() {
             <input
               ref={taskRef}
               type="text"
+              aria-label="Task title"
               value={taskInput}
               onChange={(e) => {
                 setTaskInput(e.target.value);
@@ -966,6 +967,7 @@ export function QuickAddSheet() {
             <input
               ref={reminderRef}
               type="text"
+              aria-label={remMode === "event" ? "Event title" : "Reminder title"}
               value={remTitle}
               onChange={(e) => {
                 setRemTitle(e.target.value);
@@ -1150,6 +1152,7 @@ export function QuickAddSheet() {
             <input
               ref={noteTitleRef}
               type="text"
+              aria-label="Note title"
               value={noteTitle}
               onChange={(e) => {
                 setNoteTitle(e.target.value);
@@ -1165,6 +1168,7 @@ export function QuickAddSheet() {
               className="field h-11 text-base sm:text-sm"
             />
             <textarea
+              aria-label="Note body"
               value={noteBody}
               onChange={(e) => {
                 setNoteBody(e.target.value);
