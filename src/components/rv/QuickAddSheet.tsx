@@ -121,8 +121,29 @@ export function QuickAddSheet() {
     globalScope === "Studio" ? "Studio" : "Personal",
   );
 
+  const [validationError, setValidationError] = useState<{
+    field: "amount" | "task" | "reminder" | "note";
+    message: string;
+  } | null>(null);
   const amountRef = useRef<HTMLInputElement>(null);
   const taskRef = useRef<HTMLInputElement>(null);
+  const reminderRef = useRef<HTMLInputElement>(null);
+  const noteTitleRef = useRef<HTMLInputElement>(null);
+
+  const showValidationError = (
+    field: NonNullable<typeof validationError>["field"],
+    message: string,
+    input: React.RefObject<HTMLInputElement | null>,
+  ) => {
+    setValidationError({ field, message });
+    input.current?.focus();
+  };
+
+  const clearValidationError = (
+    field: NonNullable<typeof validationError>["field"],
+  ) => {
+    setValidationError((current) => (current?.field === field ? null : current));
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -206,6 +227,7 @@ export function QuickAddSheet() {
       : inferSubCategory(category, desc);
 
   const resetForms = () => {
+    setValidationError(null);
     setNlText("");
     setNlGeminiProposal(null);
     setNlProposalOverride(null);
@@ -261,6 +283,7 @@ export function QuickAddSheet() {
     e.preventDefault();
     const num = Number(amtText.replace(/,/g, ""));
     if (!(num > 0)) {
+      showValidationError("amount", "Enter an amount greater than 0.", amountRef);
       toast.error("Enter an amount greater than 0.");
       return;
     }
@@ -306,6 +329,7 @@ export function QuickAddSheet() {
     e.preventDefault();
     const num = Number(amtText.replace(/,/g, ""));
     if (!(num > 0)) {
+      showValidationError("amount", "Enter an amount greater than 0.", amountRef);
       toast.error("Enter an amount greater than 0.");
       return;
     }
@@ -381,6 +405,7 @@ export function QuickAddSheet() {
     e.preventDefault();
     const raw = taskInput.trim();
     if (!raw) {
+      showValidationError("task", "Describe the task first.", taskRef);
       toast.error("Describe the task first.");
       return;
     }
@@ -423,11 +448,12 @@ export function QuickAddSheet() {
   const handleSaveReminder = (e: React.FormEvent) => {
     e.preventDefault();
     if (!remTitle.trim()) {
-      toast.error(
+      const message =
         remMode === "event"
           ? "Enter an event or milestone title."
-          : "Enter a reminder title.",
-      );
+          : "Enter a reminder title.";
+      showValidationError("reminder", message, reminderRef);
+      toast.error(message);
       return;
     }
 
@@ -505,6 +531,7 @@ export function QuickAddSheet() {
   const handleSaveNote = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!noteTitle.trim() && !noteBody.trim()) {
+      showValidationError("note", "Write a note title or body.", noteTitleRef);
       toast.error("Write a note title or body.");
       return;
     }
@@ -584,7 +611,10 @@ export function QuickAddSheet() {
           layoutGroup="quick-add-sheet-tabs"
           options={TAB_OPTIONS}
           value={tab}
-          onChange={setTab}
+          onChange={(nextTab) => {
+            setValidationError(null);
+            setTab(nextTab);
+          }}
           size="xs"
         />
 
@@ -645,13 +675,29 @@ export function QuickAddSheet() {
                   inputMode="decimal"
                   aria-label="Amount"
                   value={amtText}
-                  onChange={(e) =>
-                    setAmtText(e.target.value.replace(/[^0-9.]/g, ""))
+                  onChange={(e) => {
+                    setAmtText(e.target.value.replace(/[^0-9.]/g, ""));
+                    clearValidationError("amount");
+                  }}
+                  aria-invalid={validationError?.field === "amount"}
+                  aria-describedby={
+                    validationError?.field === "amount"
+                      ? "quick-add-amount-error"
+                      : undefined
                   }
                   placeholder={currency === "KHR" ? "20,000" : "0.00"}
                   className="font-num w-full bg-transparent text-3xl font-extrabold tracking-tight text-foreground outline-none placeholder:text-muted-foreground/45"
                 />
               </div>
+              {validationError?.field === "amount" && (
+                <p
+                  id="quick-add-amount-error"
+                  role="alert"
+                  className="mt-2 text-xs font-medium text-destructive"
+                >
+                  {validationError.message}
+                </p>
+              )}
 
               <div className="no-scrollbar mt-2.5 flex items-center gap-1.5 overflow-x-auto">
                 {presets.map((p) => (
@@ -825,10 +871,28 @@ export function QuickAddSheet() {
               ref={taskRef}
               type="text"
               value={taskInput}
-              onChange={(e) => setTaskInput(e.target.value)}
+              onChange={(e) => {
+                setTaskInput(e.target.value);
+                clearValidationError("task");
+              }}
+              aria-invalid={validationError?.field === "task"}
+              aria-describedby={
+                validationError?.field === "task"
+                  ? "quick-add-task-error"
+                  : undefined
+              }
               placeholder='e.g. "DBG banner tomorrow 3 pcs" or "Send logo Friday"'
               className="field h-12 text-base sm:text-sm"
             />
+            {validationError?.field === "task" && (
+              <p
+                id="quick-add-task-error"
+                role="alert"
+                className="text-xs font-medium text-destructive"
+              >
+                {validationError.message}
+              </p>
+            )}
             {parsedTaskPreview && (
               <div className="flex items-center gap-2 rounded-xl border border-primary/35 bg-primary/10 px-3 py-2 text-xs text-foreground">
                 <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary" />
@@ -900,9 +964,19 @@ export function QuickAddSheet() {
             </div>
 
             <input
+              ref={reminderRef}
               type="text"
               value={remTitle}
-              onChange={(e) => setRemTitle(e.target.value)}
+              onChange={(e) => {
+                setRemTitle(e.target.value);
+                clearValidationError("reminder");
+              }}
+              aria-invalid={validationError?.field === "reminder"}
+              aria-describedby={
+                validationError?.field === "reminder"
+                  ? "quick-add-reminder-error"
+                  : undefined
+              }
               placeholder={
                 remMode === "event"
                   ? 'e.g. "Client Brand Reveal" or "Print Deadline"'
@@ -910,6 +984,15 @@ export function QuickAddSheet() {
               }
               className="field h-12 text-base sm:text-sm"
             />
+            {validationError?.field === "reminder" && (
+              <p
+                id="quick-add-reminder-error"
+                role="alert"
+                className="text-xs font-medium text-destructive"
+              >
+                {validationError.message}
+              </p>
+            )}
 
             <div className="grid grid-cols-2 gap-2.5">
               <input
@@ -1065,18 +1148,46 @@ export function QuickAddSheet() {
               ))}
             </div>
             <input
+              ref={noteTitleRef}
               type="text"
               value={noteTitle}
-              onChange={(e) => setNoteTitle(e.target.value)}
+              onChange={(e) => {
+                setNoteTitle(e.target.value);
+                clearValidationError("note");
+              }}
+              aria-invalid={validationError?.field === "note"}
+              aria-describedby={
+                validationError?.field === "note"
+                  ? "quick-add-note-error"
+                  : undefined
+              }
               placeholder="Note title"
               className="field h-11 text-base sm:text-sm"
             />
             <textarea
               value={noteBody}
-              onChange={(e) => setNoteBody(e.target.value)}
+              onChange={(e) => {
+                setNoteBody(e.target.value);
+                clearValidationError("note");
+              }}
+              aria-invalid={validationError?.field === "note"}
+              aria-describedby={
+                validationError?.field === "note"
+                  ? "quick-add-note-error"
+                  : undefined
+              }
               placeholder="Write ideas, client notes, or checklists (Khmer/English)…"
               className="field min-h-28 text-base sm:text-sm"
             />
+            {validationError?.field === "note" && (
+              <p
+                id="quick-add-note-error"
+                role="alert"
+                className="text-xs font-medium text-destructive"
+              >
+                {validationError.message}
+              </p>
+            )}
             <button
               type="submit"
               disabled={addNoteMutation.isPending}
