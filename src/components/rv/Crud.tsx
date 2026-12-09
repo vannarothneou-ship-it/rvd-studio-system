@@ -209,6 +209,10 @@ export function EditModal<T extends { id: string }>({
                 }
                 className="field"
                 type={f.type ?? "text"}
+                aria-invalid={validationError === f.k}
+                aria-describedby={
+                  validationError === f.k ? `crud-${f.k}-error` : undefined
+                }
                 step="any"
                 value={String(val ?? "")}
                 onChange={(e) =>
@@ -222,7 +226,11 @@ export function EditModal<T extends { id: string }>({
               />
             )}
             {validationError === f.k && (
-              <p role="alert" className="mt-1 text-xs font-medium text-destructive">
+              <p
+                id={`crud-${f.k}-error`}
+                role="alert"
+                className="mt-1 text-xs font-medium text-destructive"
+              >
                 {f.label} is required.
               </p>
             )}
