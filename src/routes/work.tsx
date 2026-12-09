@@ -291,7 +291,7 @@ export function WorkWorkspace({ embedded = false }: { embedded?: boolean }) {
   const projects = projectsData ?? [];
   const clients = clientsData ?? [];
   const services = servicesData ?? [];
-  const caseStudies = caseStudiesData ?? [];
+  const caseStudies = caseStudiesData ?? {};
   const [tab, setTab] = useRememberedFilter<WorkTab>(
     "work.tab",
     "tasks",
