@@ -1978,7 +1978,7 @@ function Editor() {
                     note: "KHQR verified",
                   };
                   try {
-                    if (!draft.sent) save({ sent: true });
+                    if (!draft.sent && !save({ sent: true })) return false;
                     setDB((d) => recordPayment(d, nextPayment));
                   } catch (err) {
                     toast.error(
