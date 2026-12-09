@@ -671,6 +671,7 @@ export function Sel({
   const shouldSearch = searchable ?? normalized.length > 7;
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const listboxId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -722,7 +723,10 @@ export function Sel({
       setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
     };
     window.addEventListener("resize", syncRect);
     window.addEventListener("scroll", syncRect, true);
@@ -737,6 +741,31 @@ export function Sel({
     };
   }, [open, shouldSearch]);
 
+  const handleListboxKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    const optionButtons = Array.from(
+      panelRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]') ?? [],
+    );
+    if (optionButtons.length === 0) return;
+    event.preventDefault();
+    const currentIndex = optionButtons.indexOf(
+      document.activeElement as HTMLButtonElement,
+    );
+    const nextIndex =
+      event.key === "Home"
+        ? 0
+        : event.key === "End"
+          ? optionButtons.length - 1
+          : event.key === "ArrowDown"
+            ? currentIndex < 0
+              ? 0
+              : (currentIndex + 1) % optionButtons.length
+            : currentIndex < 0
+              ? optionButtons.length - 1
+              : (currentIndex - 1 + optionButtons.length) % optionButtons.length;
+    optionButtons[nextIndex]?.focus();
+  };
+
   const SelectedIcon = selectedOpt?.icon;
   return (
     <>
@@ -746,6 +775,7 @@ export function Sel({
         role="combobox"
         aria-haspopup="listbox"
         aria-expanded={open}
+        aria-controls={listboxId}
         onClick={() => {
           setQuery("");
           setOpen((o) => !o);
@@ -779,7 +809,9 @@ export function Sel({
         createPortal(
           <div
             ref={panelRef}
+            id={listboxId}
             role="listbox"
+            onKeyDown={handleListboxKeyDown}
             style={{
               position: "fixed",
               top: rect.openUp ? undefined : rect.top,
@@ -798,6 +830,7 @@ export function Sel({
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder="Type to search…"
+                    aria-label="Search options"
                     className="field h-9 pl-8 pr-7 text-base sm:h-8 sm:text-xs"
                   />
                   {query && (
