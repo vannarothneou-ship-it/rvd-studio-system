@@ -2564,11 +2564,26 @@ export function PortfolioStudio({
             role="separator"
             aria-orientation="vertical"
             aria-label="Resize left panel"
+            aria-valuemin={220}
+            aria-valuemax={440}
+            aria-valuenow={Math.round(leftWidth)}
+            aria-valuetext={`Left panel width ${Math.round(leftWidth)} pixels`}
+            tabIndex={0}
+            onKeyDown={(event) => {
+              if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+              event.preventDefault();
+              const next = event.key === "Home"
+                ? 220
+                : event.key === "End"
+                  ? 440
+                  : leftWidth + (event.key === "ArrowRight" ? 1 : -1) * (event.shiftKey ? 20 : 8);
+              setLeftWidth(Math.min(440, Math.max(220, next)));
+            }}
             onPointerDown={(e) => {
               e.preventDefault();
               startSplitterDrag("left", e.clientX);
             }}
-            className="hidden cursor-col-resize rounded-full transition-colors hover:bg-accent-blue/40 lg:block"
+            className="hidden cursor-col-resize rounded-full transition-colors hover:bg-accent-blue/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-blue lg:block"
             style={{
               position: "absolute",
               top: 12,
@@ -2824,11 +2839,26 @@ export function PortfolioStudio({
             role="separator"
             aria-orientation="vertical"
             aria-label="Resize right panel"
+            aria-valuemin={220}
+            aria-valuemax={440}
+            aria-valuenow={Math.round(rightWidth)}
+            aria-valuetext={`Right panel width ${Math.round(rightWidth)} pixels`}
+            tabIndex={0}
+            onKeyDown={(event) => {
+              if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+              event.preventDefault();
+              const next = event.key === "Home"
+                ? 220
+                : event.key === "End"
+                  ? 440
+                  : rightWidth + (event.key === "ArrowLeft" ? 1 : -1) * (event.shiftKey ? 20 : 8);
+              setRightWidth(Math.min(440, Math.max(220, next)));
+            }}
             onPointerDown={(e) => {
               e.preventDefault();
               startSplitterDrag("right", e.clientX);
             }}
-            className="hidden cursor-col-resize rounded-full transition-colors hover:bg-accent-blue/40 lg:block"
+            className="hidden cursor-col-resize rounded-full transition-colors hover:bg-accent-blue/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-blue lg:block"
             style={{
               position: "absolute",
               top: 12,
