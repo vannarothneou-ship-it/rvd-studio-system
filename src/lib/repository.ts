@@ -170,6 +170,12 @@ export class RothVanRepository {
   private latestQueuedSnapshot: DB | null = null;
   private persistRevision = 0;
   private syncQueueActive = false;
+  private syncFlushPromise: Promise<{
+    flushed: number;
+    failed: number;
+    syncedAt: string | null;
+    error?: string;
+  }> | null = null;
 
   private sinkAttached = false;
 
@@ -722,6 +728,19 @@ export class RothVanRepository {
     syncedAt: string | null;
     error?: string;
   }> {
+    if (this.syncFlushPromise) return this.syncFlushPromise;
+    this.syncFlushPromise = this.performFlushSyncQueue().finally(() => {
+      this.syncFlushPromise = null;
+    });
+    return this.syncFlushPromise;
+  }
+
+  private async performFlushSyncQueue(): Promise<{
+    flushed: number;
+    failed: number;
+    syncedAt: string | null;
+    error?: string;
+  }> {
     if (!this.syncAdapter) {
       const pending = await this.getPendingSyncCount();
       return {
@@ -733,10 +752,29 @@ export class RothVanRepository {
     }
 
     await this.waitForPendingWrites();
+    const nowDate = new Date();
+    const now = nowDate.toISOString();
+    const staleBefore = nowDate.getTime() - 30 * 60 * 1000;
+    const queueItems = await this.getSyncQueue();
+    const abandoned = queueItems.filter(
+      (item) =>
+        item.status === "syncing" &&
+        Number.isFinite(Date.parse(item.updatedAt)) &&
+        Date.parse(item.updatedAt) < staleBefore,
+    );
+    if (abandoned.length > 0) {
+      await this.dexieDb.syncQueue.bulkPut(
+        abandoned.map((item) => ({
+          ...item,
+          status: "failed",
+          lastError: "Previous sync was interrupted; safely queued for retry.",
+          updatedAt: now,
+        })),
+      );
+    }
     const pendingItems = (await this.getSyncQueue()).filter(
       (i) => i.status === "pending" || i.status === "failed",
     );
-    const now = new Date().toISOString();
 
     if (pendingItems.length > 0) {
       await this.dexieDb.syncQueue.bulkPut(
