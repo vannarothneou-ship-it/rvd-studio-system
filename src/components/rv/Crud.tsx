@@ -39,7 +39,7 @@ export function EditModal<T extends { id: string }>({
   subtitle?: string | undefined;
   presentation?: "modal" | "drawer" | undefined;
   side?: "right" | "left" | undefined;
-  onSave: (v: T) => void;
+  onSave: (v: T) => void | boolean;
   onDelete?: ((v: T) => void | boolean) | undefined;
   onClose: () => void;
   onFieldChange?: (next: T, key: string) => T;
@@ -76,7 +76,7 @@ export function EditModal<T extends { id: string }>({
           return;
         }
         setValidationError(null);
-        onSave(v);
+        if (onSave(v) === false) return;
         onClose();
       }}
     >
