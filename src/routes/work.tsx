@@ -281,8 +281,17 @@ function parseBulkWorkText(raw: string, existingCodes: string[]): WorkTask[] {
 }
 
 export function WorkWorkspace({ embedded = false }: { embedded?: boolean }) {
-  const db = useDB((d) => d);
-  const workTasks = useMemo(() => db.workTasks ?? [], [db.workTasks]);
+  const workTasksData = useDB((d) => d.workTasks);
+  const settings = useDB((d) => d.settings);
+  const projectsData = useDB((d) => d.projects);
+  const clientsData = useDB((d) => d.clients);
+  const servicesData = useDB((d) => d.services);
+  const caseStudiesData = useDB((d) => d.caseStudies);
+  const workTasks = workTasksData ?? [];
+  const projects = projectsData ?? [];
+  const clients = clientsData ?? [];
+  const services = servicesData ?? [];
+  const caseStudies = caseStudiesData ?? [];
   const [tab, setTab] = useRememberedFilter<WorkTab>(
     "work.tab",
     "tasks",
@@ -304,9 +313,9 @@ export function WorkWorkspace({ embedded = false }: { embedded?: boolean }) {
   // Saved + active work projects (DBG, Connexion, OCIC, etc.)
   const projectNames = useMemo(() => {
     const saved =
-      Array.isArray(db.settings.workProjects) &&
-      db.settings.workProjects.length > 0
-        ? db.settings.workProjects
+      Array.isArray(settings.workProjects) &&
+      settings.workProjects.length > 0
+        ? settings.workProjects
         : [...DEFAULT_WORK_PROJECTS];
     const seen = new Map<string, string>();
     for (const p of saved) {
@@ -320,7 +329,7 @@ export function WorkWorkspace({ embedded = false }: { embedded?: boolean }) {
       }
     }
     return Array.from(seen.values());
-  }, [db.settings.workProjects, workTasks]);
+  }, [settings.workProjects, workTasks]);
 
   const [newProjectInputOpen, setNewProjectInputOpen] = useState(false);
   const [newProjectDraft, setNewProjectDraft] = useState("");
@@ -405,7 +414,10 @@ export function WorkWorkspace({ embedded = false }: { embedded?: boolean }) {
     media: DesignMedia[];
   } | null>(null);
 
-  const output = useMemo(() => designOutputSummary(db), [db]);
+  const output = useMemo(
+    () => designOutputSummary({ workTasks, projects, clients, services }),
+    [workTasks, projects, clients, services],
+  );
 
   const filteredTasks = useMemo(() => {
     const q = debouncedQuery.trim().toLowerCase();
@@ -735,7 +747,7 @@ export function WorkWorkspace({ embedded = false }: { embedded?: boolean }) {
       const found = workTasks.find((w) => w.id === item.id);
       if (found) setEditingTask(found);
     } else {
-      const proj = db.projects.find((p) => p.id === item.id);
+      const proj = projects.find((p) => p.id === item.id);
       if (proj) {
         setStudioMediaDraft({
           projectId: proj.id,
@@ -1116,7 +1128,7 @@ export function WorkWorkspace({ embedded = false }: { embedded?: boolean }) {
     <>
       <PageHeader
         title={embedded ? "Work Tasks" : "Full-Time Work & Portfolio"}
-        owner={db.settings.ownerName}
+        owner={settings.ownerName}
         action={
           <div className="no-print grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center">
             <Btn
@@ -1634,13 +1646,13 @@ export function WorkWorkspace({ embedded = false }: { embedded?: boolean }) {
         <Suspense fallback={<SkeletonCard lines={4} className="h-[320px]" />}>
           <LazyPortfolioSummaryView
             headline={
-              db.settings.portfolioHeadline || "Visual & Brand Design Portfolio"
+              settings.portfolioHeadline || "Visual & Brand Design Portfolio"
             }
             bio={
-              db.settings.portfolioBio ||
+              settings.portfolioBio ||
               "Selected commercial branding, packaging, campaign visuals, and spatial design delivered across full-time teams and independent studio engagements."
             }
-            ownerName={db.settings.ownerName}
+            ownerName={settings.ownerName}
             items={output.items}
             byType={output.byType}
             byProjectGroup={output.byProjectGroup}
@@ -1922,12 +1934,12 @@ export function WorkWorkspace({ embedded = false }: { embedded?: boolean }) {
                   )
                 }
                 onPreview={(m) => {
-                  const proj = db.projects.find(
+                  const proj = projects.find(
                     (p) => p.id === studioMediaDraft.projectId,
                   );
                   if (!proj) return;
                   const clientName =
-                    db.clients.find((c) => c.id === proj.clientId)?.name ??
+                    clients.find((c) => c.id === proj.clientId)?.name ??
                     "Freelance Studio";
                   setLightboxState({
                     item: {
@@ -2018,11 +2030,11 @@ export function WorkWorkspace({ embedded = false }: { embedded?: boolean }) {
           <LazyCaseStudyBuilder
             item={caseStudyItem}
             existingDoc={
-              db.caseStudies?.[
+              caseStudies?.[
                 caseStudyKey(caseStudyItem.source, caseStudyItem.id)
               ]
             }
-            ownerName={db.settings.ownerName}
+            ownerName={settings.ownerName}
             onClose={() => setCaseStudyItem(null)}
             onSave={(doc, updatedMedia) => {
               setDB((d) => {
