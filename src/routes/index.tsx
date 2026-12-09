@@ -432,11 +432,11 @@ function CommandDashboard() {
       healthy: 2,
     };
     const todayIso = today();
+    const clientNames = new Map(db.clients.map((client) => [client.id, client.name]));
     return db.projects
       .map((p) => ({
         project: p,
-        clientName:
-          db.clients.find((c) => c.id === p.clientId)?.name ?? "No client",
+        clientName: clientNames.get(p.clientId) ?? "No client",
         health: getProjectHealth(p, todayIso),
       }))
       .sort((a, b) => {
