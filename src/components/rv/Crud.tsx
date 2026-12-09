@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Upload, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Btn, F, Modal, Sel, SlideDrawer } from "@/components/rv/ui";
@@ -17,6 +17,7 @@ export type Field<T> = {
   allowCustom?: boolean;
   customPlaceholder?: string;
   wide?: boolean;
+  required?: boolean;
 };
 
 export function EditModal<T extends { id: string }>({
@@ -45,8 +46,11 @@ export function EditModal<T extends { id: string }>({
   footerExtra?: (v: T, patch: (p: Partial<T>) => void) => ReactNode;
 }) {
   const [v, setV] = useState<T | null>(item);
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const fieldRefs = useRef<Record<string, HTMLElement | null>>({});
   useEffect(() => {
     setV(item);
+    setValidationError(null);
   }, [item]);
 
   if (!item || !v) return null;
@@ -54,6 +58,7 @@ export function EditModal<T extends { id: string }>({
   const set = (k: string, x: unknown) => {
     const rawNext = { ...v, [k]: x } as T;
     setV(onFieldChange ? onFieldChange(rawNext, k) : rawNext);
+    setValidationError((current) => (current === k ? null : current));
   };
 
   const formContent = (
@@ -61,6 +66,16 @@ export function EditModal<T extends { id: string }>({
       className="grid grid-cols-2 gap-3"
       onSubmit={(e) => {
         e.preventDefault();
+        const missing = resolvedFields.find(
+          (field) =>
+            field.required && !String(v[field.k] ?? "").trim(),
+        );
+        if (missing) {
+          setValidationError(missing.k);
+          fieldRefs.current[missing.k]?.focus();
+          return;
+        }
+        setValidationError(null);
         onSave(v);
         onClose();
       }}
@@ -185,8 +200,19 @@ export function EditModal<T extends { id: string }>({
               />
             ) : (
               <input
+                ref={
+                  f.required
+                    ? (node) => {
+                        fieldRefs.current[f.k] = node;
+                      }
+                    : undefined
+                }
                 className="field"
                 type={f.type ?? "text"}
+                aria-invalid={validationError === f.k}
+                aria-describedby={
+                  validationError === f.k ? `crud-${f.k}-error` : undefined
+                }
                 step="any"
                 value={String(val ?? "")}
                 onChange={(e) =>
@@ -198,6 +224,15 @@ export function EditModal<T extends { id: string }>({
                   )
                 }
               />
+            )}
+            {validationError === f.k && (
+              <p
+                id={`crud-${f.k}-error`}
+                role="alert"
+                className="mt-1 text-xs font-medium text-destructive"
+              >
+                {f.label} is required.
+              </p>
             )}
           </F>
         );
