@@ -223,7 +223,7 @@ describe("RothVanRepository over Dexie", () => {
 
     setDB((current) => ({
       ...current,
-      notes: current.notes.map((item) =>
+      notes: (current.notes ?? []).map((item) =>
         item.id === note.id ? { ...item, title: "Recovered after retry" } : item,
       ),
     }));
