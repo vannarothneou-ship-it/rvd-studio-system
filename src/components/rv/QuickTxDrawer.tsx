@@ -261,6 +261,7 @@ export function QuickExpenseDrawer({
             <input
               type="text"
               inputMode="decimal"
+              aria-label="Expense amount"
               autoFocus={!isExisting}
               placeholder={draft.currency === "KHR" ? "20,000" : "0.00"}
               value={amtText}
