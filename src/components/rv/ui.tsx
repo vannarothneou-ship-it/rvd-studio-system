@@ -428,23 +428,24 @@ function useOverlayFocus(
     const previouslyFocused = document.activeElement instanceof HTMLElement
       ? document.activeElement
       : null;
-    const container = containerRef.current;
     const focusableSelector =
       'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-    const focusFirst = () => {
+    const frame = requestAnimationFrame(() => {
+      const container = containerRef.current;
       const focusable = Array.from(
         container?.querySelectorAll<HTMLElement>(focusableSelector) ?? [],
       ).filter((element) => element.getClientRects().length > 0);
       (focusable[0] ?? container)?.focus();
-    };
-    const frame = requestAnimationFrame(focusFirst);
+    });
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
         onCloseRef.current();
         return;
       }
-      if (event.key !== "Tab" || !container) return;
+      if (event.key !== "Tab") return;
+      const container = containerRef.current;
+      if (!container) return;
       const focusable = Array.from(
         container.querySelectorAll<HTMLElement>(focusableSelector),
       ).filter((element) => element.getClientRects().length > 0);
