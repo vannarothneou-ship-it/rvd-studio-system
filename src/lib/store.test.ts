@@ -280,6 +280,56 @@ describe("invoice rules", () => {
 });
 
 describe("commercial document workflow", () => {
+  it("rejects invalid changed issue and due dates", () => {
+    const db = getDB();
+    expect(() =>
+      saveDocument(db, inv({ id: "invalid-issue-date", sent: false, issue: "2026-02-30" })),
+    ).toThrow(/issue date must be a valid calendar date/i);
+    expect(() =>
+      saveDocument(db, inv({ id: "invalid-due-date", sent: false, due: "2026-13-01" })),
+    ).toThrow(/due date must be a valid calendar date/i);
+  });
+
+  it("rejects a due date earlier than the issue date", () => {
+    const db = getDB();
+    expect(() =>
+      saveDocument(db, inv({
+        id: "inverted-document-dates",
+        sent: false,
+        issue: "2026-03-08",
+        due: "2026-03-07",
+      })),
+    ).toThrow(/due date cannot be earlier than its issue date/i);
+  });
+
+  it("allows blank dates and preserves unchanged legacy dates when editing", () => {
+    const db = getDB();
+    const blankDates = saveDocument(db, inv({
+      id: "blank-document-dates",
+      sent: false,
+      issue: "",
+      due: "",
+    }));
+    expect(blankDates.invoices.find((item) => item.id === "blank-document-dates")?.issue).toBe("");
+
+    const legacyDocument = inv({
+      id: "legacy-document-dates",
+      sent: false,
+      issue: "legacy-issue-date",
+      due: "legacy-due-date",
+    });
+    const legacy = {
+      ...db,
+      invoices: [...db.invoices, legacyDocument],
+    };
+    const existing = legacy.invoices.find((item) => item.id === "legacy-document-dates")!;
+    const edited = saveDocument(legacy, { ...existing, notes: "Updated without changing legacy dates" });
+    const saved = edited.invoices.find((item) => item.id === existing.id)!;
+    expect(saved.issue).toBe("legacy-issue-date");
+    expect(saved.due).toBe("legacy-due-date");
+    expect(saved.notes).toBe("Updated without changing legacy dates");
+  });
+
   it("keeps a silent client's quotation separate from invoiced revenue", () => {
     const q = inv({
       kind: "Quotation",
