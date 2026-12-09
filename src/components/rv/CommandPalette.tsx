@@ -24,7 +24,7 @@ import {
   Wallet,
   X,
 } from "lucide-react";
-import { Portal } from "@/components/rv/ui";
+import { Portal, useOverlayFocus } from "@/components/rv/ui";
 import { AiConfirmCard } from "@/components/rv/AiConfirmCard";
 import { useReceiptScanner } from "@/components/rv/ReceiptScannerContext";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
@@ -79,15 +79,14 @@ export function CommandPalette({
   const [aiBusy, setAiBusy] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useOverlayFocus(open, () => onOpenChange(false), dialogRef);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         onOpenChange(!open);
-      } else if (e.key === "Escape" && open) {
-        e.preventDefault();
-        onOpenChange(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -103,8 +102,7 @@ export function CommandPalette({
       setAiError(null);
       return;
     }
-    const id = window.setTimeout(() => inputRef.current?.focus(), 20);
-    return () => window.clearTimeout(id);
+
   }, [open]);
 
   const localProposal = useMemo(
@@ -440,6 +438,8 @@ export function CommandPalette({
         onClick={() => onOpenChange(false)}
       >
         <div
+          ref={dialogRef}
+          tabIndex={-1}
           onClick={(e) => e.stopPropagation()}
           className="w-full max-w-xl overflow-hidden rounded-2xl border border-[var(--glass-border)] bg-popover text-popover-foreground shadow-[0_24px_64px_-16px_oklch(0_0_0/70%)]"
         >
