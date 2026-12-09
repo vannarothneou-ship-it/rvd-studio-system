@@ -106,7 +106,9 @@ const DIRECTORY_LINKS = [
 ] as const;
 
 function MorePage() {
-  const db = useDB((d) => d);
+  const notesData = useDB((d) => d.notes);
+  const activityLogData = useDB((d) => d.activityLog);
+  const lastBackupAt = useDB((d) => d.lastBackupAt);
   const openQuickAdd = useUIStore((s) => s.openQuickAdd);
   const [nudgeDismissed, setNudgeDismissed] = useState(() =>
     isBackupNudgeDismissedRecently(),
@@ -121,11 +123,11 @@ function MorePage() {
     useState<NoteRecord["scope"]>("Personal");
 
   const backupStatus = useMemo(
-    () => computeBackupStatus(db.lastBackupAt),
-    [db.lastBackupAt],
+    () => computeBackupStatus(lastBackupAt),
+    [lastBackupAt],
   );
-  const notes = db.notes ?? [];
-  const allActivity = db.activityLog ?? [];
+  const notes = notesData ?? [];
+  const allActivity = activityLogData ?? [];
   const visibleNotes = showAllNotes ? notes : notes.slice(0, 6);
   const activity = showAllActivity ? allActivity : allActivity.slice(0, 6);
 
