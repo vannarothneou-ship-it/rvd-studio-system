@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Portal } from "@/components/rv/ui";
+import { Portal, useOverlayFocus } from "@/components/rv/ui";
 import {
   FORMAT_META,
   SOCIAL_EXPORT_SIZES,
@@ -36,21 +36,16 @@ export function PortfolioExportModal({
   const [sizeIndex, setSizeIndex] = useState(0);
   const [layoutMode, setLayoutMode] = useState<SocialExportLayoutMode>("adapt");
   const [scope, setScope] = useState<ExportPageScope>("all");
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useOverlayFocus(open, onClose, dialogRef);
 
   if (!open) return null;
 
   return (
     <Portal>
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label="Export portfolio"
