@@ -416,6 +416,9 @@ function useOverlayFocus(
   onClose: () => void,
   containerRef: { current: HTMLElement | null },
 ) {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!open) return;
     const previouslyFocused = document.activeElement instanceof HTMLElement
@@ -434,7 +437,7 @@ function useOverlayFocus(
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (event.key !== "Tab" || !container) return;
@@ -462,7 +465,7 @@ function useOverlayFocus(
       window.removeEventListener("keydown", handleKeyDown);
       previouslyFocused?.focus();
     };
-  }, [open, onClose, containerRef]);
+  }, [open, containerRef]);
 }
 
 export function BottomSheet({
