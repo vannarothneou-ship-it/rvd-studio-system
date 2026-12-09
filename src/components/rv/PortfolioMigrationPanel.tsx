@@ -3,6 +3,7 @@ import { AlertCircle, CheckCircle2, CloudUpload, Database, FileSearch, Pause, Sh
 import { toast } from "sonner";
 import type { DB } from "@/lib/domain/types";
 import { formatBytes } from "@/lib/media-store";
+import { useOverlayFocus } from "@/components/rv/ui";
 import {
   inventoryLocalPortfolioMedia,
   migrateLocalPortfolioInventory,
@@ -23,6 +24,8 @@ export function PortfolioMigrationPanel({ db }: { db: DB }) {
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const controller = useRef<AbortController | null>(null);
+  const confirmDialogRef = useRef<HTMLElement>(null);
+  useOverlayFocus(confirmOpen, () => setConfirmOpen(false), confirmDialogRef);
 
   const studioMediaCount = useMemo(
     () => inventory?.items.filter((item) => item.source === "studio-media").length ?? 0,
@@ -235,7 +238,7 @@ export function PortfolioMigrationPanel({ db }: { db: DB }) {
       </div>
       {confirmOpen && (
         <div className="fixed inset-0 z-[160] flex items-center justify-center bg-black/65 p-4" role="presentation">
-          <section role="alertdialog" aria-modal="true" aria-labelledby="local-media-confirm-title" className="w-full max-w-md rounded-2xl border border-border bg-card p-5 shadow-2xl">
+          <section ref={confirmDialogRef} tabIndex={-1} role="alertdialog" aria-modal="true" aria-labelledby="local-media-confirm-title" className="w-full max-w-md rounded-2xl border border-border bg-card p-5 shadow-2xl">
             <h3 id="local-media-confirm-title" className="text-sm font-semibold">Confirm local media upload</h3>
             <p className="mt-2 text-xs leading-relaxed text-muted-foreground">Upload {selectedItems.length} selected local file{selectedItems.length === 1 ? "" : "s"} ({formatBytes(selectedBytes)}) to your private Cloud Library? Each upload will be checked against its metadata and read back from R2 before cloud references are updated. Local files will remain untouched.</p>
             <div className="mt-4 flex justify-end gap-2">
