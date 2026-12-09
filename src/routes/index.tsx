@@ -501,10 +501,12 @@ function CommandDashboard() {
     };
 
     const items: FeedItem[] = [];
+    const invoicesById = new Map(db.invoices.map((invoice) => [invoice.id, invoice]));
+    const clientsById = new Map(db.clients.map((client) => [client.id, client]));
 
     for (const p of db.payments) {
-      const inv = db.invoices.find((i) => i.id === p.invoiceId);
-      const client = db.clients.find((c) => c.id === inv?.clientId);
+      const inv = invoicesById.get(p.invoiceId);
+      const client = inv ? clientsById.get(inv.clientId) : undefined;
       items.push({
         id: `pay-${p.id}`,
         date: p.date,
