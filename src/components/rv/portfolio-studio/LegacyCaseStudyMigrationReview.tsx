@@ -17,6 +17,7 @@ import { runLegacyCaseStudyMigration } from "@/lib/portfolio-studio/legacy-case-
 import { createLegacyCaseStudyMigrationHandler } from "@/lib/portfolio-studio/legacy-case-study-migration-adapter";
 import { saveCaseStudy, setDB, type ShowcaseWorkItem } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { useOverlayFocus } from "@/components/rv/ui";
 
 type Props = {
   open: boolean;
@@ -119,6 +120,10 @@ export function LegacyCaseStudyMigrationReview({ open, db, items, ownerName, onC
   const [checkpointError, setCheckpointError] = useState<string | null>(null);
   const runLockRef = useRef(false);
   const pauseRequestedRef = useRef(false);
+  const dialogRef = useRef<HTMLElement>(null);
+  const confirmDialogRef = useRef<HTMLElement>(null);
+  useOverlayFocus(open && !confirmOpen, onClose, dialogRef);
+  useOverlayFocus(confirmOpen, () => setConfirmOpen(false), confirmDialogRef);
 
   useEffect(() => {
     if (!open) return;
@@ -292,6 +297,8 @@ export function LegacyCaseStudyMigrationReview({ open, db, items, ownerName, onC
       }}
     >
       <section
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="legacy-migration-title"
@@ -468,7 +475,7 @@ export function LegacyCaseStudyMigrationReview({ open, db, items, ownerName, onC
 
       {confirmOpen && (
         <div className="fixed inset-0 z-[150] flex items-center justify-center bg-black/70 p-4" role="presentation">
-          <section role="alertdialog" aria-modal="true" aria-labelledby="confirm-legacy-migration" className="w-full max-w-md rounded-2xl border border-border bg-card p-5 shadow-2xl">
+          <section ref={confirmDialogRef} tabIndex={-1} role="alertdialog" aria-modal="true" aria-labelledby="confirm-legacy-migration" className="w-full max-w-md rounded-2xl border border-border bg-card p-5 shadow-2xl">
             <h3 id="confirm-legacy-migration" className="text-sm font-semibold text-foreground">Confirm cloud migration</h3>
             <p className="mt-2 text-xs leading-relaxed text-muted-foreground">You are about to migrate {selectedCount} selected case {selectedCount === 1 ? "study" : "studies"}. Each asset will be checked, each cloud document will be verified after saving, and a checkpoint will be written only after verification succeeds. Original local records and files will not be deleted.</p>
             <div className="mt-4 flex justify-end gap-2">
