@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Bell,
   Download,
@@ -8,7 +8,7 @@ import {
   Smartphone,
   X,
 } from "lucide-react";
-import { Btn, Portal } from "@/components/rv/ui";
+import { Btn, Portal, useOverlayFocus } from "@/components/rv/ui";
 import {
   useOnlineStatus,
   usePWAInstall,
@@ -25,6 +25,8 @@ export function PWAInstallButton({
 }) {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
+  const guideRef = useRef<HTMLDivElement>(null);
+  useOverlayFocus(showIOSGuide, () => setShowIOSGuide(false), guideRef);
 
   if (isInstalled) {
     return null;
@@ -77,6 +79,8 @@ export function PWAInstallButton({
               onClick={() => setShowIOSGuide(false)}
             >
               <div
+                ref={guideRef}
+                tabIndex={-1}
                 onClick={(e) => e.stopPropagation()}
                 className="w-full max-w-sm rounded-3xl border border-border bg-popover p-5 text-popover-foreground shadow-2xl"
               >
