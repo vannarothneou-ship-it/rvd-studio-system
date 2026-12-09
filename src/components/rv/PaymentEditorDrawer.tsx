@@ -34,11 +34,12 @@ export function PaymentEditorDrawer({
   remainingWithoutSelf?: number | undefined;
   isExisting?: boolean | undefined;
   onClose: () => void;
-  onSave: (next: Payment) => void;
+  onSave: (next: Payment) => void | boolean;
   onDelete?: ((p: Payment) => void) | undefined;
 }) {
   const [draft, setDraft] = useState<Payment | null>(payment);
   const [amtText, setAmtText] = useState("");
+  const [validationError, setValidationError] = useState<string | null>(null);
 
   useEffect(() => {
     setDraft(payment);
@@ -96,19 +97,21 @@ export function PaymentEditorDrawer({
     e.preventDefault();
     const numericAmt = Number(amtText.replace(/,/g, "")) || draft.amount || 0;
     if (!(numericAmt > 0)) {
+      setValidationError("Enter a payment amount greater than 0.");
       toast.error("Enter a payment amount greater than 0.");
       return;
     }
     const maxAllowed =
       remainingWithoutSelf > 0 ? remainingWithoutSelf : numericAmt;
     if (remainingWithoutSelf > 0 && numericAmt > maxAllowed + 0.005) {
-      toast.error(
-        `Amount exceeds available invoice balance (${money(maxAllowed, cur)}).`,
-      );
+      const message = `Amount exceeds available invoice balance (${money(maxAllowed, cur)}).`;
+      setValidationError(message);
+      toast.error(message);
       return;
     }
     const cleanAmount = roundAmt(numericAmt);
-    onSave({
+    setValidationError(null);
+    const saved = onSave({
       ...draft,
       date: draft.date || today(),
       amount: cleanAmount,
@@ -121,6 +124,7 @@ export function PaymentEditorDrawer({
       status: draft.status ?? "Completed",
       note: draft.note ?? "",
     });
+    if (saved === false) return;
     onClose();
   };
 
@@ -163,15 +167,24 @@ export function PaymentEditorDrawer({
               inputMode="decimal"
               autoFocus={!isExisting}
               placeholder={cur === "KHR" ? "200,000" : "0.00"}
+              aria-label="Payment amount"
+              aria-invalid={Boolean(validationError)}
+              aria-describedby={validationError ? "payment-amount-error" : undefined}
               value={amtText}
               onChange={(e) => {
                 const raw = e.target.value.replace(/[^0-9.]/g, "");
                 setAmtText(raw);
                 setDraft({ ...draft, amount: Number(raw) || 0 });
+                setValidationError(null);
               }}
               className="font-num w-full bg-transparent text-4xl font-extrabold tracking-tight text-foreground outline-none placeholder:text-muted-foreground/45"
             />
           </div>
+          {validationError && (
+            <p id="payment-amount-error" role="alert" className="mt-2 text-xs font-medium text-destructive">
+              {validationError}
+            </p>
+          )}
 
           {remainingWithoutSelf > 0 && (
             <p className="font-num mt-1.5 text-xs text-muted-foreground">
@@ -220,8 +233,8 @@ export function PaymentEditorDrawer({
         </label>
 
         {/* Payment Method */}
-        <div>
-          <span className="label-mono mb-1.5 block">Method</span>
+        <fieldset>
+          <legend className="label-mono mb-1.5">Method</legend>
           <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5">
             {PAY_METHODS.map((m) => {
               const active = draft.method === m;
@@ -229,6 +242,7 @@ export function PaymentEditorDrawer({
                 <button
                   key={m}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => setDraft({ ...draft, method: m })}
                   className={cn(
                     "min-h-[40px] rounded-xl border px-2 py-1.5 text-xs font-semibold transition-colors",
@@ -242,13 +256,11 @@ export function PaymentEditorDrawer({
               );
             })}
           </div>
-        </div>
+        </fieldset>
 
         {/* Payment Status / Stage */}
-        <div>
-          <span className="label-mono mb-1.5 block">
-            Payment Stage / Status
-          </span>
+        <fieldset>
+          <legend className="label-mono mb-1.5">Payment Stage / Status</legend>
           <div className="grid grid-cols-3 gap-1.5">
             {PAYMENT_STATUSES.map((st) => {
               const active = (draft.status ?? "Completed") === st;
@@ -256,6 +268,7 @@ export function PaymentEditorDrawer({
                 <button
                   key={st}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => setDraft({ ...draft, status: st })}
                   className={cn(
                     "min-h-[38px] rounded-xl border px-2 py-1.5 text-xs font-semibold transition-colors",
@@ -269,7 +282,7 @@ export function PaymentEditorDrawer({
               );
             })}
           </div>
-        </div>
+        </fieldset>
 
         {/* Reference & Note */}
         <label className="block space-y-1.5">
