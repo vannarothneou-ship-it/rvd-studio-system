@@ -36,7 +36,10 @@ export function projectDeleteBlocker(db: DB, projectId: string): string | null {
   return null;
 }
 
-export function serviceDeleteBlocker(db: DB, serviceId: string): string | null {
+export function serviceDeleteBlocker(
+  db: Pick<DB, "projects" | "invoices">,
+  serviceId: string,
+): string | null {
   if (db.projects.some((project) => project.serviceId === serviceId)) {
     return "This service is linked to a project. Change the project's service before deleting it.";
   }
