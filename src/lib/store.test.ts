@@ -312,12 +312,16 @@ describe("commercial document workflow", () => {
     }));
     expect(blankDates.invoices.find((item) => item.id === "blank-document-dates")?.issue).toBe("");
 
-    const legacy = saveDocument(db, inv({
+    const legacyDocument = inv({
       id: "legacy-document-dates",
       sent: false,
       issue: "legacy-issue-date",
       due: "legacy-due-date",
-    }));
+    });
+    const legacy = {
+      ...db,
+      invoices: [...db.invoices, legacyDocument],
+    };
     const existing = legacy.invoices.find((item) => item.id === "legacy-document-dates")!;
     const edited = saveDocument(legacy, { ...existing, notes: "Updated without changing legacy dates" });
     const saved = edited.invoices.find((item) => item.id === existing.id)!;
