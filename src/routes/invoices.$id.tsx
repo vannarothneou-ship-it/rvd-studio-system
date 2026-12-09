@@ -1874,7 +1874,7 @@ function Editor() {
                             isExisting: true,
                           })
                         }
-                        aria-label={`Edit payment ${shortDate(p.date)}`}
+                        aria-label={`Edit payment from ${shortDate(p.date)} for ${money(p.amount, p.currency)}`}
                         className="grid h-8 w-8 place-items-center rounded-lg border border-border bg-secondary text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary"
                       >
                         <Pencil className="h-3.5 w-3.5" />
