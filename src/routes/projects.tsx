@@ -741,15 +741,17 @@ function Page() {
     if (next.status === "In production" && !next.start) next.start = t;
     if (next.start && next.due && next.due < next.start) {
       toast.error("Due date cannot be before start date.");
-      return;
+      return false;
     }
     try {
       setDB((d) => updateProject(d, next));
       toast.success("Project saved");
+      return true;
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "Unable to save project",
       );
+      return false;
     }
   };
 
