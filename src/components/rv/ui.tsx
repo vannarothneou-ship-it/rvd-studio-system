@@ -415,7 +415,7 @@ export function Modal({
   return <Portal>{overlay}</Portal>;
 }
 
-function useOverlayFocus(
+export function useOverlayFocus(
   open: boolean,
   onClose: () => void,
   containerRef: { current: HTMLElement | null },
