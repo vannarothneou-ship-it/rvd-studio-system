@@ -409,6 +409,7 @@ export function QuickExpenseDrawer({
               Project cost link (optional)
             </span>
             <select
+              aria-label="Project cost link (optional)"
               value={draft.projectId || ""}
               onChange={(e) =>
                 setDraft({ ...draft, projectId: e.target.value })
