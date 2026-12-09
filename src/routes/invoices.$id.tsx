@@ -3083,12 +3083,14 @@ function DraggableLineItemRow({
         <input
           className="field font-medium"
           placeholder="Description"
+          aria-label={`Item ${index + 1} description`}
           value={item.description}
           onChange={(e) => onChange({ description: e.target.value })}
         />
         <textarea
           className="field min-h-20"
           placeholder="Scope of work, one per line"
+          aria-label={`Item ${index + 1} scope of work`}
           value={item.scope}
           onChange={(e) => onChange({ scope: e.target.value })}
         />
@@ -3096,6 +3098,7 @@ function DraggableLineItemRow({
           <input
             className="field col-span-2 sm:col-span-1"
             placeholder="Timeline"
+            aria-label={`Item ${index + 1} timeline`}
             value={item.timeline}
             onChange={(e) => onChange({ timeline: e.target.value })}
           />
@@ -3104,6 +3107,7 @@ function DraggableLineItemRow({
             type="number"
             min={0}
             placeholder="Qty"
+            aria-label={`Item ${index + 1} quantity`}
             value={item.qty}
             onChange={(e) => onChange({ qty: Number(e.target.value) })}
           />
@@ -3113,6 +3117,7 @@ function DraggableLineItemRow({
             min={0}
             step="0.01"
             placeholder="Price"
+            aria-label={`Item ${index + 1} price`}
             value={item.price}
             onChange={(e) => onChange({ price: Number(e.target.value) })}
           />
