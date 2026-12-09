@@ -2606,7 +2606,9 @@ function Editor() {
             <Link
               to="/print/$id"
               params={{ id: draft.id }}
-              onClick={() => save()}
+              onClick={(event) => {
+                if (!save()) event.preventDefault();
+              }}
               className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-border bg-secondary px-3 text-sm font-medium text-foreground hover:border-primary/50"
             >
               <Download className="h-4 w-4 text-primary" />
