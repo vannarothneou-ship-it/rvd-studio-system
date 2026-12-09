@@ -2731,7 +2731,9 @@ function Editor() {
               toast.error(
                 err instanceof Error ? err.message : "Unable to save payment",
               );
+              return false;
             }
+            return true;
           }}
           onDelete={
             paymentDrawerState.isExisting
