@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Download, FileImage, FileText, Filter, FolderOpen, Loader2, RefreshCw, Search, Star, X } from "lucide-react";
 import { toast } from "sonner";
-import { Btn } from "@/components/rv/ui";
+import { Btn, useOverlayFocus } from "@/components/rv/ui";
 import { getSupabaseSession } from "@/lib/supabase-adapter";
 import {
   PortfolioMetadataClient,
@@ -47,6 +47,8 @@ export function PortfolioLibrary() {
   const [clientFilter, setClientFilter] = useState("all");
   const [projectFilter, setProjectFilter] = useState("all");
   const [selected, setSelected] = useState<PortfolioAsset | null>(null);
+  const detailsDialogRef = useRef<HTMLElement>(null);
+  useOverlayFocus(!!selected, () => setSelected(null), detailsDialogRef);
   const [saving, setSaving] = useState(false);
   const [signedUrls, setSignedUrls] = useState<Record<string, string>>({});
   const [loadingPreview, setLoadingPreview] = useState<string | null>(null);
@@ -251,7 +253,7 @@ export function PortfolioLibrary() {
 
       {selected && (
         <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelected(null); }}>
-          <section role="dialog" aria-modal="true" aria-labelledby="portfolio-asset-title" className="max-h-[92dvh] w-full max-w-3xl overflow-y-auto rounded-t-2xl border border-border bg-background shadow-2xl sm:rounded-2xl">
+          <section ref={detailsDialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="portfolio-asset-title" className="max-h-[92dvh] w-full max-w-3xl overflow-y-auto rounded-t-2xl border border-border bg-background shadow-2xl sm:rounded-2xl">
             <AssetDetails
               asset={selected}
               previewUrl={signedUrls[selected.id] ?? null}
