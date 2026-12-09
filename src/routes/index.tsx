@@ -286,7 +286,16 @@ function CommandDashboard() {
 
   const month = today().slice(0, 7);
   const bal = useMemo(() => workspaceBalances(db, month), [db, month]);
-  const output = useMemo(() => designOutputSummary(db), [db]);
+  const output = useMemo(
+    () =>
+      designOutputSummary({
+        services: db.services,
+        clients: db.clients,
+        workTasks: db.workTasks,
+        projects: db.projects,
+      }),
+    [db.services, db.clients, db.workTasks, db.projects],
+  );
 
   const personalTrend = useMemo(
     () => personalSeries(db, cashRange === "all" ? "12m" : cashRange, month),
