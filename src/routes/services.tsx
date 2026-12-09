@@ -114,7 +114,8 @@ function serviceIcon(s: Service): LucideIcon {
 }
 
 function Services() {
-  const db = useDB((d) => d);
+  const services = useDB((d) => d.services);
+  const ownerName = useDB((d) => d.settings.ownerName);
   const nav = useNavigate();
   const [q, setQ] = useState("");
   const debouncedQ = useDebouncedValue(q, 180);
@@ -129,7 +130,7 @@ function Services() {
 
   const allTagCounts = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const s of db.services) {
+    for (const s of services) {
       for (const t of effectiveServiceTags(s)) {
         counts.set(t, (counts.get(t) ?? 0) + 1);
       }
@@ -137,11 +138,11 @@ function Services() {
     return Array.from(counts.entries()).sort(
       (a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
     );
-  }, [db.services]);
+  }, [services]);
 
   const filtered = useMemo(() => {
     const query = debouncedQ.trim().toLowerCase();
-    const list = db.services.filter((s) => {
+    const list = services.filter((s) => {
       const sTags = effectiveServiceTags(s);
       return (
         (pillar === "All" || s.pillar === pillar) &&
@@ -157,7 +158,7 @@ function Services() {
       if (sortBy === "name") return a.name.localeCompare(b.name);
       return a.code.localeCompare(b.code);
     });
-  }, [db.services, pillar, activeTag, debouncedQ, sortBy]);
+  }, [services, pillar, activeTag, debouncedQ, sortBy]);
 
   const grouped = useMemo(() => {
     const map = new Map<string, Service[]>();
@@ -171,8 +172,8 @@ function Services() {
   }, [filtered]);
 
   const avgRate =
-    db.services.length > 0
-      ? db.services.reduce((a, s) => a + s.rate, 0) / db.services.length
+    services.length > 0
+      ? services.reduce((a, s) => a + s.rate, 0) / services.length
       : 0;
 
   const openEditor = useCallback((s: Service) => {
@@ -285,7 +286,7 @@ function Services() {
         defaultSpan: 4,
         render: () => (
           <Glass className="h-full">
-            <Stat label="Catalogue" value={`${db.services.length} services`} />
+            <Stat label="Catalogue" value={`${services.length} services`} />
           </Glass>
         ),
       },
@@ -374,11 +375,11 @@ function Services() {
                       : "border-border bg-muted/40 text-muted-foreground hover:border-primary/40 hover:text-foreground",
                   )}
                 >
-                  All ({db.services.length})
+                  All ({services.length})
                 </button>
                 {PILLARS.map((p) => {
                   const PIcon = pillarIcon(p);
-                  const count = db.services.filter(
+                  const count = services.filter(
                     (s) => s.pillar === p,
                   ).length;
                   const selected = pillar === p;
@@ -456,7 +457,7 @@ function Services() {
       },
     ],
     [
-      db.services,
+      services,
       avgRate,
       q,
       sortBy,
@@ -474,7 +475,7 @@ function Services() {
     <>
       <PageHeader
         title="Services"
-        owner={db.settings.ownerName}
+        owner={ownerName}
         action={
           <div className="flex flex-wrap items-center gap-2">
             <Btn
@@ -503,7 +504,7 @@ function Services() {
                   id: uid(),
                   code: nextCode(
                     "SV-",
-                    db.services.map((s) => s.code),
+                    services.map((s) => s.code),
                   ),
                   pillar: pillar === "All" ? (PILLARS[0] ?? "") : pillar,
                   name: "",
@@ -533,7 +534,7 @@ function Services() {
 
       <ServiceSideDrawer
         service={selectedService}
-        services={db.services}
+        services={services}
         allTagCounts={allTagCounts}
         gridTag={activeTag}
         onApplyGridTag={(t) => setActiveTag(t)}
@@ -555,7 +556,7 @@ function Services() {
         onDelete={(v) => {
           const blocker = serviceDeleteBlocker(db, v.id);
           if (blocker) return blocker;
-          const removed = db.services.find((s) => s.id === v.id) ?? v;
+          const removed = services.find((s) => s.id === v.id) ?? v;
           setDB((d) => ({
             ...d,
             services: d.services.filter((s) => s.id !== removed.id),
