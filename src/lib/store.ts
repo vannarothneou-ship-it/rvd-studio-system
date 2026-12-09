@@ -2969,7 +2969,9 @@ export interface ShowcaseWorkItem {
   productionSpec?: string;
 }
 
-export function designOutputSummary(db: DB) {
+export function designOutputSummary(
+  db: Pick<DB, "services" | "clients" | "workTasks" | "projects">,
+) {
   const svcMap = new Map(db.services.map((s) => [s.id, s]));
   const clientMap = new Map(db.clients.map((c) => [c.id, c]));
   const items: ShowcaseWorkItem[] = [];
