@@ -116,6 +116,8 @@ function serviceIcon(s: Service): LucideIcon {
 function Services() {
   const services = useDB((d) => d.services);
   const ownerName = useDB((d) => d.settings.ownerName);
+  const projects = useDB((d) => d.projects);
+  const invoices = useDB((d) => d.invoices);
   const nav = useNavigate();
   const [q, setQ] = useState("");
   const debouncedQ = useDebouncedValue(q, 180);
@@ -554,7 +556,7 @@ function Services() {
           });
         }}
         onDelete={(v) => {
-          const blocker = serviceDeleteBlocker(db, v.id);
+          const blocker = serviceDeleteBlocker({ projects: projects ?? [], invoices: invoices ?? [] }, v.id);
           if (blocker) return blocker;
           const removed = services.find((s) => s.id === v.id) ?? v;
           setDB((d) => ({
