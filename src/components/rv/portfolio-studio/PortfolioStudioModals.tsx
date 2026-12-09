@@ -198,6 +198,8 @@ export function PortfolioPreviewOverlay({
   const [pageIdx, setPageIdx] = useState(0);
   const [viewport, setViewport] = useState({ w: 1200, h: 800 });
   const containerRef = useRef<HTMLDivElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useOverlayFocus(open, onClose, dialogRef);
 
   useEffect(() => {
     if (!open) return;
@@ -223,7 +225,7 @@ export function PortfolioPreviewOverlay({
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" || e.key.toLowerCase() === "p") {
+      if (e.key.toLowerCase() === "p") {
         e.preventDefault();
         onClose();
       } else if (
@@ -255,6 +257,8 @@ export function PortfolioPreviewOverlay({
   return (
     <Portal>
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label="Full screen portfolio preview"
