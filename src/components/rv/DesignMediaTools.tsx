@@ -1,4 +1,4 @@
-import { Portal } from "@/components/rv/ui";
+import { Portal, useOverlayFocus } from "@/components/rv/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -275,6 +275,8 @@ export function MediaLightboxViewer({
   const [activeIndex, setActiveIndex] = useState(0);
   const [resolvedUrl, setResolvedUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useOverlayFocus(item !== null, onClose, dialogRef);
 
   useEffect(() => {
     if (!item) return;
@@ -309,7 +311,6 @@ export function MediaLightboxViewer({
   useEffect(() => {
     if (!item) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
       if (e.key === "ArrowRight" && mediaList.length > 1) {
         setActiveIndex((i) => (i + 1) % mediaList.length);
       }
@@ -326,6 +327,8 @@ export function MediaLightboxViewer({
   const overlay = (
     <div
       className="fixed inset-0 z-[110] flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm sm:p-6"
+      ref={dialogRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-label={item.title}
