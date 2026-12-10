@@ -427,11 +427,7 @@ export function StudioLeftPanel({
                 );
               })}
             </div>
-          ) : (
-            <p className="rounded-xl border border-border/60 bg-background/40 p-3 text-xs leading-relaxed text-muted-foreground">
-              Drop photos, paste with Ctrl+V, or import from your Studio Projects & Work Tasks.
-            </p>
-          )}
+          ) : null}
 
           {extraDocs.length > 0 && (
             <div className="space-y-1.5 border-t border-border/60 pt-2.5">
@@ -463,10 +459,6 @@ export function StudioLeftPanel({
               </div>
             </div>
           )}
-
-          <p className="text-[0.7rem] leading-relaxed text-muted-foreground">
-            Click an image box on the canvas, then click or drag any asset into it.
-          </p>
         </div>
       )}
 

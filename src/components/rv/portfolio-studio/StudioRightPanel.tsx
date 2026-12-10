@@ -344,7 +344,7 @@ export function StudioRightPanel({
             />
           </InspectorSection>
 
-          <InspectorSection title="Boxes">
+          <InspectorSection title="Boxes" defaultOpen={false}>
             <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
               <ColorItem
                 label="Fill"
@@ -420,7 +420,7 @@ export function StudioRightPanel({
             />
           </InspectorSection>
 
-          <InspectorSection title="Text & lists">
+          <InspectorSection title="Text & lists" defaultOpen={false}>
             <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
               <ColorItem
                 label="Text"
@@ -1026,7 +1026,7 @@ function RangeRow({
         step={step}
         value={value}
         onChange={(e) => onChange(Number(e.target.value))}
-        className="w-full accent-[var(--accent-blue)]"
+        className="w-full accent-foreground"
       />
       <input
         type="number"
@@ -1135,7 +1135,7 @@ function CheckboxRow({
         aria-label={label}
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
-        className="h-4 w-4 accent-[var(--accent-blue)]"
+        className="h-4 w-4 accent-foreground"
       />
     </label>
   );
