@@ -768,6 +768,7 @@ function Invoices() {
     <>
       <PageHeader
         title="Invoices & documents"
+        subtitle="Quotations, agreements, invoices, and delivery notes"
         owner={db.settings.ownerName}
         action={
           <div className="flex flex-wrap items-center gap-2">

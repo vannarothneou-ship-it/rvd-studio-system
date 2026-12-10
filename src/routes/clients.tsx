@@ -530,6 +530,7 @@ function Page() {
     <>
       <PageHeader
         title="Clients"
+        subtitle="Client directory, billing history, and active relationships"
         owner={db.settings.ownerName}
         action={
           <div className="flex flex-wrap items-center gap-2">

@@ -120,6 +120,7 @@ function CalendarPage() {
     <div className="space-y-4">
       <PageHeader
         title="Calendar"
+        subtitle="Unified studio deadlines, invoices, work tasks, and KH holidays"
         action={
           <div className="flex flex-wrap items-center gap-1.5">
             <Btn

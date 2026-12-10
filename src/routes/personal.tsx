@@ -1856,6 +1856,13 @@ function PersonalPage() {
               ? "Studio Money"
               : "Combined Money"
         }
+        subtitle={
+          moneyScope === "Personal"
+            ? "Daily spending, card breakdown, budgets, and savings goals"
+            : moneyScope === "Studio"
+              ? "Studio cash inflows, operating costs, and net liquidity"
+              : "Unified personal and studio balances, flows, and transfers"
+        }
         owner={db.settings.ownerName}
         action={
           <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">

@@ -163,6 +163,7 @@ function PortfolioPage() {
     <>
       <PageHeader
         title="Portfolio"
+        subtitle="Curated visual works, deck studio, and case studies"
         owner={db.settings.ownerName}
         action={
           <SlidingTabs

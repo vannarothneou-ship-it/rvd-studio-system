@@ -207,6 +207,7 @@ function MorePage() {
     <div className="space-y-4">
       <PageHeader
         title="More"
+        subtitle="Studio directory, documents, notes, and workspace tools"
         action={
           <Btn
             type="button"

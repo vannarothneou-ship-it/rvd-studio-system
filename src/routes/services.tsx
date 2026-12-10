@@ -477,6 +477,7 @@ function Services() {
     <>
       <PageHeader
         title="Services"
+        subtitle="Service catalog, deliverables, and standard pricing tiers"
         owner={ownerName}
         action={
           <div className="flex flex-wrap items-center gap-2">

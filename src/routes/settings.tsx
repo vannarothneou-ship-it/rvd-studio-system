@@ -621,7 +621,11 @@ function Page() {
 
   return (
     <>
-      <PageHeader title="Settings" owner={s.ownerName} />
+      <PageHeader
+        title="Settings"
+        subtitle="Studio identity, FX rate, local backups, and cloud sync"
+        owner={s.ownerName}
+      />
       <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-primary/25 bg-primary/5 px-3 py-2.5 sm:hidden">
         <div className="min-w-0">
           <p className="text-xs font-semibold text-foreground">Looking for Cloud Sync?</p>

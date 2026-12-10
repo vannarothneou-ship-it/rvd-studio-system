@@ -1128,6 +1128,11 @@ export function WorkWorkspace({ embedded = false }: { embedded?: boolean }) {
     <>
       <PageHeader
         title={embedded ? "Work Tasks" : "Full-Time Work & Portfolio"}
+        subtitle={
+          embedded
+            ? "Design production queue, approvals, and deliverables"
+            : "Design tasks, brand output, and portfolio archive"
+        }
         owner={settings.ownerName}
         action={
           <div className="no-print grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center">
