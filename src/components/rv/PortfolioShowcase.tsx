@@ -942,12 +942,22 @@ export function PortfolioSummaryView({
   return (
     <div className="space-y-5">
       {/* Executive Portfolio Monograph Header */}
-      <Glass>
+      <Glass className="editorial-grid dark:obsidian-folder">
         <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0 flex-1">
-            <p className="text-xs font-medium text-primary">
-              Portfolio Summary · {ownerName}
-            </p>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+                <span
+                  aria-hidden="true"
+                  className="h-2 w-2 rounded-full bg-accent-red"
+                />
+                Portfolio Monograph
+              </span>
+              <span className="text-muted-foreground">·</span>
+              <span className="font-num text-muted-foreground">
+                {ownerName} · {today().slice(0, 4)}
+              </span>
+            </div>
             {editingBio ? (
               <form
                 className="mt-2 space-y-2.5"

@@ -49,6 +49,7 @@ import {
 } from "@/components/rv/BentoGrid";
 import { WorkspaceBalanceCard } from "@/components/rv/WorkspaceBalanceCard";
 import { BillingFlowFunnel } from "@/components/rv/BillingFlowFunnel";
+import { StudioDeliveryHealthCard } from "@/components/rv/StudioDeliveryHealthCard";
 import { useReceiptScanner } from "@/components/rv/ReceiptScannerContext";
 import { QuickStudioIncomeDrawer } from "@/components/rv/QuickTxDrawer";
 import { PaymentEditorDrawer } from "@/components/rv/PaymentEditorDrawer";
@@ -150,6 +151,11 @@ const SYSTEM_WIDGET_CATALOG: { id: string; label: string; desc: string }[] = [
     id: "billingFlow",
     label: "Billing flow funnel",
     desc: "Proposal-to-cash conversion across Quotations, Agreements, Invoices & Payments",
+  },
+  {
+    id: "deliveryHealth",
+    label: "Delivery & output health",
+    desc: "14-week dot-matrix output cadence heatmap and on-time delivery SLA",
   },
   {
     id: "categoryMixPie",
@@ -793,6 +799,12 @@ function StudioDashboard() {
         defaultSpan: 6,
         render: () => <BillingFlowFunnel db={db} className="h-full" />,
       },
+      deliveryHealth: {
+        id: "deliveryHealth",
+        title: "Delivery & output health",
+        defaultSpan: 6,
+        render: () => <StudioDeliveryHealthCard db={db} className="h-full" />,
+      },
       periodPulse: {
         id: "periodPulse",
         title: "Monthly studio revenue pulse",
@@ -1274,6 +1286,7 @@ function StudioDashboard() {
     allWidgets["netProfit"]!,
     allWidgets["cashFlowChart"]!,
     allWidgets["billingFlow"]!,
+    allWidgets["deliveryHealth"]!,
     allWidgets["invoicesSummary"]!,
     allWidgets["followUps"]!,
     allWidgets["projectPipeline"]!,

@@ -2455,9 +2455,9 @@ function Editor() {
                   to="/invoices/$id"
                   params={{ id: existing.id }}
                   className={cn(
-                    "font-num inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors",
+                    "font-num inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors sm:min-h-[36px]",
                     active
-                      ? "border-primary bg-primary text-primary-foreground shadow-xs"
+                      ? "border-accent-red bg-accent-red text-white shadow-xs"
                       : "border-border bg-secondary text-foreground hover:border-primary/50",
                   )}
                 >
