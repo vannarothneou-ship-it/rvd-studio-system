@@ -3,7 +3,7 @@
   "framework": "tanstack-start",
   "git": {
     "deploymentEnabled": {
-      "main": true,
+      "main": false,
       "feature/portfolio-r2-library-foundation": false
     }
   }
