@@ -80,13 +80,16 @@ export function PortfolioExportModal({
                 }
                 className="field min-h-[38px] max-w-[230px] text-base sm:text-xs"
               >
-                <option value="pdf">PDF (client / print)</option>
+                <option value="pdf">PDF — High-DPI Crisp (instant download)</option>
+                <option value="pdf-vector">
+                  PDF — Vector Text (selectable · Save as PDF)
+                </option>
                 <option value="png">PNG images (social)</option>
                 <option value="jpg">JPG images (social)</option>
               </select>
             </label>
 
-            {exportFormat !== "pdf" && (
+            {exportFormat !== "pdf" && exportFormat !== "pdf-vector" && (
               <>
                 <label className="flex items-center justify-between gap-3">
                   <span className="text-muted-foreground">Size</span>
@@ -139,8 +142,10 @@ export function PortfolioExportModal({
 
             <p className="rounded-xl border border-border/60 bg-background/50 p-3 text-[0.72rem] leading-relaxed text-muted-foreground">
               {exportFormat === "pdf"
-                ? "PDF export preserves your selected page dimensions, custom typography, frosted glass layers, and Studio PDF metadata."
-                : "Multiple social images are bundled automatically into one ZIP archive. Instagram carousels support up to 20 images."}
+                ? "High-DPI 2.5× lossless PNG PDF: razor-sharp typography with zero JPEG compression artifacts, exact dimensions, and embedded studio metadata."
+                : exportFormat === "pdf-vector"
+                  ? "Vector Text PDF: opens your browser's native Print-to-PDF engine at exact slide dimensions for 100% selectable, infinitely sharp English & Khmer text."
+                  : "Multiple social images are bundled automatically into one ZIP archive. Instagram carousels support up to 20 images."}
             </p>
           </div>
 

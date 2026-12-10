@@ -187,6 +187,6 @@ export interface PortfolioProjectSnapshot {
   pages: PortfolioPage[];
 }
 
-export type SocialExportFormat = "pdf" | "png" | "jpg";
+export type SocialExportFormat = "pdf" | "pdf-vector" | "png" | "jpg";
 export type SocialExportLayoutMode = "adapt" | "fit" | "fill";
 export type ExportPageScope = "all" | "cur";

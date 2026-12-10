@@ -75,6 +75,7 @@ import {
 import {
   exportPortfolioPdf,
   exportPortfolioSocialImages,
+  exportPortfolioVectorPrintPdf,
 } from "@/lib/portfolio-studio/export";
 import {
   FORMAT_META,
@@ -2009,7 +2010,7 @@ export function PortfolioStudio({
   );
 
   const handleConfirmExport = async (opts: {
-    format: "pdf" | "png" | "jpg";
+    format: "pdf" | "pdf-vector" | "png" | "jpg";
     sizeIndex: number;
     layoutMode: "adapt" | "fit" | "fill";
     scope: "all" | "cur";
@@ -2029,7 +2030,17 @@ export function PortfolioStudio({
           renderPageIntoHost,
           onProgress: setStatusMessage,
         });
-        toast.success("Portfolio PDF exported");
+        toast.success("High-DPI Portfolio PDF exported");
+      } else if (opts.format === "pdf-vector") {
+        await exportPortfolioVectorPrintPdf({
+          pages: snapshot.pages,
+          format: snapshot.o,
+          style: snapshot.st,
+          info: snapshot.info,
+          renderPageIntoHost,
+          onProgress: setStatusMessage,
+        });
+        toast.success("Vector PDF print dialog ready — choose Save as PDF");
       } else {
         await exportPortfolioSocialImages({
           pages: snapshot.pages,

@@ -51,8 +51,12 @@ async function renderPageNodeWithGlassBlur(
     html2canvas(el, {
       scale,
       useCORS: true,
+      allowTaint: false,
       backgroundColor: bgColorFallback || null,
       logging: false,
+      imageTimeout: 15_000,
+      windowWidth: Math.max(el.scrollWidth, el.offsetWidth),
+      windowHeight: Math.max(el.scrollHeight, el.offsetHeight),
       onclone: sanitizeClonedDocForCanvas,
     });
 
@@ -105,10 +109,39 @@ async function renderPageNodeWithGlassBlur(
   return capture(pageNode);
 }
 
-export async function waitForStudioFonts(): Promise<void> {
-  if (typeof document === "undefined" || !("fonts" in document)) return;
+async function waitForPageImages(pageNode: HTMLElement): Promise<void> {
+  const imgs = Array.from(pageNode.querySelectorAll("img"));
   await Promise.all(
-    STUDIO_FONTS.map((f) => document.fonts.load(`16px "${f}"`).catch(() => null)),
+    imgs.map((img) => {
+      if (img.complete && img.naturalWidth > 0) {
+        return typeof img.decode === "function"
+          ? img.decode().catch(() => null)
+          : Promise.resolve();
+      }
+      return new Promise<void>((resolve) => {
+        const done = () => resolve();
+        img.addEventListener("load", done, { once: true });
+        img.addEventListener("error", done, { once: true });
+        window.setTimeout(done, 4000);
+      });
+    }),
+  );
+}
+
+export async function waitForStudioFonts(
+  priorityFonts?: readonly string[],
+): Promise<void> {
+  if (typeof document === "undefined" || !("fonts" in document)) return;
+  const families = Array.from(
+    new Set([...(priorityFonts ?? []), ...STUDIO_FONTS, "Noto Sans Khmer"]),
+  ).filter(Boolean);
+  const weights = [400, 500, 600, 700];
+  await Promise.all(
+    families.flatMap((f) =>
+      weights.map((w) =>
+        document.fonts.load(`${w} 16px "${f}"`).catch(() => null),
+      ),
+    ),
   );
   await document.fonts.ready.catch(() => null);
 }
@@ -126,8 +159,8 @@ export async function exportPortfolioPdf(options: {
   onProgress?: (msg: string) => void;
 }): Promise<void> {
   const { pages, format, style, info, renderPageIntoHost, onProgress } = options;
-  onProgress?.("Loading fonts…");
-  await waitForStudioFonts();
+  onProgress?.("Loading crisp typography…");
+  await waitForStudioFonts([style.fh, style.fb]);
 
   const { jsPDF } = await import("jspdf");
   const [, , width, height] = FORMAT_META[format];
@@ -154,29 +187,147 @@ export async function exportPortfolioPdf(options: {
       creator: "RothVan Portfolio Studio",
     });
 
+    // 2.5x Retina/Print scale + lossless PNG eliminates JPEG text halos & blurriness
+    const renderScale = pages.length > 16 ? 2 : 2.5;
+
     for (let i = 0; i < pages.length; i++) {
-      onProgress?.(`Rendering page ${i + 1} of ${pages.length}…`);
+      onProgress?.(`Rendering crisp page ${i + 1} of ${pages.length}…`);
       host.innerHTML = "";
       const pageEl = await renderPageIntoHost(i, host, null);
-      const canvas = await renderPageNodeWithGlassBlur(pageEl, 1.5, style.c0);
+      await waitForPageImages(pageEl);
+      const canvas = await renderPageNodeWithGlassBlur(
+        pageEl,
+        renderScale,
+        style.c0,
+      );
       if (i > 0) pdf.addPage([width, height], orient);
       pdf.addImage(
-        canvas.toDataURL("image/jpeg", 0.92),
-        "JPEG",
+        canvas.toDataURL("image/png"),
+        "PNG",
         0,
         0,
         width,
         height,
+        undefined,
+        "FAST",
       );
     }
 
     const base = (info.studio || "portfolio").trim().replace(/\s+/g, "-");
     const blob = pdf.output("blob");
     triggerBlobDownload(blob, `${base}-portfolio.pdf`);
-    onProgress?.("PDF ready");
+    onProgress?.("High-DPI PDF ready");
   } finally {
     host.remove();
   }
+}
+
+/**
+ * Vector-text PDF export via browser's native Skia Print-to-PDF engine.
+ * Preserves 100% selectable, infinitely sharp vector text (English + Khmer)
+ * and full-resolution original images at exact slide dimensions.
+ */
+export async function exportPortfolioVectorPrintPdf(options: {
+  pages: PortfolioPage[];
+  format: PortfolioFormat;
+  style: PortfolioStyle;
+  info: StudioInfo;
+  renderPageIntoHost: (
+    pageIndex: number,
+    host: HTMLElement,
+    adaptiveSize: null,
+  ) => Promise<HTMLElement>;
+  onProgress?: (msg: string) => void;
+}): Promise<void> {
+  const { pages, format, style, info, renderPageIntoHost, onProgress } = options;
+  onProgress?.("Preparing vector print pages…");
+  await waitForStudioFonts([style.fh, style.fb]);
+
+  const [, , width, height] = FORMAT_META[format];
+  const host = document.createElement("div");
+  host.style.cssText =
+    "position:fixed;left:-99999px;top:0;pointer-events:none;z-index:-1;";
+  document.body.appendChild(host);
+
+  const pageHtmlList: string[] = [];
+  try {
+    for (let i = 0; i < pages.length; i++) {
+      onProgress?.(`Preparing slide ${i + 1} of ${pages.length}…`);
+      host.innerHTML = "";
+      const pageEl = await renderPageIntoHost(i, host, null);
+      await waitForPageImages(pageEl);
+      pageHtmlList.push(pageEl.outerHTML);
+    }
+  } finally {
+    host.remove();
+  }
+
+  const iframe = document.createElement("iframe");
+  iframe.style.cssText =
+    "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;";
+  document.body.appendChild(iframe);
+
+  const doc = iframe.contentDocument;
+  const win = iframe.contentWindow;
+  if (!doc || !win) {
+    iframe.remove();
+    throw new Error("Could not open print frame for vector PDF export.");
+  }
+
+  const headStyles = Array.from(
+    document.querySelectorAll('link[rel="stylesheet"], style'),
+  )
+    .map((node) => node.outerHTML)
+    .join("\n");
+
+  const title = info.doctitle || `${info.studio || "RothVan"} – Portfolio`;
+  doc.open();
+  doc.write(`<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>${title.replace(/</g, "&lt;")}</title>
+${headStyles}
+<style>
+  @page { size: ${width}px ${height}px; margin: 0; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: ${style.c0 || "#000"};
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  .rv-vector-slide {
+    width: ${width}px;
+    height: ${height}px;
+    overflow: hidden;
+    page-break-after: always;
+    break-after: page;
+  }
+  .rv-vector-slide:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+</style>
+</head>
+<body>
+${pageHtmlList.map((html) => `<div class="rv-vector-slide">${html}</div>`).join("\n")}
+</body>
+</html>`);
+  doc.close();
+
+  await new Promise<void>((resolve) => {
+    window.setTimeout(resolve, 450);
+  });
+  await doc.fonts?.ready.catch(() => null);
+
+  onProgress?.("Choose 'Save as PDF' in print dialog");
+  win.focus();
+  win.print();
+
+  window.setTimeout(() => {
+    iframe.remove();
+  }, 60_000);
 }
 
 export async function exportPortfolioSocialImages(options: {
@@ -185,7 +336,7 @@ export async function exportPortfolioSocialImages(options: {
   format: PortfolioFormat;
   style: PortfolioStyle;
   info: StudioInfo;
-  imageFormat: Exclude<SocialExportFormat, "pdf">;
+  imageFormat: Exclude<SocialExportFormat, "pdf" | "pdf-vector">;
   sizeIndex: number;
   layoutMode: SocialExportLayoutMode;
   scope: ExportPageScope;
