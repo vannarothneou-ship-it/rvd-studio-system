@@ -275,30 +275,30 @@ export function TodayFocusCard({
   }
 
   return (
-    <section className={cn("border-b border-border/70 pb-4", className)}>
-      <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <div className="min-w-0">
-            <p className="mb-1 text-xs font-medium text-muted-foreground">
-              Priorities
-            </p>
-            <div className="flex items-center gap-2">
-              <h2 className="font-display text-lg font-semibold leading-tight tracking-[-0.025em]">
-                Needs attention
-              </h2>
-              <span className="font-num rounded-md bg-muted px-2 py-0.5 text-xs font-semibold text-foreground">
-                {filtered.length}
-              </span>
-            </div>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {globalScope === "All"
-                ? "Studio, personal and work priorities"
-                : globalScope === "Studio"
-                  ? "Studio priorities and follow-ups"
-                  : "Personal priorities and reminders"}
-            </p>
-          </div>
+    <section
+      className={cn(
+        "rounded-2xl border border-border bg-card p-4 sm:p-5",
+        className,
+      )}
+    >
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <h2 className="font-display text-base font-semibold leading-tight tracking-[-0.02em] text-foreground">
+            Needs attention
+          </h2>
+          <span className="font-num rounded-full bg-accent-red/12 px-2 py-0.5 text-[0.7rem] font-semibold text-accent-red">
+            {filtered.length}
+          </span>
         </div>
+        {filtered.length > 5 && (
+          <button
+            type="button"
+            onClick={() => setExpanded((e) => !e)}
+            className="ios-tap rounded-full border border-border bg-surface-2/60 px-3 py-1 text-xs font-medium text-foreground transition-colors hover:border-accent-red/45 hover:text-accent-red"
+          >
+            {expanded ? "Show top 5" : `Show all (${filtered.length})`}
+          </button>
+        )}
       </div>
 
       {visible.length === 0 ? (
@@ -307,7 +307,7 @@ export function TodayFocusCard({
           {globalScope === "All" ? "your workspace" : globalScope}.
         </p>
       ) : (
-        <ul className="divide-y divide-border/60 rounded-2xl border border-white/10 bg-card/85 px-3 sm:px-4">
+        <ul className="space-y-1">
           {visible.map((item) => {
             const Icon =
               item.kind === "invoice" || item.kind === "quote"
@@ -336,7 +336,7 @@ export function TodayFocusCard({
             return (
               <li
                 key={item.id}
-                className="flex min-w-0 flex-wrap items-center justify-between gap-3 py-3 sm:flex-nowrap"
+                className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-xl px-2.5 py-2.5 transition-colors hover:bg-surface-2/60 sm:flex-nowrap"
               >
                 <div className="flex min-w-0 flex-1 items-center gap-2.5">
                   {item.kind === "work" ? (
@@ -502,20 +502,6 @@ export function TodayFocusCard({
             );
           })}
         </ul>
-      )}
-
-      {filtered.length > 5 && (
-        <div className="mt-2.5 flex justify-end border-t border-border/60 pt-2">
-          <button
-            type="button"
-            onClick={() => setExpanded((e) => !e)}
-            className="text-xs font-semibold text-accent-blue hover:underline"
-          >
-            {expanded
-              ? "Show top 5 actions"
-              : `Show all ${filtered.length} actions`}
-          </button>
-        </div>
       )}
     </section>
   );
