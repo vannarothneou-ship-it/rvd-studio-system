@@ -233,18 +233,25 @@ export function Glass({
 
 export function PageHeader({
   title,
+  subtitle,
   action,
 }: {
   title: string;
+  subtitle?: string;
   owner?: string;
   action?: ReactNode;
 }) {
   return (
-    <header className="rise mb-4 flex flex-col gap-2.5 sm:mb-5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+    <header className="rise mb-4 flex flex-col gap-2.5 sm:mb-5 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
       <div className="min-w-0">
-        <h1 className="font-display-poster truncate font-display text-2xl font-medium tracking-[-0.04em] text-foreground sm:text-[2.25rem]">
+        <h1 className="font-display-poster truncate font-display text-2xl font-semibold tracking-[-0.035em] text-foreground sm:text-[2.1rem]">
           {title}
         </h1>
+        {subtitle && (
+          <p className="mt-1 truncate text-xs text-muted-foreground sm:text-[0.84rem]">
+            {subtitle}
+          </p>
+        )}
       </div>
       {action && (
         <div className="flex w-full shrink-0 flex-wrap items-center justify-end gap-2 sm:w-auto">
@@ -1041,6 +1048,7 @@ export function Stat({
   label,
   value,
   fullValue,
+  delta,
   tone: t,
   icon: Icon,
   invert = false,
@@ -1048,6 +1056,7 @@ export function Stat({
   label: string;
   value: string;
   fullValue?: string | undefined;
+  delta?: string | undefined;
   tone?: "pos" | "neg" | undefined;
   icon?: LucideIcon | undefined;
   invert?: boolean;
@@ -1057,22 +1066,38 @@ export function Stat({
       className="flex min-w-0 flex-col justify-between gap-0.5"
       title={fullValue ?? value}
     >
-      <p
-        className={cn(
-          "label-mono flex items-center gap-1 truncate",
-          invert && "text-white/75",
-        )}
-      >
-        {Icon && (
-          <Icon
+      <div className="flex items-center justify-between gap-1.5">
+        <p
+          className={cn(
+            "label-mono flex items-center gap-1 truncate",
+            invert && "text-white/75",
+          )}
+        >
+          {Icon && (
+            <Icon
+              className={cn(
+                "h-3 w-3 shrink-0",
+                invert ? "text-white/80" : "text-accent-red/85",
+              )}
+            />
+          )}
+          <span className="truncate">{label}</span>
+        </p>
+        {delta && (
+          <span
             className={cn(
-              "h-3 w-3 shrink-0",
-              invert ? "text-white/80" : "text-accent-blue/85",
+              "font-num shrink-0 rounded-full border px-1.5 py-0.5 text-[0.65rem] font-semibold leading-none",
+              t === "pos"
+                ? "border-positive/30 bg-positive/12 text-positive"
+                : t === "neg"
+                  ? "border-destructive/30 bg-destructive/12 text-destructive"
+                  : "border-border bg-surface-2 text-muted-foreground",
             )}
-          />
+          >
+            {delta}
+          </span>
         )}
-        <span className="truncate">{label}</span>
-      </p>
+      </div>
       <p
         className={cn(
           "font-num truncate text-base font-bold leading-tight sm:text-lg",

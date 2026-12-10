@@ -1,7 +1,8 @@
 /**
  * Centralized Design & Motion Tokens for RothVan Studio Ledger.
- * Editorial Studio OS tokens: neutral charcoal workspace, restrained blue interaction accent,
- * crisp monochrome primary actions, semantic status colors, and solid balance surfaces.
+ * Editorial Red & Black Studio OS: matte obsidian dark default + warm archival paper light mode,
+ * signal red editorial accent, stark monochrome primary actions, deep emerald positive states,
+ * and crisp 1px architectural borders.
  * Shape and spacing use a compact 4px base with an 8px section rhythm.
  * Motion rule: animate `transform` and `opacity` only (150–260ms), respecting reduced motion.
  */
@@ -10,7 +11,8 @@ export const DESIGN_TOKENS = {
   colors: {
     brandAccent: "var(--primary)",
     brandAccentHover: "var(--primary-hover)",
-    accentBlue: "var(--accent-blue)",
+    accentRed: "var(--accent-red)",
+    accentBlue: "var(--accent-red)",
     background: "var(--background)",
     foreground: "var(--foreground)",
     card: "var(--card)",
@@ -25,10 +27,10 @@ export const DESIGN_TOKENS = {
     glass: "var(--glass)",
     glassStrong: "var(--glass-strong)",
     glassBorder: "var(--glass-border)",
-    spotlightViolet: "#6a4cf5",
-    spotlightMagenta: "#d44df0",
-    spotlightOrange: "#ff7a3d",
-    spotlightCoral: "#ff5577",
+    spotlightViolet: "#d92d20",
+    spotlightMagenta: "#18181b",
+    spotlightOrange: "#e0442b",
+    spotlightCoral: "#ef4444",
   },
   radii: {
     xs: "0.25rem", // 4px — small indicators

@@ -48,6 +48,7 @@ import {
   type BentoWidgetDef,
 } from "@/components/rv/BentoGrid";
 import { WorkspaceBalanceCard } from "@/components/rv/WorkspaceBalanceCard";
+import { BillingFlowFunnel } from "@/components/rv/BillingFlowFunnel";
 import { useReceiptScanner } from "@/components/rv/ReceiptScannerContext";
 import { QuickStudioIncomeDrawer } from "@/components/rv/QuickTxDrawer";
 import { PaymentEditorDrawer } from "@/components/rv/PaymentEditorDrawer";
@@ -144,6 +145,11 @@ const SYSTEM_WIDGET_CATALOG: { id: string; label: string; desc: string }[] = [
     id: "cashFlowChart",
     label: "Studio cash flow",
     desc: "Interactive 6m / 12m / All time client revenue vs studio costs",
+  },
+  {
+    id: "billingFlow",
+    label: "Billing flow funnel",
+    desc: "Proposal-to-cash conversion across Quotations, Agreements, Invoices & Payments",
   },
   {
     id: "categoryMixPie",
@@ -781,6 +787,12 @@ function StudioDashboard() {
           />
         ),
       },
+      billingFlow: {
+        id: "billingFlow",
+        title: "Billing flow funnel",
+        defaultSpan: 6,
+        render: () => <BillingFlowFunnel db={db} className="h-full" />,
+      },
       periodPulse: {
         id: "periodPulse",
         title: "Monthly studio revenue pulse",
@@ -1261,6 +1273,7 @@ function StudioDashboard() {
   const studioDashboardList: BentoWidgetDef[] = [
     allWidgets["netProfit"]!,
     allWidgets["cashFlowChart"]!,
+    allWidgets["billingFlow"]!,
     allWidgets["invoicesSummary"]!,
     allWidgets["followUps"]!,
     allWidgets["projectPipeline"]!,
@@ -1292,6 +1305,7 @@ function StudioDashboard() {
     <>
       <PageHeader
         title={currentCustomTab ? currentCustomTab.label : "Studio"}
+        subtitle="Revenue, billing conversion, and client delivery health"
         owner={db.settings.ownerName}
         action={
           <div className="flex flex-wrap items-center gap-2">

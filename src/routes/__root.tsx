@@ -108,7 +108,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
           content:
             "Unified command dashboard across RothVan Studio, full-time design work, and personal money with AI receipt scanning.",
         },
-        { name: "theme-color", content: "#25223a" },
+        { name: "theme-color", content: "#0d0d0f" },
         { name: "mobile-web-app-capable", content: "yes" },
         { name: "apple-mobile-web-app-capable", content: "yes" },
         {

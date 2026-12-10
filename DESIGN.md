@@ -17,11 +17,11 @@ Use typography, alignment, and whitespace to establish hierarchy. Use panels onl
 
 ## Color
 
-- Dark charcoal remains the primary workspace theme; the existing light theme remains supported.
-- Use neutral surfaces and high-contrast foreground text.
-- Keep the existing RothVan blue/cobalt interaction accent for focus, links, and selected states.
-- Primary actions retain the established monochrome treatment unless a workflow explicitly needs stronger accent emphasis.
-- Green, amber, and red are semantic status colors only. Pair color with text or an icon.
+- **Dark Obsidian Matte** (`#0D0D0F` canvas, `#151518` panels) is the default workspace theme; **Warm Archival Paper** (`#F6F4EE` canvas, `#FFFFFF` panels) is the light theme.
+- Use neutral surfaces, 1px hairline borders, and high-contrast foreground ink.
+- **Editorial Signal Red / Vermilion** (`--accent-red`) is the signature accent for active navigation, focus rings, key editorial metrics, and primary chart highlights.
+- Primary CTA buttons retain stark monochrome black/white contrast so red stays high-signal and editorial.
+- Deep emerald (`--positive`) represents positive cash inflows and paid states; warm amber (`--warning`) represents pending/due attention; red (`--destructive`) represents overdue/outflow risk. Pair color with text or an icon.
 - Do not add decorative gradients or rainbow status palettes.
 
 ## Spacing and layout

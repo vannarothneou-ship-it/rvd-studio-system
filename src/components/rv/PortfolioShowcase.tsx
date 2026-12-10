@@ -26,14 +26,14 @@ import { shortDate, today, type ShowcaseWorkItem } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
 const TYPE_COLORS = [
-  "var(--primary)",
-  "oklch(0.78 0.13 155)",
-  "oklch(0.68 0.12 245)",
-  "oklch(0.72 0.15 48)",
-  "oklch(0.7 0.14 22)",
-  "oklch(0.68 0.12 300)",
-  "oklch(0.74 0.08 190)",
-  "oklch(0.65 0.03 70)",
+  "var(--accent-red)",
+  "var(--foreground)",
+  "var(--positive)",
+  "var(--warning)",
+  "oklch(0.54 0.14 24)",
+  "oklch(0.55 0.01 260)",
+  "oklch(0.68 0.09 162)",
+  "oklch(0.66 0.03 78)",
 ];
 
 function monogramFor(name: string): string {
@@ -74,7 +74,7 @@ export function PortfolioGalleryCard({
   return (
     <article
       className={cn(
-        "group relative flex flex-col overflow-hidden rounded-2xl border border-border/80 bg-card/65 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/45",
+        "group relative flex flex-col overflow-hidden rounded-2xl border border-border/85 bg-card transition-all duration-200 hover:-translate-y-0.5 hover:border-accent-red/50",
       )}
     >
       {/* Visual Stage */}
@@ -155,27 +155,27 @@ export function PortfolioGalleryCard({
               <div className="h-px w-full bg-border/60" />
             </div>
           ) : (
-            <div className="relative flex h-full w-full flex-col justify-between bg-gradient-to-br from-muted/65 via-background/85 to-muted/30 p-4">
+            <div className="editorial-grid relative flex h-full w-full flex-col justify-between bg-surface-2/80 p-4 dark:obsidian-folder">
               <div className="flex items-center justify-between">
-                <span className="font-num text-[0.7rem] font-medium text-muted-foreground">
+                <span className="font-num rounded border border-border/70 bg-background/70 px-1.5 py-0.5 text-[0.68rem] font-medium text-muted-foreground">
                   {item.code}
                 </span>
                 <span
-                  className="h-2 w-2 rounded-full"
-                  style={{ backgroundColor: accent.dot }}
+                  className="h-2 w-2 rounded-full bg-accent-red"
+                  style={{ backgroundColor: accent.dot || "var(--accent-red)" }}
                 />
               </div>
               <div className="my-auto flex items-baseline justify-between gap-3">
-                <span className="font-display text-2xl font-bold tracking-tight text-foreground/85">
+                <span className="font-display text-2xl font-bold tracking-[-0.04em] text-foreground">
                   {monogramFor(item.projectGroup || item.title)}
                 </span>
-                <span className="text-[0.72rem] text-muted-foreground group-hover:text-primary">
-                  Attach mockup
+                <span className="rounded-full border border-border/80 bg-background/75 px-2.5 py-0.5 text-[0.7rem] font-medium text-muted-foreground transition-colors group-hover:border-accent-red/40 group-hover:text-accent-red">
+                  Attach mockup →
                 </span>
               </div>
               <div className="flex items-center justify-between text-[0.68rem] text-muted-foreground">
                 <span className="truncate">{item.designType}</span>
-                <span>{item.status}</span>
+                <span className="font-num">{item.status}</span>
               </div>
             </div>
           )}

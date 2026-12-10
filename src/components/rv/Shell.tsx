@@ -334,20 +334,26 @@ function ShellInner({ children }: { children: ReactNode }) {
       {/* Desktop workspace navigation */}
       <aside
         aria-label="Workspace navigation"
-        className="no-print hidden w-60 shrink-0 flex-col border-r border-[var(--hairline-soft)] bg-background px-4 py-5 sm:sticky sm:top-0 sm:flex sm:h-[100dvh] xl:w-64"
+        className="no-print hidden w-60 shrink-0 flex-col border-r border-sidebar-border bg-sidebar px-3.5 py-5 sm:sticky sm:top-0 sm:flex sm:h-[100dvh] xl:w-64"
       >
-        <Link to="/" className="ios-tap mb-5 flex items-center gap-3 px-1">
-          <img
-            src="/apple-touch-icon.png"
-            alt="RothVan"
-            className="h-8 w-8 shrink-0 rounded-full border border-border object-cover"
-          />
+        <Link to="/" className="ios-tap mb-5 flex items-center gap-3 px-1.5">
+          <div className="relative shrink-0">
+            <img
+              src="/apple-touch-icon.png"
+              alt="RothVan"
+              className="h-8 w-8 shrink-0 rounded-full border border-border object-cover"
+            />
+            <span
+              aria-hidden="true"
+              className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-sidebar bg-accent-red"
+            />
+          </div>
           <div className="min-w-0">
-            <p className="truncate font-display text-sm font-semibold tracking-[-0.02em] text-foreground">
+            <p className="truncate font-display text-sm font-semibold tracking-[-0.02em] text-sidebar-foreground">
               RothVan
             </p>
             <p className="truncate text-[0.72rem] text-muted-foreground">
-              Creative studio
+              Studio workspace
             </p>
           </div>
         </Link>
@@ -355,7 +361,7 @@ function ShellInner({ children }: { children: ReactNode }) {
         <div className="no-scrollbar flex-1 space-y-6 overflow-y-auto pr-0.5">
           {SIDEBAR_GROUPS.map((group) => (
             <div key={group.label}>
-              <p className="mb-1.5 px-2.5 text-[0.75rem] font-medium text-muted-foreground/80">
+              <p className="mb-1.5 px-2.5 text-[0.68rem] font-semibold uppercase tracking-[0.08em] text-muted-foreground/75">
                 {group.label}
               </p>
               <ul className="space-y-0.5">
@@ -368,16 +374,22 @@ function ShellInner({ children }: { children: ReactNode }) {
                         to={item.to}
                         aria-current={on ? "page" : undefined}
                         className={cn(
-                          "ios-tap flex min-h-[38px] items-center gap-2.5 rounded-[10px] px-2.5 text-[0.84rem] font-medium tracking-[-0.01em] transition-colors",
+                          "ios-tap relative flex min-h-[38px] items-center gap-2.5 rounded-[10px] px-2.5 text-[0.84rem] font-medium tracking-[-0.01em] transition-colors",
                           on
-                            ? "border border-border/80 bg-surface-2 text-foreground shadow-[inset_0_0.5px_0_oklch(1_0_0/10%)]"
-                            : "text-muted-foreground hover:bg-card hover:text-foreground",
+                            ? "border border-border/80 bg-sidebar-accent text-sidebar-accent-foreground shadow-[inset_0_0.5px_0_oklch(1_0_0/8%)]"
+                            : "border border-transparent text-muted-foreground hover:bg-card hover:text-foreground",
                         )}
                       >
+                        {on && (
+                          <span
+                            aria-hidden="true"
+                            className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-accent-red"
+                          />
+                        )}
                         <Icon
                           className={cn(
                             "h-4 w-4 shrink-0",
-                            on ? "text-accent-blue" : "text-current",
+                            on ? "text-accent-red" : "text-current",
                           )}
                         />
                         <span className="truncate">{item.label}</span>
@@ -390,7 +402,7 @@ function ShellInner({ children }: { children: ReactNode }) {
           ))}
         </div>
 
-        <div className="mt-3 space-y-3 border-t border-[var(--hairline-soft)] pt-3">
+        <div className="mt-3 space-y-3 border-t border-sidebar-border pt-3">
           <ul className="space-y-0.5">
             {SIDEBAR_FOOTER_ITEMS.map((item) => {
               const Icon = item.icon;
@@ -401,16 +413,22 @@ function ShellInner({ children }: { children: ReactNode }) {
                     to={item.to}
                     aria-current={on ? "page" : undefined}
                     className={cn(
-                      "ios-tap flex min-h-[38px] items-center gap-2.5 rounded-[10px] border px-2.5 text-[0.84rem] font-medium tracking-[-0.01em] transition-colors",
+                      "ios-tap relative flex min-h-[38px] items-center gap-2.5 rounded-[10px] border px-2.5 text-[0.84rem] font-medium tracking-[-0.01em] transition-colors",
                       on
-                        ? "border-border/80 bg-surface-2 text-foreground"
+                        ? "border-border/80 bg-sidebar-accent text-sidebar-accent-foreground"
                         : "border-transparent text-muted-foreground hover:bg-card hover:text-foreground",
                     )}
                   >
+                    {on && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-accent-red"
+                      />
+                    )}
                     <Icon
                       className={cn(
                         "h-4 w-4 shrink-0",
-                        on ? "text-accent-blue" : "text-current",
+                        on ? "text-accent-red" : "text-current",
                       )}
                     />
                     <span className="truncate">{item.label}</span>
@@ -419,6 +437,55 @@ function ShellInner({ children }: { children: ReactNode }) {
               );
             })}
           </ul>
+          <Link
+            to="/settings"
+            className="block rounded-xl border border-border/75 bg-card/80 px-3 py-2.5 transition-colors hover:border-border hover:bg-card"
+          >
+            <div className="flex items-center justify-between gap-2 text-[0.72rem]">
+              <span className="font-medium text-foreground">Ledger Sync</span>
+              <span
+                className={cn(
+                  "font-num inline-flex items-center gap-1.5 font-medium",
+                  indexedDbPersistStatus.state === "failed"
+                    ? "text-destructive"
+                    : indexedDbPersistStatus.state === "saving"
+                      ? "text-warning"
+                      : "text-positive",
+                )}
+              >
+                <span
+                  className={cn(
+                    "h-1.5 w-1.5 rounded-full",
+                    indexedDbPersistStatus.state === "failed"
+                      ? "bg-destructive"
+                      : indexedDbPersistStatus.state === "saving"
+                        ? "bg-warning"
+                        : "bg-positive",
+                  )}
+                />
+                {indexedDbPersistStatus.state === "failed"
+                  ? "Attention"
+                  : indexedDbPersistStatus.state === "saving"
+                    ? "Saving"
+                    : "Ready"}
+              </span>
+            </div>
+            <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-surface-2">
+              <div
+                className={cn(
+                  "h-full rounded-full transition-all duration-300",
+                  indexedDbPersistStatus.state === "failed"
+                    ? "w-full bg-destructive"
+                    : indexedDbPersistStatus.state === "saving"
+                      ? "w-2/3 bg-accent-red"
+                      : "w-full bg-foreground/80",
+                )}
+              />
+            </div>
+            <p className="mt-1.5 truncate text-[0.68rem] text-muted-foreground">
+              Local IndexedDB · Backup &amp; Cloud
+            </p>
+          </Link>
           <PWAInstallButton />
         </div>
       </aside>
@@ -460,31 +527,38 @@ function ShellInner({ children }: { children: ReactNode }) {
               <Settings className="h-4 w-4" />
             </Link>
 
-            {/* Global Scope Switch (Personal / All / Studio) */}
-            <div
-              role="group"
-              aria-label="Global scope filter"
-              className="inline-flex shrink-0 items-center gap-1 min-[375px]:gap-2"
-            >
-              {SCOPE_OPTIONS.map((opt) => {
-                const active = scope === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setScope(opt.id)}
-                    aria-pressed={active}
-                    className={cn(
-                      "min-h-[36px] shrink-0 whitespace-nowrap border-b-2 px-1.5 py-2 text-[0.68rem] font-medium transition-colors min-[375px]:px-2 sm:min-h-[34px] sm:px-1 sm:text-sm",
-                      active
-                        ? "border-foreground text-foreground"
-                        : "border-transparent text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    <span className="whitespace-nowrap">{opt.label}</span>
-                  </button>
-                );
-              })}
+            {/* Desktop Breadcrumb + Global Scope Switch (Personal / All / Studio) */}
+            <div className="flex shrink-0 items-center gap-3">
+              <div className="hidden items-center gap-1.5 rounded-full border border-border/75 bg-card px-2.5 py-1 text-[0.74rem] text-muted-foreground md:inline-flex">
+                <span>{isStudioRoute ? "Studio" : "Workspace"}</span>
+                <span className="text-muted-foreground/50">/</span>
+                <span className="font-medium text-foreground">{pageLabel}</span>
+              </div>
+              <div
+                role="group"
+                aria-label="Global scope filter"
+                className="inline-flex shrink-0 items-center gap-1 min-[375px]:gap-2"
+              >
+                {SCOPE_OPTIONS.map((opt) => {
+                  const active = scope === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setScope(opt.id)}
+                      aria-pressed={active}
+                      className={cn(
+                        "min-h-[36px] shrink-0 whitespace-nowrap border-b-2 px-1.5 py-2 text-[0.68rem] font-medium transition-colors min-[375px]:px-2 sm:min-h-[34px] sm:px-1.5 sm:text-sm",
+                        active
+                          ? "border-accent-red text-foreground"
+                          : "border-transparent text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      <span className="whitespace-nowrap">{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Global Header Actions: Search, Privacy Eye, Theme, Scan CTA */}
@@ -511,7 +585,7 @@ function ShellInner({ children }: { children: ReactNode }) {
                 className={cn(
                   "grid h-11 w-10 place-items-center rounded-full transition-colors min-[375px]:w-11 sm:h-9 sm:w-9 sm:border sm:border-border sm:bg-card",
                   privacyHidden
-                    ? "border-accent-blue/60 bg-accent-blue/15 text-accent-blue"
+                    ? "border-accent-red/60 bg-accent-red/15 text-accent-red"
                     : "text-muted-foreground hover:bg-surface-2 hover:text-foreground",
                 )}
               >
@@ -668,14 +742,14 @@ function ShellInner({ children }: { children: ReactNode }) {
                 <Icon
                   className={cn(
                     "h-5 w-5 shrink-0 transition-transform duration-150",
-                    on && "scale-105 text-accent-blue",
+                    on && "scale-105 text-accent-red",
                   )}
                   strokeWidth={on ? 2.25 : 1.75}
                 />
                 {on ? (
                   <span
                     aria-hidden="true"
-                    className="absolute bottom-1 h-1 w-1 rounded-full bg-accent-blue"
+                    className="absolute bottom-1 h-1 w-1 rounded-full bg-accent-red"
                   />
                 ) : null}
               </Link>

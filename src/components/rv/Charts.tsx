@@ -46,14 +46,14 @@ export {
 };
 
 const PIE_PALETTE = [
-  "var(--primary)", // RothVan Gold / Accent
-  "oklch(0.78 0.13 155)", // Sage Emerald
-  "oklch(0.68 0.12 245)", // Slate Sky
-  "oklch(0.72 0.15 48)", // Warm Amber
-  "oklch(0.7 0.14 22)", // Coral Terracotta
-  "oklch(0.68 0.12 300)", // Muted Plum
-  "oklch(0.74 0.08 190)", // Teal Stone
-  "oklch(0.65 0.03 70)", // Warm Taupe
+  "var(--accent-red)", // Editorial Signal Red
+  "var(--foreground)", // Stark Charcoal / Paper Ink
+  "var(--positive)", // Deep Emerald
+  "var(--warning)", // Restrained Warm Gold
+  "oklch(0.54 0.14 24)", // Deep Vermilion
+  "oklch(0.55 0.01 260)", // Architectural Graphite
+  "oklch(0.68 0.09 162)", // Soft Sage Emerald
+  "oklch(0.66 0.03 78)", // Warm Stone
 ];
 
 export interface SparkPoint {
@@ -91,6 +91,7 @@ export function SparklineWithDates({
         mode="area"
         height={112}
         gradientId={gradientId}
+        primaryColor="var(--accent-red)"
         showZeroLine
         yAxisWidth={0}
         formatY={(v) => (privacyHidden ? "••••" : compactMoney(v))}
@@ -176,7 +177,7 @@ export function TrendChartCanvas({
           ? pVal >= 0
             ? "var(--positive)"
             : "var(--destructive)"
-          : "var(--primary)",
+          : "var(--accent-red)",
         primaryOpacity: isNetMetric ? 0.85 : 0.92,
       };
     },
@@ -191,7 +192,8 @@ export function TrendChartCanvas({
         mode={mode}
         height={height}
         gradientId={gradientId}
-        primaryColor={isNetMetric ? "var(--positive)" : "var(--primary)"}
+        primaryColor={isNetMetric ? "var(--positive)" : "var(--accent-red)"}
+        secondaryColor="var(--foreground)"
         showSecondary={!hideSecondary}
         showZeroLine={isNetMetric}
         yAxisWidth={48}
@@ -226,7 +228,7 @@ export function TrendChartCanvas({
                           ? primaryVal >= 0
                             ? "var(--positive)"
                             : "var(--destructive)"
-                          : "var(--primary)",
+                          : "var(--accent-red)",
                       }}
                     />
                     {primaryName}
@@ -238,7 +240,7 @@ export function TrendChartCanvas({
                         ? primaryVal >= 0
                           ? "text-positive"
                           : "text-destructive"
-                        : "text-primary",
+                        : "text-accent-red",
                     )}
                   >
                     {privacyHidden
@@ -696,8 +698,8 @@ export function PeriodBarPulseCard({
       return {
         label: entry.label,
         primary: val,
-        primaryColor: isPeak ? "var(--primary)" : "var(--chart-3)",
-        primaryOpacity: isPeak ? 1 : 0.75,
+        primaryColor: isPeak ? "var(--accent-red)" : "var(--muted-foreground)",
+        primaryOpacity: isPeak ? 1 : 0.32,
       };
     },
     [valueKey, peak],
