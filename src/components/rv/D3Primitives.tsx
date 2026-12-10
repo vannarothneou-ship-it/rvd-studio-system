@@ -341,7 +341,7 @@ export function D3SeriesChart<T>({
         width={width}
         height={height}
         viewBox={`0 0 ${width} ${height}`}
-        className="overflow-visible touch-pan-y"
+        className="block max-w-full overflow-hidden touch-pan-y"
         role="img"
       >
         <defs>

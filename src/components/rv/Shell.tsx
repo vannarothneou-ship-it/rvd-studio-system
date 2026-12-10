@@ -503,14 +503,15 @@ function ShellInner({ children }: { children: ReactNode }) {
             {/* Mobile Brand + Title */}
             <Link
               to="/"
-              className="ios-tap flex min-w-0 flex-1 items-center gap-1.5 min-[375px]:gap-2 sm:hidden"
+              aria-label={`RothVan — ${pageLabel}`}
+              className="ios-tap flex shrink-0 items-center gap-1.5 min-[375px]:gap-2 sm:hidden"
             >
               <img
                 src="/apple-touch-icon.png"
                 alt="RothVan"
                 className="h-7 w-7 shrink-0 rounded-full border border-border object-cover"
               />
-              <span className="truncate font-display text-xs font-semibold tracking-[-0.02em] text-foreground min-[375px]:text-sm">
+              <span className="hidden truncate font-display text-sm font-semibold tracking-[-0.02em] text-foreground min-[440px]:inline">
                 {pageLabel}
               </span>
             </Link>

@@ -604,7 +604,7 @@ function Invoices() {
                           onDuplicate={() => handleDuplicateDocument(i)}
                           onDelete={() => handleDeleteDocument(i)}
                         >
-                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/60 bg-card px-3 py-3 transition-colors hover:bg-muted/70 sm:flex-nowrap">
+                          <div className="flex flex-col gap-2.5 rounded-xl border border-border/60 bg-card px-3 py-3 transition-colors hover:bg-muted/70 sm:flex-row sm:flex-nowrap sm:items-center sm:justify-between sm:gap-2">
                             <Link
                               to="/invoices/$id"
                               params={{ id: i.id }}
@@ -633,7 +633,7 @@ function Invoices() {
                                 </p>
                               )}
                             </Link>
-                            <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 sm:gap-2.5">
+                            <div className="flex w-full shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border/40 pt-2 sm:w-auto sm:justify-end sm:gap-2.5 sm:border-t-0 sm:pt-0">
                               <Link
                                 to="/invoices/$id"
                                 params={{ id: i.id }}
