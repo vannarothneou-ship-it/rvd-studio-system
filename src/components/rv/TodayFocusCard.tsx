@@ -271,27 +271,7 @@ export function TodayFocusCard({
   };
 
   if (filtered.length === 0) {
-    return (
-      <section className={cn("border-b border-border/70 pb-4", className)}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <CheckCircle2 className="h-4.5 w-4.5 shrink-0 text-positive" />
-            <p className="text-sm font-semibold text-foreground">
-              You're clear for now
-            </p>
-            <span className="hidden text-xs text-muted-foreground sm:inline">
-              No overdue invoices, follow-ups or due alerts
-            </span>
-          </div>
-          <Link
-            to="/calendar"
-            className="inline-flex min-h-[44px] items-center gap-1 text-xs font-semibold text-accent-blue hover:underline"
-          >
-            Open calendar <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
-        </div>
-      </section>
-    );
+    return null;
   }
 
   return (

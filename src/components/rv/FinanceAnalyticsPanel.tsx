@@ -212,6 +212,7 @@ export function FinanceAnalyticsPanel({
 }) {
   const [localTrace, setLocalTrace] = useState<TraceViewPayload | null>(null);
   const [showCalcHow, setShowCalcHow] = useState(false);
+  const [showAllRecurring, setShowAllRecurring] = useState(false);
   const [selectedArBucket, setSelectedArBucket] = useState<
     ReceivablesAgeingBucket["id"] | "all"
   >("all");
@@ -1351,13 +1352,36 @@ export function FinanceAnalyticsPanel({
           </Empty>
         ) : recurring.items.length > 0 ? (
           <div>
-            {scheduledRecurring.length > 0 && (
-              <p className="label-mono mb-1.5">
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <p className="label-mono">
                 Tagged &amp; detected expenses ({recurring.items.length})
               </p>
-            )}
+              {recurring.items.length > 6 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllRecurring((prev) => !prev)}
+                  aria-expanded={showAllRecurring}
+                  className="ios-tap inline-flex min-h-[32px] items-center gap-1 rounded-full border border-border bg-card px-2.5 text-[0.7rem] font-medium text-muted-foreground transition-colors hover:border-accent-red/45 hover:text-foreground"
+                >
+                  {showAllRecurring ? (
+                    <>
+                      <ChevronUp className="h-3.5 w-3.5 text-accent-red" />
+                      <span>Show 6</span>
+                    </>
+                  ) : (
+                    <>
+                      <ChevronDown className="h-3.5 w-3.5 text-accent-red" />
+                      <span>Show all ({recurring.items.length})</span>
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
             <ul className="divide-y divide-border/75">
-              {recurring.items.map((item) => {
+              {(showAllRecurring
+                ? recurring.items
+                : recurring.items.slice(0, 6)
+              ).map((item) => {
                 const expMatch = db.expenses.find(
                   (e) => e.id === item.expenseId,
                 );

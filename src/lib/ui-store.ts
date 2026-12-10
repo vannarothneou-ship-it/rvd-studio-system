@@ -2,6 +2,7 @@ import { useCallback } from "react";
 import { create } from "zustand";
 
 export type GlobalScope = "All" | "Personal" | "Studio";
+export type TextScale = 75 | 100 | 150;
 export type QuickAddTab =
   | "expense"
   | "income"
@@ -14,6 +15,8 @@ interface UIState {
   scope: GlobalScope;
   privacyHidden: boolean;
   theme: "dark" | "light";
+  textScale: TextScale;
+  editingLayout: boolean;
   quickAddOpen: boolean;
   quickAddTab: QuickAddTab;
   paletteOpen: boolean;
@@ -26,6 +29,10 @@ interface UIState {
   togglePrivacyHidden: () => void;
   setTheme: (theme: "dark" | "light") => void;
   toggleTheme: () => void;
+  setTextScale: (scale: TextScale) => void;
+  cycleTextScale: () => void;
+  setEditingLayout: (editing: boolean) => void;
+  toggleEditingLayout: () => void;
   openQuickAdd: (tab?: QuickAddTab) => void;
   closeQuickAdd: () => void;
   setQuickAddTab: (tab: QuickAddTab) => void;
@@ -37,6 +44,7 @@ interface UIState {
 const SCOPE_KEY = "rv-global-scope";
 const PRIVACY_KEY = "rv-hide-bal";
 const THEME_KEY = "rv-theme";
+const TEXT_SCALE_KEY = "rv-text-scale";
 export const FILTERS_KEY = "rv-filters-v1";
 
 function loadStoredFilters(): Record<string, string> {
@@ -73,14 +81,23 @@ function applyThemeToDom(theme: "dark" | "light") {
   document.documentElement.classList.toggle("light", isLight);
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
-    meta.setAttribute("content", isLight ? "#fafafa" : "#090909");
+    meta.setAttribute("content", isLight ? "#f6f4ee" : "#0d0d0f");
   }
+}
+
+function applyTextScaleToDom(scale: TextScale) {
+  if (typeof document === "undefined") return;
+  // 100% -> 16px base, 75% -> 12.8px compact, 150% -> 20px comfortable large
+  const pct = scale === 75 ? "82%" : scale === 150 ? "122%" : "100%";
+  document.documentElement.style.fontSize = pct;
 }
 
 export const useUIStore = create<UIState>((set, get) => ({
   scope: "All",
   privacyHidden: false,
   theme: "dark",
+  textScale: 100,
+  editingLayout: false,
   quickAddOpen: false,
   quickAddTab: "expense",
   paletteOpen: false,
@@ -95,9 +112,13 @@ export const useUIStore = create<UIState>((set, get) => ({
     const privacyHidden = localStorage.getItem(PRIVACY_KEY) === "1";
     const theme: "dark" | "light" =
       localStorage.getItem(THEME_KEY) === "light" ? "light" : "dark";
+    const rawScale = Number(localStorage.getItem(TEXT_SCALE_KEY));
+    const textScale: TextScale =
+      rawScale === 75 || rawScale === 150 ? rawScale : 100;
     const filters = loadStoredFilters();
     applyThemeToDom(theme);
-    set({ scope, privacyHidden, theme, filters, hydrated: true });
+    applyTextScaleToDom(textScale);
+    set({ scope, privacyHidden, theme, textScale, filters, hydrated: true });
   },
 
   setScope: (scope) => {
@@ -135,6 +156,25 @@ export const useUIStore = create<UIState>((set, get) => ({
   toggleTheme: () => {
     get().setTheme(get().theme === "light" ? "dark" : "light");
   },
+
+  setTextScale: (textScale) => {
+    if (typeof window !== "undefined") {
+      localStorage.setItem(TEXT_SCALE_KEY, String(textScale));
+    }
+    applyTextScaleToDom(textScale);
+    set({ textScale });
+  },
+
+  cycleTextScale: () => {
+    const order: TextScale[] = [75, 100, 150];
+    const next = order[(order.indexOf(get().textScale) + 1) % order.length]!;
+    get().setTextScale(next);
+  },
+
+  setEditingLayout: (editingLayout) => set({ editingLayout }),
+
+  toggleEditingLayout: () =>
+    set((state) => ({ editingLayout: !state.editingLayout })),
 
   openQuickAdd: (tab = "expense") =>
     set({ quickAddOpen: true, quickAddTab: tab }),

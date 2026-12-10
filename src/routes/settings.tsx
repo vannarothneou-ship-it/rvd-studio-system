@@ -20,7 +20,15 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
-import { Btn, F, Glass, PageHeader, Stat } from "@/components/rv/ui";
+import {
+  Btn,
+  F,
+  Glass,
+  PageHeader,
+  SlidingTabs,
+  Stat,
+} from "@/components/rv/ui";
+import { cn } from "@/lib/utils";
 import { EditModal, nextCode, upsert, type Field } from "@/components/rv/Crud";
 import { KHQRCard } from "@/components/rv/KHQRCard";
 import {
@@ -122,6 +130,11 @@ const sfields: Field<Service>[] = [
 function Page() {
   const db = useDB((d) => d);
   const s = db.settings;
+  const [settingsTab, setSettingsTab] = useState<
+    "business" | "backup" | "alerts" | "terms" | "all"
+  >("business");
+  const showSec = (key: "business" | "backup" | "alerts" | "terms") =>
+    settingsTab === "all" || settingsTab === key;
   const queryClient = useQueryClient();
   const { data: backupStatus } = useBackupStatusQuery();
   const [nudgeDismissed, setNudgeDismissed] = useState(() =>
@@ -625,21 +638,29 @@ function Page() {
         title="Settings"
         subtitle="Studio identity, FX rate, local backups, and cloud sync"
         owner={s.ownerName}
+        action={
+          <SlidingTabs
+            size="sm"
+            layoutGroup="settings-category-tabs"
+            value={settingsTab}
+            onChange={setSettingsTab}
+            options={[
+              { id: "business", label: "Profile & Billing" },
+              { id: "backup", label: "Cloud & Backup" },
+              { id: "alerts", label: "Alerts" },
+              { id: "terms", label: "Terms" },
+              { id: "all", label: "All" },
+            ]}
+          />
+        }
       />
-      <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-primary/25 bg-primary/5 px-3 py-2.5 sm:hidden">
-        <div className="min-w-0">
-          <p className="text-xs font-semibold text-foreground">Looking for Cloud Sync?</p>
-          <p className="text-[0.7rem] text-muted-foreground">Jump directly to your device sync status.</p>
-        </div>
-        <a
-          href="#cloud-sync"
-          className="inline-flex min-h-[38px] shrink-0 items-center rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground"
-        >
-          Cloud Sync
-        </a>
-      </div>
 
-      <Glass className="mb-4 min-w-0 border-primary/25">
+      <Glass
+        className={cn(
+          "mb-4 min-w-0 border-primary/25",
+          !showSec("backup") && "hidden",
+        )}
+      >
         <div className="mb-3 flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2.5">
             <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-primary/35 bg-primary/15 text-primary">
@@ -848,7 +869,7 @@ function Page() {
         </div>
       </Glass>
 
-      <Glass className="mb-4 min-w-0">
+      <Glass className={cn("mb-4 min-w-0", !showSec("backup") && "hidden")}>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2.5">
             <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-primary/35 bg-primary/15 text-primary">
@@ -1036,7 +1057,7 @@ function Page() {
         )}
       </Glass>
 
-      <Glass className="mb-4 min-w-0">
+      <Glass className={cn("mb-4 min-w-0", !showSec("alerts") && "hidden")}>
         <div id="cloud-sync" className="mb-3 flex flex-wrap items-center justify-between gap-2 scroll-mt-20">
           <div className="flex min-w-0 items-center gap-2.5">
             <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-primary/35 bg-primary/15 text-primary">
@@ -1309,7 +1330,12 @@ function Page() {
         </div>
       </Glass>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div
+        className={cn(
+          "grid grid-cols-1 gap-4 lg:grid-cols-2",
+          !showSec("business") && "hidden",
+        )}
+      >
         <Glass className="min-w-0">
           <h2 className="mb-4 font-display text-lg font-bold">Business</h2>
           <div className="grid min-w-0 gap-3 sm:grid-cols-2">
@@ -1430,7 +1456,10 @@ function Page() {
           </div>
         </Glass>
       </div>
-      <Glass delay={120} className="mt-4">
+      <Glass
+        delay={120}
+        className={cn("mt-4", !showSec("business") && "hidden")}
+      >
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <h2 className="font-display text-lg font-bold">
@@ -1543,7 +1572,12 @@ function Page() {
           </>
         )}
       </Glass>
-      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div
+        className={cn(
+          "mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2",
+          !showSec("terms") && "hidden",
+        )}
+      >
         <Glass delay={180} className="min-w-0">
           <h2 className="mb-3 font-display text-lg font-bold">Design terms</h2>
           <div className="space-y-3">

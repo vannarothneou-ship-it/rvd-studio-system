@@ -10,11 +10,14 @@ import {
   Grid2x2,
   Home,
   Images,
+  LayoutGrid,
   Moon,
+  Plus,
   ScanLine,
   Search,
   Settings,
   Sun,
+  Type,
   Users,
   Wallet,
   Wrench,
@@ -121,11 +124,15 @@ function ShellInner({ children }: { children: ReactNode }) {
   const { openScanner } = useReceiptScanner();
 
   const scope = useUIStore((s) => s.scope);
-  const setScope = useUIStore((s) => s.setScope);
   const privacyHidden = useUIStore((s) => s.privacyHidden);
   const togglePrivacyHidden = useUIStore((s) => s.togglePrivacyHidden);
   const theme = useUIStore((s) => s.theme);
   const toggleTheme = useUIStore((s) => s.toggleTheme);
+  const textScale = useUIStore((s) => s.textScale);
+  const cycleTextScale = useUIStore((s) => s.cycleTextScale);
+  const editingLayout = useUIStore((s) => s.editingLayout);
+  const toggleEditingLayout = useUIStore((s) => s.toggleEditingLayout);
+  const openQuickAdd = useUIStore((s) => s.openQuickAdd);
   const quickAddOpen = useUIStore((s) => s.quickAddOpen);
   const paletteOpen = useUIStore((s) => s.paletteOpen);
   const setPaletteOpen = useUIStore((s) => s.setPaletteOpen);
@@ -492,91 +499,130 @@ function ShellInner({ children }: { children: ReactNode }) {
 
       {/* Main Column */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Global Sticky Top Header (Mobile + Desktop 56px Artboard Nav) */}
-        <header className="no-print sticky top-0 z-40 w-full border-b border-[var(--hairline-soft)] bg-background/95 px-2 pt-[max(0.25rem,env(safe-area-inset-top))] backdrop-blur-md min-[375px]:px-3 sm:px-5 sm:py-0">
+        {/* Global Sticky Top Header — Responsive Desktop + Icon-Only Mobile */}
+        <header className="no-print sticky top-0 z-40 w-full border-b border-[var(--hairline-soft)] bg-background/95 px-2.5 pt-[max(0.25rem,env(safe-area-inset-top))] backdrop-blur-md sm:px-5 sm:py-0">
           <div
             className={cn(
-              "mx-auto flex h-12 items-center justify-between gap-1 min-[375px]:gap-2 sm:h-14",
+              "mx-auto flex h-12 items-center justify-between gap-1.5 sm:h-14 sm:gap-3",
               isWideWorkspace ? "max-w-[1680px]" : "max-w-6xl",
             )}
           >
-            {/* Mobile Brand + Title */}
-            <Link
-              to="/"
-              aria-label={`RothVan — ${pageLabel}`}
-              className="ios-tap flex shrink-0 items-center gap-1.5 min-[375px]:gap-2 sm:hidden"
-            >
-              <img
-                src="/apple-touch-icon.png"
-                alt="RothVan"
-                className="h-7 w-7 shrink-0 rounded-full border border-border object-cover"
-              />
-              <span className="hidden truncate font-display text-sm font-semibold tracking-[-0.02em] text-foreground min-[440px]:inline">
-                {pageLabel}
-              </span>
-            </Link>
-
-            <Link
-              to="/settings"
-              aria-label="Open Settings"
-              title="Settings"
-              className={cn(
-                "ios-tap grid h-10 w-10 shrink-0 place-items-center rounded-full border border-border/70 text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground sm:hidden",
-                path.startsWith("/settings") && "border-primary/45 bg-primary/10 text-primary",
-              )}
-            >
-              <Settings className="h-4 w-4" />
-            </Link>
-
-            {/* Desktop Breadcrumb + Global Scope Switch (Personal / All / Studio) */}
-            <div className="flex shrink-0 items-center gap-3">
-              <div className="hidden items-center gap-1.5 rounded-full border border-border/75 bg-card px-2.5 py-1 text-[0.74rem] text-muted-foreground md:inline-flex">
-                <span>{isStudioRoute ? "Studio" : "Workspace"}</span>
-                <span className="text-muted-foreground/50">/</span>
-                <span className="font-medium text-foreground">{pageLabel}</span>
-              </div>
-              <div
-                role="group"
-                aria-label="Global scope filter"
-                className="inline-flex shrink-0 items-center gap-1 min-[375px]:gap-2"
+            {/* Mobile Brand Icon + Settings Icon (Icons only on mobile) */}
+            <div className="flex shrink-0 items-center gap-1.5 sm:hidden">
+              <Link
+                to="/"
+                aria-label={`RothVan — ${pageLabel}`}
+                className="ios-tap grid h-10 w-10 place-items-center rounded-full"
               >
-                {SCOPE_OPTIONS.map((opt) => {
-                  const active = scope === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => setScope(opt.id)}
-                      aria-pressed={active}
-                      className={cn(
-                        "min-h-[36px] shrink-0 whitespace-nowrap border-b-2 px-1.5 py-2 text-[0.68rem] font-medium transition-colors min-[375px]:px-2 sm:min-h-[34px] sm:px-1.5 sm:text-sm",
-                        active
-                          ? "border-accent-red text-foreground"
-                          : "border-transparent text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      <span className="whitespace-nowrap">{opt.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
+                <img
+                  src="/apple-touch-icon.png"
+                  alt="RothVan"
+                  className="h-7 w-7 shrink-0 rounded-full border border-border object-cover"
+                />
+              </Link>
+              <Link
+                to="/settings"
+                aria-label="Open Settings"
+                title="Settings"
+                className={cn(
+                  "ios-tap grid h-10 w-10 shrink-0 place-items-center rounded-full border border-border/70 text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground",
+                  path.startsWith("/settings") &&
+                    "border-accent-red/50 bg-accent-red/12 text-accent-red",
+                )}
+              >
+                <Settings className="h-4 w-4" />
+              </Link>
             </div>
 
-            {/* Global Header Actions: Search, Privacy Eye, Theme, Scan CTA */}
-            <div className="flex shrink-0 items-center gap-1 min-[375px]:gap-1.5 sm:gap-2">
+            {/* Desktop Left Action: Smart Add */}
+            <div className="hidden items-center gap-2 sm:flex">
+              <button
+                type="button"
+                onClick={() => openQuickAdd("expense")}
+                aria-label="Smart Add"
+                title="Smart Add (type naturally — e.g. coffee 1.65)"
+                className="ios-tap inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-3.5 text-[0.8125rem] font-medium leading-none tracking-[-0.01em] text-primary-foreground shadow-xs transition-colors hover:bg-[var(--primary-hover,var(--primary))]"
+              >
+                <Plus className="h-4 w-4 shrink-0" />
+                <span>Smart Add</span>
+              </button>
               <button
                 type="button"
                 onClick={() => togglePalette(true)}
                 aria-label="Search & command bar (⌘K)"
-                className="inline-flex h-11 min-w-[40px] items-center justify-center gap-1.5 rounded-full text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground min-[375px]:min-w-[44px] sm:h-9 sm:border sm:border-border sm:bg-card sm:px-3.5 sm:text-[0.8125rem]"
+                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-[0.8125rem] text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground"
               >
-                <Search className="h-4 w-4 shrink-0" />
-                <span className="hidden lg:inline">Search</span>
-                <kbd className="font-num hidden rounded border border-border bg-background px-1.5 py-0.5 text-[0.65rem] font-medium text-muted-foreground md:inline">
+                <Search className="h-3.5 w-3.5 shrink-0" />
+                <span className="hidden md:inline">Search</span>
+                <kbd className="font-num hidden rounded border border-border bg-background px-1.5 py-0.5 text-[0.65rem] font-medium text-muted-foreground lg:inline">
                   ⌘K
                 </kbd>
               </button>
+            </div>
 
+            {/* Global Header Utility Icons (Icon-only on mobile, crisp controls on desktop) */}
+            <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+              {/* Mobile Smart Add (icon-only) */}
+              <button
+                type="button"
+                onClick={() => openQuickAdd("expense")}
+                aria-label="Smart Add"
+                title="Smart Add"
+                className="ios-tap grid h-10 w-10 place-items-center rounded-full bg-primary text-primary-foreground shadow-xs sm:hidden"
+              >
+                <Plus className="h-4 w-4" />
+              </button>
+
+              {/* Mobile Search (icon-only) */}
+              <button
+                type="button"
+                onClick={() => togglePalette(true)}
+                aria-label="Search & command bar"
+                title="Search"
+                className="ios-tap grid h-10 w-10 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground sm:hidden"
+              >
+                <Search className="h-4 w-4" />
+              </button>
+
+              {/* Text Scale Toggle (75% / 100% / 150%) */}
+              <button
+                type="button"
+                onClick={cycleTextScale}
+                aria-label={`Text size ${textScale}% — click to switch`}
+                title={`Text size: ${textScale}% (75% / 100% / 150%)`}
+                className={cn(
+                  "ios-tap inline-flex h-10 min-w-10 items-center justify-center gap-1 rounded-full transition-colors sm:h-9 sm:border sm:border-border sm:bg-card sm:px-2.5",
+                  textScale !== 100
+                    ? "border-accent-red/50 bg-accent-red/12 text-accent-red"
+                    : "text-muted-foreground hover:bg-surface-2 hover:text-foreground",
+                )}
+              >
+                <Type className="h-4 w-4 shrink-0" />
+                <span className="font-num hidden text-[0.72rem] font-semibold sm:inline">
+                  {textScale}%
+                </span>
+              </button>
+
+              {/* Global Edit Layout / Arrange Toggle */}
+              <button
+                type="button"
+                onClick={toggleEditingLayout}
+                aria-label={
+                  editingLayout ? "Done editing layout" : "Edit page layout"
+                }
+                aria-pressed={editingLayout}
+                title={editingLayout ? "Done arranging" : "Edit layout"}
+                className={cn(
+                  "ios-tap grid h-10 w-10 place-items-center rounded-full transition-colors sm:h-9 sm:w-9 sm:border sm:border-border sm:bg-card",
+                  editingLayout
+                    ? "border-accent-red/60 bg-accent-red/15 text-accent-red"
+                    : "text-muted-foreground hover:bg-surface-2 hover:text-foreground",
+                )}
+              >
+                <LayoutGrid className="h-4 w-4" />
+              </button>
+
+              {/* Privacy Eye Toggle */}
               <button
                 type="button"
                 onClick={togglePrivacyHidden}
@@ -584,7 +630,7 @@ function ShellInner({ children }: { children: ReactNode }) {
                 aria-pressed={privacyHidden}
                 title={privacyHidden ? "Show balances" : "Hide balances"}
                 className={cn(
-                  "grid h-11 w-10 place-items-center rounded-full transition-colors min-[375px]:w-11 sm:h-9 sm:w-9 sm:border sm:border-border sm:bg-card",
+                  "ios-tap grid h-10 w-10 place-items-center rounded-full transition-colors sm:h-9 sm:w-9 sm:border sm:border-border sm:bg-card",
                   privacyHidden
                     ? "border-accent-red/60 bg-accent-red/15 text-accent-red"
                     : "text-muted-foreground hover:bg-surface-2 hover:text-foreground",
@@ -597,11 +643,13 @@ function ShellInner({ children }: { children: ReactNode }) {
                 )}
               </button>
 
+              {/* Theme Toggle */}
               <button
                 type="button"
                 onClick={toggleTheme}
                 aria-label="Toggle theme"
-                className="hidden h-9 w-9 place-items-center rounded-full border border-border bg-card text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground sm:grid"
+                title={light ? "Switch to dark mode" : "Switch to light mode"}
+                className="ios-tap grid h-10 w-10 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground sm:h-9 sm:w-9 sm:border sm:border-border sm:bg-card"
               >
                 {light ? (
                   <Moon className="h-4 w-4" />
@@ -610,6 +658,7 @@ function ShellInner({ children }: { children: ReactNode }) {
                 )}
               </button>
 
+              {/* Receipt Scanner */}
               <button
                 type="button"
                 onClick={() =>
@@ -620,7 +669,8 @@ function ShellInner({ children }: { children: ReactNode }) {
                   )
                 }
                 aria-label="Scan receipt"
-                className="hidden items-center gap-1.5 rounded-full bg-primary px-3.5 py-2 text-[0.8125rem] font-medium leading-none tracking-[-0.01em] text-primary-foreground shadow-xs hover:bg-[var(--primary-hover,var(--primary))] sm:inline-flex"
+                title="Scan receipt"
+                className="ios-tap hidden h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-[0.8125rem] font-medium leading-none tracking-[-0.01em] text-foreground transition-colors hover:border-accent-red/50 hover:text-accent-red sm:inline-flex"
               >
                 <ScanLine className="h-3.5 w-3.5 shrink-0" />
                 <span className="hidden lg:inline">Scan</span>
@@ -630,15 +680,9 @@ function ShellInner({ children }: { children: ReactNode }) {
         </header>
 
         <main
-          key={path}
           className={cn(
             "mx-auto w-full min-w-0 flex-1 px-3 pt-2.5 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-5 sm:py-5 sm:pb-8",
             isWideWorkspace ? "max-w-[1680px]" : "max-w-6xl",
-            swipeDir > 0
-              ? "page-enter-next"
-              : swipeDir < 0
-                ? "page-enter-prev"
-                : "page-enter",
           )}
         >
           {persistStatus.lastError && (

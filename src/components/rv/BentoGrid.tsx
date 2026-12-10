@@ -12,6 +12,7 @@ import {
 } from "react";
 import { SkeletonCard } from "@/components/rv/Skeletons";
 import { useHoldTip } from "@/components/rv/ui";
+import { useUIStore } from "@/lib/ui-store";
 import { autoArrange, recordChoice, type LearnedSpans } from "@/lib/bento-ai";
 import { cn } from "@/lib/utils";
 
@@ -475,47 +476,12 @@ export function useDashboardTabs() {
   return { tabs, addTab, removeTab, updateTabWidgets };
 }
 
-export function EditLayoutButton({
-  editing,
-  onToggle,
-}: {
+export function EditLayoutButton(_props: {
   editing: boolean;
   onToggle: () => void;
 }) {
-  const { handlers, bubble } = useHoldTip(
-    editing ? "Finish rearranging cards" : "Rearrange & resize bento cards",
-  );
-  return (
-    <>
-      <button
-        type="button"
-        onClick={onToggle}
-        {...handlers}
-        aria-pressed={editing}
-        className={cn(
-          "ios-tap inline-flex min-h-[38px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors",
-          editing
-            ? "border-primary bg-primary text-primary-foreground shadow-xs"
-            : "border-border bg-card text-muted-foreground hover:border-border hover:bg-surface-2 hover:text-foreground",
-        )}
-      >
-        {editing ? (
-          <>
-            <Check className="h-3.5 w-3.5" />
-            <span className="sm:hidden">Done</span>
-            <span className="hidden sm:inline">Done editing</span>
-          </>
-        ) : (
-          <>
-            <LayoutGrid className="h-3.5 w-3.5" />
-            <span className="sm:hidden">Edit</span>
-            <span className="hidden sm:inline">Edit layout</span>
-          </>
-        )}
-      </button>
-      {bubble}
-    </>
-  );
+  // Merged into the global Top Navigation bar (Shell.tsx) so every page shares one clean toggle.
+  return null;
 }
 
 export function EditableBentoGrid({
@@ -524,7 +490,7 @@ export function EditableBentoGrid({
   editing: controlledEditing,
   onToggleEditing,
   onDoneEditing,
-  showToolbarToggle = true,
+  showToolbarToggle = false,
   className,
 }: {
   pageKey: string;
@@ -536,11 +502,20 @@ export function EditableBentoGrid({
   className?: string | undefined;
 }) {
   const reduced = useReducedMotion();
+  const globalEditing = useUIStore((s) => s.editingLayout);
+  const setGlobalEditing = useUIStore((s) => s.setEditingLayout);
   const [internalEditing, setInternalEditing] = useState(false);
-  const editing = controlledEditing ?? internalEditing;
-  const toggleEdit = onToggleEditing ?? (() => setInternalEditing((v) => !v));
-  const doneEdit =
-    onDoneEditing ?? onToggleEditing ?? (() => setInternalEditing(false));
+  const editing = Boolean(controlledEditing) || internalEditing || globalEditing;
+  const toggleEdit = () => {
+    setGlobalEditing(!editing);
+    if (onToggleEditing) onToggleEditing();
+    else setInternalEditing((v) => !v);
+  };
+  const doneEdit = () => {
+    setGlobalEditing(false);
+    setInternalEditing(false);
+    onDoneEditing?.();
+  };
   const { handlers: arrangeTipHandlers, bubble: arrangeTipBubble } = useHoldTip(
     "Rearrange & resize bento cards",
   );

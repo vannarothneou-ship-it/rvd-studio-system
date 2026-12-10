@@ -871,28 +871,6 @@ function CommandDashboard() {
         owner={db.settings.ownerName}
       />
 
-      <section className="mb-5 flex flex-col gap-3 rounded-2xl border border-primary/25 bg-card/90 p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:px-5">
-        <div className="flex min-w-0 items-start gap-3">
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary">
-            <Plus className="h-5 w-5" />
-          </span>
-          <div className="min-w-0">
-            <h2 className="text-sm font-semibold tracking-tight text-foreground">Smart Add</h2>
-            <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-              Type naturally — for example, <span className="font-medium text-foreground">coffee 1.65</span> — and review the details before saving.
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => openQuickAdd("expense")}
-          className="ios-tap inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-full bg-primary px-4 text-xs font-semibold text-primary-foreground transition-colors hover:bg-[var(--primary-hover,var(--primary))]"
-        >
-          <Plus className="h-4 w-4" />
-          Open Smart Add
-        </button>
-      </section>
-
       <TodayFocusCard
         db={db}
         globalScope={globalScope}
@@ -900,89 +878,6 @@ function CommandDashboard() {
         onOpenWorkTask={(task) => setWorkTaskDraft(task)}
         className="mb-5"
       />
-
-      {/* Today on Your Calendar compact strip */}
-      <div className="mb-4 rounded-2xl border border-border/80 bg-card/85 px-4 py-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
-            <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
-              <CalendarDays className="h-4 w-4 text-accent-blue" />
-              <span className="font-num">
-                {shortDate(todaySchedule.todayIso)}
-              </span>
-            </span>
-            {todaySchedule.specialToday.map((sp) => (
-              <span
-                key={sp.id}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-accent-blue"
-              >
-                {sp.kind === "sel" ? <Moon className="h-3.5 w-3.5" /> : null}·{" "}
-                {sp.title}
-              </span>
-            ))}
-            <span className="text-muted-foreground">
-              ·{" "}
-              {todaySchedule.totalUpcoming === 0
-                ? "Clear schedule next 3 days"
-                : `${todaySchedule.totalUpcoming} upcoming (${[
-                    todaySchedule.dueTasks.length > 0
-                      ? `${todaySchedule.dueTasks.length} work`
-                      : "",
-                    todaySchedule.dueProjects.length > 0
-                      ? `${todaySchedule.dueProjects.length} project`
-                      : "",
-                    todaySchedule.dueEvents.length > 0
-                      ? `${todaySchedule.dueEvents.length} milestone`
-                      : "",
-                    todaySchedule.dueInvoices.length > 0
-                      ? `${todaySchedule.dueInvoices.length} invoice`
-                      : "",
-                    todaySchedule.dueReminders.length > 0
-                      ? `${todaySchedule.dueReminders.length} alert`
-                      : "",
-                  ]
-                    .filter(Boolean)
-                    .join(", ")})`}
-            </span>
-            {todaySchedule.odoAlert ? (
-              <span className="font-num inline-flex items-center gap-1 font-semibold text-warning">
-                <Car className="h-3.5 w-3.5" />
-                {todaySchedule.odoAlert.title} (
-                {formatOdoKm(todaySchedule.odoAlert.odoKm ?? 0)})
-              </span>
-            ) : null}
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                void import("@/lib/ics").then(
-                  ({ buildIcsFromDB, downloadIcsFile }) => {
-                    const ok = downloadIcsFile(
-                      "rothvan-schedule.ics",
-                      buildIcsFromDB(db),
-                    );
-                    if (ok) toast.success("Exported .ics for Apple Calendar.");
-                  },
-                );
-              }}
-              className="ios-tap inline-flex min-h-[36px] items-center gap-1 rounded-full border border-border bg-secondary px-3 text-xs font-medium text-foreground hover:bg-surface-2"
-              title="Download .ics for iPhone Calendar"
-            >
-              <Download className="h-3.5 w-3.5 text-accent-blue" />
-              <span className="hidden sm:inline">.ics</span>
-            </button>
-            <Link
-              to="/calendar"
-              className="ios-tap inline-flex min-h-[36px] items-center gap-1 text-xs font-semibold text-accent-blue hover:underline"
-            >
-              <span>Calendar</span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
-          </div>
-        </div>
-      </div>
 
       {/* Studio overview */}
       <section

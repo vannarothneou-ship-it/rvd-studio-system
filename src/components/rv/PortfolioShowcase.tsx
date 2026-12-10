@@ -155,9 +155,9 @@ export function PortfolioGalleryCard({
               <div className="h-px w-full bg-border/60" />
             </div>
           ) : (
-            <div className="editorial-grid relative flex h-full w-full flex-col justify-between bg-surface-2/80 p-4 dark:obsidian-folder">
+            <div className="relative flex h-full w-full flex-col justify-between bg-surface-2/55 p-5 dark:obsidian-folder">
               <div className="flex items-center justify-between">
-                <span className="font-num rounded border border-border/70 bg-background/70 px-1.5 py-0.5 text-[0.68rem] font-medium text-muted-foreground">
+                <span className="font-num text-[0.68rem] font-medium tracking-wide text-muted-foreground">
                   {item.code}
                 </span>
                 <span
@@ -165,15 +165,15 @@ export function PortfolioGalleryCard({
                   style={{ backgroundColor: accent.dot || "var(--accent-red)" }}
                 />
               </div>
-              <div className="my-auto flex items-baseline justify-between gap-3">
-                <span className="font-display text-2xl font-bold tracking-[-0.04em] text-foreground">
+              <div className="my-auto flex flex-col items-start gap-2">
+                <span className="font-display text-3xl font-bold tracking-[-0.04em] text-foreground">
                   {monogramFor(item.projectGroup || item.title)}
                 </span>
-                <span className="rounded-full border border-border/80 bg-background/75 px-2.5 py-0.5 text-[0.7rem] font-medium text-muted-foreground transition-colors group-hover:border-accent-red/40 group-hover:text-accent-red">
-                  Attach mockup →
+                <span className="inline-flex items-center gap-1 text-[0.72rem] font-medium text-muted-foreground transition-colors group-hover:text-accent-red">
+                  Attach visual mockup →
                 </span>
               </div>
-              <div className="flex items-center justify-between text-[0.68rem] text-muted-foreground">
+              <div className="flex items-center justify-between border-t border-border/50 pt-2.5 text-[0.68rem] text-muted-foreground">
                 <span className="truncate">{item.designType}</span>
                 <span className="font-num">{item.status}</span>
               </div>
@@ -942,7 +942,7 @@ export function PortfolioSummaryView({
   return (
     <div className="space-y-5">
       {/* Executive Portfolio Monograph Header */}
-      <Glass className="editorial-grid dark:obsidian-folder">
+      <Glass className="dark:obsidian-folder">
         <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -1025,43 +1025,19 @@ export function PortfolioSummaryView({
             )}
           </div>
 
-          <div className="no-print flex flex-wrap shrink-0 items-center gap-2">
-            {onCreateCaseStudyFromFiles && (
+          {onCreateCaseStudyFromFiles && (
+            <div className="no-print flex flex-wrap shrink-0 items-center gap-2">
               <Btn
                 type="button"
+                variant="gold"
                 onClick={onCreateCaseStudyFromFiles}
                 className="px-3.5 py-1.5 text-xs"
               >
-                <Sparkles className="h-3.5 w-3.5 text-primary" />
+                <Sparkles className="h-3.5 w-3.5" />
                 Auto Case Study
               </Btn>
-            )}
-            <Btn
-              type="button"
-              onClick={() => void handleCopyMarkdown()}
-              className="px-3.5 py-1.5 text-xs"
-            >
-              <Copy className="h-3.5 w-3.5" />
-              Copy Brief
-            </Btn>
-            <Btn
-              type="button"
-              onClick={handleExportCsv}
-              className="px-3.5 py-1.5 text-xs"
-            >
-              <Download className="h-3.5 w-3.5" />
-              Export CSV
-            </Btn>
-            <Btn
-              type="button"
-              variant="gold"
-              onClick={() => window.print()}
-              className="px-3.5 py-1.5 text-xs"
-            >
-              <Printer className="h-3.5 w-3.5" />
-              Print Sheet
-            </Btn>
-          </div>
+            </div>
+          )}
         </div>
 
         <div className="mt-5 grid grid-cols-2 gap-4 border-t border-border/70 pt-4 sm:grid-cols-3 lg:grid-cols-5">

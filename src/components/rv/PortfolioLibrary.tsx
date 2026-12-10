@@ -176,30 +176,99 @@ export function PortfolioLibrary() {
         </div>
       </div>
 
-      <div className="rounded-xl border border-border bg-card p-3">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-          <label className="relative min-w-0 flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <input className="field h-10 w-full pl-9" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search titles, filenames, descriptions, industries…" aria-label="Search cloud portfolio assets" />
-          </label>
-          <div className="flex flex-wrap gap-2">
-            <select aria-label="Filter by file type" className="field h-10 min-w-[110px]" value={kindFilter} onChange={(event) => setKindFilter(event.target.value)}>
-              <option value="all">All files</option><option value="image">Images</option><option value="pdf">PDFs</option><option value="file">Other files</option>
-            </select>
-            <select aria-label="Filter by client" className="field h-10 min-w-[125px]" value={clientFilter} onChange={(event) => setClientFilter(event.target.value)}><option value="all">All clients</option>{db.clients.map((client) => <option key={client.id} value={client.id}>{client.name}</option>)}</select>
-            <select aria-label="Filter by project" className="field h-10 min-w-[125px]" value={projectFilter} onChange={(event) => setProjectFilter(event.target.value)}><option value="all">All projects</option>{db.projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select>
-            <select aria-label="Filter by visibility" className="field h-10 min-w-[125px]" value={visibilityFilter} onChange={(event) => setVisibilityFilter(event.target.value)}>
-              <option value="all">All visibility</option><option value="private">Private</option><option value="portfolio">Portfolio</option><option value="client-specific">Client-specific</option>
-            </select>
-            <select aria-label="Filter by publication status" className="field h-10 min-w-[120px]" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
-              <option value="all">All status</option><option value="draft">Draft</option><option value="published">Published</option><option value="archived">Archived</option>
-            </select>
-            <Btn type="button" onClick={() => void loadAssets(true)} disabled={loading || refreshing} aria-label="Refresh library" className="h-10 w-10 rounded-lg p-0">
-              {refreshing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+      <div className="rounded-xl border border-border bg-card p-3.5">
+        <div className="flex flex-col gap-2.5">
+          <div className="flex items-center gap-2">
+            <label className="relative block min-w-0 flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <input
+                className="field h-10 w-full py-0 pl-9 text-sm"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Search titles, filenames, industries…"
+                aria-label="Search cloud portfolio assets"
+              />
+            </label>
+            <Btn
+              type="button"
+              onClick={() => void loadAssets(true)}
+              disabled={loading || refreshing}
+              aria-label="Refresh library"
+              title="Refresh cloud library"
+              className="h-10 w-10 shrink-0 rounded-xl p-0"
+            >
+              {refreshing ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <RefreshCw className="h-4 w-4" />
+              )}
             </Btn>
           </div>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+            <select
+              aria-label="Filter by file type"
+              className="field h-9 w-full py-1 text-xs"
+              value={kindFilter}
+              onChange={(event) => setKindFilter(event.target.value)}
+            >
+              <option value="all">All files</option>
+              <option value="image">Images</option>
+              <option value="pdf">PDFs</option>
+              <option value="file">Other files</option>
+            </select>
+            <select
+              aria-label="Filter by client"
+              className="field h-9 w-full py-1 text-xs"
+              value={clientFilter}
+              onChange={(event) => setClientFilter(event.target.value)}
+            >
+              <option value="all">All clients</option>
+              {db.clients.map((client) => (
+                <option key={client.id} value={client.id}>
+                  {client.name}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Filter by project"
+              className="field h-9 w-full py-1 text-xs"
+              value={projectFilter}
+              onChange={(event) => setProjectFilter(event.target.value)}
+            >
+              <option value="all">All projects</option>
+              {db.projects.map((project) => (
+                <option key={project.id} value={project.id}>
+                  {project.name}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Filter by visibility"
+              className="field h-9 w-full py-1 text-xs"
+              value={visibilityFilter}
+              onChange={(event) => setVisibilityFilter(event.target.value)}
+            >
+              <option value="all">All visibility</option>
+              <option value="private">Private</option>
+              <option value="portfolio">Portfolio</option>
+              <option value="client-specific">Client-specific</option>
+            </select>
+            <select
+              aria-label="Filter by publication status"
+              className="field h-9 w-full py-1 text-xs"
+              value={statusFilter}
+              onChange={(event) => setStatusFilter(event.target.value)}
+            >
+              <option value="all">All status</option>
+              <option value="draft">Draft</option>
+              <option value="published">Published</option>
+              <option value="archived">Archived</option>
+            </select>
+          </div>
         </div>
-        <p className="mt-2 text-xs text-muted-foreground">{filtered.length} of {assets.length} assets · newest first</p>
+        <p className="mt-2.5 text-xs text-muted-foreground">
+          {filtered.length} of {assets.length} assets · newest first
+        </p>
       </div>
 
       {loading ? (
@@ -207,10 +276,52 @@ export function PortfolioLibrary() {
           {Array.from({ length: 8 }, (_, index) => <div key={index} className="aspect-[4/3] animate-pulse rounded-xl border border-border bg-muted/60" />)}
         </div>
       ) : assets.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border bg-card px-5 py-14 text-center">
-          <FolderOpen className="mx-auto h-8 w-8 text-muted-foreground" />
-          <h2 className="mt-3 text-base font-semibold">Your cloud library is empty</h2>
-          <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">Upload original files from Portfolio → Deck Studio. They will appear here once cloud storage and the Supabase library migration are configured.</p>
+        <div className="rounded-2xl border border-dashed border-border bg-card px-5 py-10">
+          <div className="mx-auto max-w-lg text-center">
+            <FolderOpen className="mx-auto h-8 w-8 text-accent-red" />
+            <h2 className="mt-3 font-display text-base font-semibold text-foreground">
+              Your Cloud Library is ready
+            </h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Store hi-res originals (PNG, PDF, AI, PSD) in Cloudflare R2 so your
+              portfolio loads fast across desktop and mobile.
+            </p>
+          </div>
+          <div className="mx-auto mt-6 grid max-w-2xl gap-3 sm:grid-cols-3">
+            <div className="rounded-xl border border-border/70 bg-surface-2/50 p-3 text-left">
+              <p className="font-num text-[0.68rem] font-bold text-accent-red">
+                01 · CONNECT
+              </p>
+              <p className="mt-1 text-xs font-semibold text-foreground">
+                Sign in to Cloud Sync
+              </p>
+              <p className="mt-0.5 text-[0.72rem] text-muted-foreground">
+                Enable Supabase + R2 in Settings to store files in the cloud.
+              </p>
+            </div>
+            <div className="rounded-xl border border-border/70 bg-surface-2/50 p-3 text-left">
+              <p className="font-num text-[0.68rem] font-bold text-accent-red">
+                02 · UPLOAD
+              </p>
+              <p className="mt-1 text-xs font-semibold text-foreground">
+                Drop files in Deck Studio
+              </p>
+              <p className="mt-0.5 text-[0.72rem] text-muted-foreground">
+                Or use the Migration tab to move existing local mockups into R2.
+              </p>
+            </div>
+            <div className="rounded-xl border border-border/70 bg-surface-2/50 p-3 text-left">
+              <p className="font-num text-[0.68rem] font-bold text-accent-red">
+                03 · CURATE
+              </p>
+              <p className="mt-1 text-xs font-semibold text-foreground">
+                Tag &amp; publish works
+              </p>
+              <p className="mt-0.5 text-[0.72rem] text-muted-foreground">
+                Link files to clients/projects and reuse them across decks.
+              </p>
+            </div>
+          </div>
         </div>
       ) : filtered.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border px-5 py-12 text-center">

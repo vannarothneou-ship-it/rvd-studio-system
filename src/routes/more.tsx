@@ -206,8 +206,8 @@ function MorePage() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title="More"
-        subtitle="Studio directory, documents, notes, and workspace tools"
+        title="More Tools"
+        subtitle="Quick studio utilities, directory, scratchpad notes, and activity log"
         action={
           <Btn
             type="button"
@@ -219,6 +219,55 @@ function MorePage() {
           </Btn>
         }
       />
+
+      {/* Quick Studio Utilities — actionable 1-click tools with clear purpose */}
+      <Glass>
+        <div className="mb-3">
+          <h2 className="font-display text-sm font-semibold tracking-[-0.02em] text-foreground">
+            Quick Utilities
+          </h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Run common studio actions in one tap — scan receipts, log notes, export calendar, or back up data.
+          </p>
+        </div>
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          <button
+            type="button"
+            onClick={() => openQuickAdd("expense")}
+            className="ios-tap flex flex-col items-start gap-1 rounded-xl border border-border/80 bg-surface-2/40 p-3 text-left transition-colors hover:border-accent-red/50 hover:bg-surface-2"
+          >
+            <Plus className="h-4 w-4 text-accent-red" />
+            <span className="text-xs font-semibold text-foreground">Smart Add</span>
+            <span className="text-[0.7rem] text-muted-foreground">Log expense, income, or task</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => openQuickAdd("reminder")}
+            className="ios-tap flex flex-col items-start gap-1 rounded-xl border border-border/80 bg-surface-2/40 p-3 text-left transition-colors hover:border-accent-red/50 hover:bg-surface-2"
+          >
+            <Activity className="h-4 w-4 text-accent-red" />
+            <span className="text-xs font-semibold text-foreground">Add Reminder</span>
+            <span className="text-[0.7rem] text-muted-foreground">Bills, ODO, or client dates</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => openQuickAdd("note")}
+            className="ios-tap flex flex-col items-start gap-1 rounded-xl border border-border/80 bg-surface-2/40 p-3 text-left transition-colors hover:border-accent-red/50 hover:bg-surface-2"
+          >
+            <StickyNote className="h-4 w-4 text-accent-red" />
+            <span className="text-xs font-semibold text-foreground">Scratchpad Note</span>
+            <span className="text-[0.7rem] text-muted-foreground">Save briefs &amp; quick ideas</span>
+          </button>
+          <Link
+            to="/settings"
+            className="ios-tap flex flex-col items-start gap-1 rounded-xl border border-border/80 bg-surface-2/40 p-3 text-left transition-colors hover:border-accent-red/50 hover:bg-surface-2"
+          >
+            <Download className="h-4 w-4 text-accent-red" />
+            <span className="text-xs font-semibold text-foreground">Backup &amp; Sync</span>
+            <span className="text-[0.7rem] text-muted-foreground">Export JSON or sync cloud</span>
+          </Link>
+        </div>
+      </Glass>
 
       {backupStatus.needsBackupNudge && !nudgeDismissed && (
         <Glass className="border-warning/40 bg-warning/8">

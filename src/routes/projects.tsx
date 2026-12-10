@@ -1254,18 +1254,36 @@ function Page() {
                     })}
                   </div>
                 )}
-                <DragOverlay>
+                <DragOverlay
+                  dropAnimation={{
+                    duration: 180,
+                    easing: "cubic-bezier(0.18, 0.67, 0.6, 1.22)",
+                  }}
+                >
                   {activeDragged ? (
-                    <div className="glass-strong w-72 rounded-2xl border border-primary/60 p-3.5 shadow-2xl">
-                      <p className="font-num text-[0.68rem] text-muted-foreground">
-                        {activeDragged.code}
-                      </p>
-                      <p className="mt-0.5 break-words font-medium">
+                    <div className="w-72 rotate-[1.2deg] scale-[1.02] rounded-xl border-2 border-accent-red bg-card p-3.5 shadow-2xl">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-num text-[0.68rem] font-semibold text-muted-foreground">
+                          {activeDragged.code}
+                        </span>
+                        <span className="rounded-full bg-accent-red/15 px-2 py-0.5 text-[0.65rem] font-semibold text-accent-red">
+                          Moving…
+                        </span>
+                      </div>
+                      <p className="mt-1 line-clamp-2 text-sm font-semibold text-foreground">
                         {activeDragged.name || "Untitled"}
                       </p>
-                      <p className="font-num mt-1 text-xs text-primary">
-                        {privacyHidden ? "••••" : money(activeDragged.quote)}
-                      </p>
+                      <div className="mt-2 flex items-center justify-between border-t border-border/60 pt-2 text-xs">
+                        <span className="truncate text-muted-foreground">
+                          {db.clients.find((c) => c.id === activeDragged.clientId)
+                            ?.name ?? "No client"}
+                        </span>
+                        <span className="font-num font-bold text-foreground">
+                          {privacyHidden
+                            ? "••••"
+                            : compactMoney(activeDragged.quote)}
+                        </span>
+                      </div>
                     </div>
                   ) : null}
                 </DragOverlay>
@@ -2370,16 +2388,13 @@ function BoardCard({
   onOpen: () => void;
   onAdvanceStage: () => void;
 }) {
-  const { attributes, listeners, setNodeRef, transform, isDragging } =
-    useDraggable({ id: project.id });
-  const style = transform
-    ? { transform: CSS.Translate.toString(transform) }
-    : undefined;
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+    id: project.id,
+  });
   const nextStage = nextProjectStage(project.status);
   return (
     <div
       ref={setNodeRef}
-      style={style}
       {...listeners}
       {...attributes}
       onClick={onOpen}
@@ -2392,27 +2407,33 @@ function BoardCard({
         }
       }}
       className={cn(
-        "group cursor-grab touch-none rounded-xl border border-border border-l-[3px] bg-card p-3 text-left transition-colors hover:border-primary/50 hover:bg-muted/40 active:cursor-grabbing",
+        "group cursor-grab touch-none rounded-xl border border-border border-l-[3px] bg-card p-3 text-left transition-all hover:border-accent-red/45 hover:bg-muted/35 active:cursor-grabbing",
         health.status === "delayed" && "border-l-destructive",
         health.status === "at-risk" && "border-l-warning",
         health.status === "healthy" && "border-l-positive",
-        isDragging && "opacity-40",
+        isDragging && "border-dashed border-accent-red/50 bg-accent-red/5 opacity-35",
       )}
     >
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-num text-[0.68rem] text-muted-foreground">
-              {project.code}
+      {/* Row 1: Code + Health Dot + Compact Actions */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span
+            title={health.label}
+            className={cn(
+              "h-2 w-2 shrink-0 rounded-full",
+              health.status === "delayed" && "bg-destructive",
+              health.status === "at-risk" && "bg-warning",
+              health.status === "healthy" && "bg-positive",
+            )}
+          />
+          <span className="font-num text-[0.68rem] font-medium text-muted-foreground">
+            {project.code}
+          </span>
+          {workflowLabel && (
+            <span className="font-num truncate text-[0.65rem] text-muted-foreground/80">
+              · {workflowLabel.split("·")[0]?.trim()}
             </span>
-            <Pill s={health.label} />
-          </div>
-          <p className="mt-1 break-words text-sm font-semibold leading-snug">
-            {project.name || "Untitled"}
-          </p>
-          <p className="mt-0.5 break-words text-xs leading-relaxed text-muted-foreground">
-            {clientName}
-          </p>
+          )}
         </div>
         <div
           className="flex shrink-0 items-center gap-0.5"
@@ -2423,103 +2444,81 @@ function BoardCard({
             type="button"
             onClick={onToggleInlineEdit}
             aria-label={`Inline edit ${project.name || project.code}`}
-            title="Inline edit project & notes"
+            title="Quick edit"
             className={cn(
-              "inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg p-1.5 transition-colors sm:min-h-[28px] sm:min-w-[28px]",
+              "inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg p-1 transition-colors sm:min-h-[26px] sm:min-w-[26px]",
               isInlineEditing
-                ? "bg-primary/20 text-primary"
-                : "text-muted-foreground hover:bg-accent hover:text-foreground",
+                ? "bg-accent-red/15 text-accent-red"
+                : "text-muted-foreground opacity-75 hover:bg-accent hover:text-foreground sm:opacity-0 sm:group-hover:opacity-100",
             )}
           >
             <Pencil className="h-3.5 w-3.5" />
           </button>
-          <span className="hidden rounded-lg p-1 text-muted-foreground group-hover:text-foreground sm:inline-flex">
-            <GripVertical className="h-4 w-4" />
+          <span className="hidden rounded p-0.5 text-muted-foreground/60 group-hover:text-foreground sm:inline-flex">
+            <GripVertical className="h-3.5 w-3.5" />
           </span>
         </div>
       </div>
 
-      {project.notes && !isInlineEditing && (
-        <p className="mt-1.5 flex items-start gap-1.5 rounded-lg bg-background/50 px-2 py-1 text-[0.72rem] text-muted-foreground">
-          <MessageSquareText className="mt-0.5 h-3 w-3 shrink-0 text-primary" />
-          <span className="line-clamp-2">{project.notes}</span>
-        </p>
-      )}
+      {/* Row 2: Title (2-line clamp) + Client */}
+      <p className="mt-1 line-clamp-2 text-[0.84rem] font-semibold leading-snug text-foreground">
+        {project.name || "Untitled"}
+      </p>
+      <p className="mt-0.5 truncate text-[0.73rem] text-muted-foreground">
+        {clientName}
+      </p>
 
-      <div className="mt-2.5 flex w-full flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-border/60 pt-2 text-xs">
-        <span
-          className={cn(
-            "min-w-0 text-[0.7rem] leading-snug text-muted-foreground",
-            health.status === "delayed" && "font-semibold text-destructive",
-            health.status === "at-risk" && "font-semibold text-warning",
-          )}
-        >
-          {project.due ? (
-            <>
-              <span className="font-num font-semibold">
-                {health.status === "delayed" ? "Overdue" : "Due"}{" "}
-                {shortDate(project.due)}
-              </span>
-              <span className="mx-1 text-border">·</span>
-              {health.reason}
-            </>
-          ) : (
-            health.reason
-          )}
-        </span>
-        <span className="font-num font-medium">
-          {privacyHidden ? "••••" : compactMoney(project.quote)}
-          {paidUSD > 0 ? (
-            <span className="ml-1 text-positive">
-              ({privacyHidden ? "••••" : compactMoney(paidUSD)})
-            </span>
-          ) : null}
-        </span>
-      </div>
-      {(docsCount > 0 || (project.media?.length ?? 0) > 0 || workflowLabel) && (
-        <div
-          className="mt-1.5 flex flex-wrap items-center gap-1.5"
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => e.stopPropagation()}
-        >
-          {workflowLabel && (
-            <span className="font-num rounded border border-border bg-background/60 px-1.5 py-0.5 text-[0.65rem] text-foreground">
-              {workflowLabel}
-            </span>
-          )}
-          {revisionLabel && (
+      {/* Row 3: Compact Icon Metadata */}
+      <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-border/55 pt-2 text-[0.7rem]">
+        <div className="flex min-w-0 items-center gap-2.5 text-muted-foreground">
+          {project.due && (
             <span
+              title={`${health.label}: ${health.reason}`}
               className={cn(
-                "font-num rounded border px-1.5 py-0.5 text-[0.65rem]",
-                extraRevisions > 0
-                  ? "border-warning/40 bg-warning/15 text-warning"
-                  : "border-border bg-background/60 text-muted-foreground",
+                "font-num inline-flex items-center gap-1 whitespace-nowrap",
+                health.status === "delayed" && "font-semibold text-destructive",
+                health.status === "at-risk" && "font-semibold text-warning",
               )}
             >
-              Rev {revisionLabel}
-            </span>
-          )}
-          {payAfterCompletion && (
-            <span className="rounded border border-primary/40 bg-primary/12 px-1.5 py-0.5 text-[0.65rem] font-medium text-primary">
-              Pay After Completion
+              <CalendarDays className="h-3 w-3 shrink-0" />
+              {shortDate(project.due)}
             </span>
           )}
           {docsCount > 0 && (
-            <span className="font-num text-[0.65rem] text-muted-foreground">
-              {docsCount} doc{docsCount > 1 ? "s" : ""}
+            <span
+              title={`${docsCount} linked document${docsCount > 1 ? "s" : ""}`}
+              className="font-num inline-flex items-center gap-0.5 whitespace-nowrap"
+            >
+              <FileText className="h-3 w-3 shrink-0" />
+              {docsCount}
             </span>
           )}
           {(project.media?.length ?? 0) > 0 && (
             <button
               type="button"
-              onClick={() => onPreviewMedia(project.media?.[0]?.id)}
-              className="rounded-md transition-opacity hover:opacity-80"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                onPreviewMedia(project.media?.[0]?.id);
+              }}
+              className="rounded transition-opacity hover:opacity-80"
             >
               <MediaCountBadge media={project.media} />
             </button>
           )}
         </div>
-      )}
+
+        <span
+          className="font-num shrink-0 font-semibold text-foreground"
+          title={
+            privacyHidden
+              ? "Hidden"
+              : `${money(project.quote)}${paidUSD > 0 ? ` (${money(paidUSD)} paid)` : ""}`
+          }
+        >
+          {privacyHidden ? "••••" : compactMoney(project.quote)}
+        </span>
+      </div>
 
       {isInlineEditing && (
         <InlineProjectEditor
@@ -2530,8 +2529,9 @@ function BoardCard({
         />
       )}
 
+      {/* Row 4: Compact Quick Actions */}
       <div
-        className="mt-2 flex items-center justify-between gap-1.5 border-t border-border/50 pt-2"
+        className="mt-2 flex items-center justify-between gap-1.5 border-t border-border/45 pt-2"
         onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
       >
@@ -2539,13 +2539,14 @@ function BoardCard({
           <button
             type="button"
             onClick={onAdvanceStage}
-            className="inline-flex min-h-[44px] items-center gap-1 rounded-md border border-primary/35 bg-primary/12 px-2.5 text-xs font-semibold text-primary transition-colors hover:bg-primary hover:text-primary-foreground sm:min-h-[30px] sm:px-2 sm:text-[0.68rem]"
+            title={`Move to ${nextStage}`}
+            className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-border bg-surface-2/80 px-2 text-[0.7rem] font-medium text-foreground transition-colors hover:border-accent-red/50 hover:text-accent-red sm:min-h-[26px]"
           >
             <ArrowRight className="h-3 w-3 shrink-0" />
-            <span>{nextStage}</span>
+            <span className="truncate">{nextStage}</span>
           </button>
         ) : (
-          <span className="text-[0.65rem] text-muted-foreground">
+          <span className="text-[0.68rem] text-muted-foreground">
             {project.status}
           </span>
         )}
@@ -2558,9 +2559,11 @@ function BoardCard({
             ...(project.clientId ? { client: project.clientId } : {}),
             ...(project.serviceId ? { service: project.serviceId } : {}),
           }}
-          className="inline-flex min-h-[44px] items-center rounded-md border border-border bg-secondary px-2.5 text-xs font-medium text-foreground transition-colors hover:border-primary/45 hover:text-primary sm:min-h-[30px] sm:px-2 sm:text-[0.68rem]"
+          title={project.status === "Inquiry" ? "Create Quotation" : "Create Invoice"}
+          className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-border bg-card px-2 text-[0.7rem] font-medium text-muted-foreground transition-colors hover:border-foreground/40 hover:text-foreground sm:min-h-[26px]"
         >
-          {project.status === "Inquiry" ? "+ Quote" : "+ Invoice"}
+          <Plus className="h-3 w-3 shrink-0" />
+          <span>{project.status === "Inquiry" ? "Quote" : "Inv"}</span>
         </Link>
       </div>
     </div>
