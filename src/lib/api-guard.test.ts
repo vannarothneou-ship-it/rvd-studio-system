@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   checkOwnerToken,
+  createBoundedRateLimiter,
   isAllowedOrigin,
   resetApiGuardWarningsForTest,
   timingSafeEqualString,
@@ -174,5 +175,31 @@ describe("handleTelegramNotifyRequest hardening", () => {
     const call = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     const sent = JSON.parse(String(call[1].body)) as { chat_id: string };
     expect(sent.chat_id).toBe("111111111");
+  });
+});
+
+describe("createBoundedRateLimiter", () => {
+  it("enforces maxRequests within the window and resets after expiry", () => {
+    const limiter = createBoundedRateLimiter({
+      windowMs: 10_000,
+      maxRequests: 2,
+      maxKeys: 10,
+    });
+    expect(limiter.check("1.2.3.4", 1000)).toBeNull();
+    expect(limiter.check("1.2.3.4", 2000)).toBeNull();
+    expect(limiter.check("1.2.3.4", 3000)).toBeGreaterThan(0);
+    expect(limiter.check("1.2.3.4", 12_000)).toBeNull();
+  });
+
+  it("caps stored keys under IP floods so memory stays bounded", () => {
+    const limiter = createBoundedRateLimiter({
+      windowMs: 60_000,
+      maxRequests: 5,
+      maxKeys: 10,
+    });
+    for (let i = 0; i < 30; i += 1) {
+      limiter.check(`10.0.0.${i}`, 1000);
+    }
+    expect(limiter.size()).toBeLessThanOrEqual(10);
   });
 });

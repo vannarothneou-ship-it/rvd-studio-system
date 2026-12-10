@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { Briefcase, Eye, EyeOff, Layers, Wallet } from "lucide-react";
 import { Glass, Stat } from "@/components/rv/ui";
 import { AnimatedNumber } from "@/components/rv/FinanceIcons";
@@ -25,8 +26,11 @@ export function WorkspaceBalanceCard({
   const showAmounts = !privacyHidden;
   const displayMoney = (value: number, compact = false) =>
     showAmounts ? (compact ? compactMoney(value) : money(value)) : "••••";
-  const bal = workspaceBalances(db);
-  const output = workspace === "work" ? designOutputSummary(db) : null;
+  const bal = useMemo(() => workspaceBalances(db), [db]);
+  const output = useMemo(
+    () => (workspace === "work" ? designOutputSummary(db) : null),
+    [db, workspace],
+  );
 
   if (workspace === "work" && output) {
     const completionPct =

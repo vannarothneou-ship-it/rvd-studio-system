@@ -150,3 +150,69 @@ export function checkOwnerToken(
 export function resetApiGuardWarningsForTest() {
   warnedUnconfigured = false;
 }
+
+export interface BoundedRateLimiter {
+  check: (key: string, now?: number) => number | null;
+  reset: () => void;
+  size: () => number;
+}
+
+/**
+ * Bounded per-key sliding-window rate limiter safe for long-lived serverless/edge
+ * instances: prunes expired entries periodically and evicts oldest keys when
+ * `maxKeys` is exceeded so attacker-generated IPs cannot grow memory unboundedly.
+ */
+export function createBoundedRateLimiter({
+  windowMs,
+  maxRequests,
+  maxKeys = 5_000,
+}: {
+  windowMs: number;
+  maxRequests: number;
+  maxKeys?: number;
+}): BoundedRateLimiter {
+  const buckets = new Map<string, { count: number; resetAt: number }>();
+  let checks = 0;
+
+  return {
+    check(key: string, now = Date.now()): number | null {
+      checks += 1;
+      if (checks % 128 === 0) {
+        for (const [k, v] of buckets) {
+          if (now >= v.resetAt) buckets.delete(k);
+        }
+      }
+      const existing = buckets.get(key);
+      if (!existing || now >= existing.resetAt) {
+        if (!existing && buckets.size >= maxKeys) {
+          for (const [k, v] of buckets) {
+            if (now >= v.resetAt) buckets.delete(k);
+          }
+          if (buckets.size >= maxKeys) {
+            const toEvict = Math.max(1, Math.floor(maxKeys * 0.1));
+            let removed = 0;
+            for (const k of buckets.keys()) {
+              buckets.delete(k);
+              removed += 1;
+              if (removed >= toEvict) break;
+            }
+          }
+        }
+        buckets.set(key, { count: 1, resetAt: now + windowMs });
+        return null;
+      }
+      if (existing.count >= maxRequests) {
+        return Math.max(1, Math.ceil((existing.resetAt - now) / 1000));
+      }
+      existing.count += 1;
+      return null;
+    },
+    reset() {
+      buckets.clear();
+      checks = 0;
+    },
+    size() {
+      return buckets.size;
+    },
+  };
+}

@@ -1,9 +1,16 @@
 import { z } from "zod";
-import { checkOwnerToken, isAllowedOrigin } from "./api-guard";
+import {
+  checkOwnerToken,
+  createBoundedRateLimiter,
+  isAllowedOrigin,
+} from "./api-guard";
 
 const RATE_WINDOW_MS = 60_000;
 const RATE_MAX_REQ = 15;
-const ipBuckets = new Map<string, { count: number; resetAt: number }>();
+const telegramRateLimiter = createBoundedRateLimiter({
+  windowMs: RATE_WINDOW_MS,
+  maxRequests: RATE_MAX_REQ,
+});
 
 export const telegramNotifyRequestSchema = z.object({
   title: z.string().trim().min(1).max(160),
@@ -44,17 +51,7 @@ function jsonReply(
 }
 
 function checkRateLimit(ip: string): number | null {
-  const now = Date.now();
-  const bucket = ipBuckets.get(ip);
-  if (!bucket || now >= bucket.resetAt) {
-    ipBuckets.set(ip, { count: 1, resetAt: now + RATE_WINDOW_MS });
-    return null;
-  }
-  if (bucket.count >= RATE_MAX_REQ) {
-    return Math.max(1, Math.ceil((bucket.resetAt - now) / 1000));
-  }
-  bucket.count += 1;
-  return null;
+  return telegramRateLimiter.check(ip);
 }
 
 function resolveEnvValue(
@@ -234,5 +231,5 @@ export async function handleTelegramNotifyRequest(
 }
 
 export function resetTelegramRateLimitsForTest() {
-  ipBuckets.clear();
+  telegramRateLimiter.reset();
 }

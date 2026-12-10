@@ -7,13 +7,20 @@ import {
   type Content,
 } from "@google/genai";
 import { aiApiRequestSchema, type AiReadToolName } from "./types";
-import { checkOwnerToken, isAllowedOrigin } from "../lib/api-guard";
+import {
+  checkOwnerToken,
+  createBoundedRateLimiter,
+  isAllowedOrigin,
+} from "../lib/api-guard";
 
 export const AI_MODEL = "gemini-4-hydrogen";
 
 const RATE_WINDOW_MS = 60_000;
 const RATE_MAX_REQ = 24;
-const ipBuckets = new Map<string, { count: number; resetAt: number }>();
+const aiRateLimiter = createBoundedRateLimiter({
+  windowMs: RATE_WINDOW_MS,
+  maxRequests: RATE_MAX_REQ,
+});
 
 function jsonReply(
   body: unknown,
@@ -32,17 +39,7 @@ function jsonReply(
 }
 
 function checkRateLimit(ip: string): number | null {
-  const now = Date.now();
-  const bucket = ipBuckets.get(ip);
-  if (!bucket || now >= bucket.resetAt) {
-    ipBuckets.set(ip, { count: 1, resetAt: now + RATE_WINDOW_MS });
-    return null;
-  }
-  if (bucket.count >= RATE_MAX_REQ) {
-    return Math.max(1, Math.ceil((bucket.resetAt - now) / 1000));
-  }
-  bucket.count += 1;
-  return null;
+  return aiRateLimiter.check(ip);
 }
 
 function resolveApiKey(envObj?: Record<string, unknown>): string {
