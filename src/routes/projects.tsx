@@ -1948,6 +1948,7 @@ function Page() {
     <>
       <PageHeader
         title="Projects"
+        subtitle="Active studio engagements, milestones, and client deliverables"
         owner={db.settings.ownerName}
         action={
           <div className="flex flex-wrap items-center gap-2">

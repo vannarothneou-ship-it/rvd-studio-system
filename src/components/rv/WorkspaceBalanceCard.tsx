@@ -173,15 +173,21 @@ export function WorkspaceBalanceCard({
     return (
       <section
         className={cn(
-          "rise mb-4 flex flex-col gap-5 rounded-[24px] p-5 sm:rounded-[30px] sm:p-6 lg:flex-row lg:items-center lg:justify-between",
+          "rise editorial-grid obsidian-folder mb-4 flex flex-col gap-5 rounded-2xl p-5 text-white sm:p-6 lg:flex-row lg:items-center lg:justify-between",
           spotlightCls,
         )}
       >
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between gap-2 text-xs text-white/80">
             <span className="inline-flex items-center gap-2">
-              <Layers className="h-3.5 w-3.5 text-white" />
-              <span className="font-semibold text-white">Studio Balance</span>
+              <span
+                aria-hidden="true"
+                className="h-2 w-2 rounded-full bg-accent-red"
+              />
+              <Layers className="h-3.5 w-3.5 text-white/90" />
+              <span className="font-semibold tracking-[-0.01em] text-white">
+                Studio Balance
+              </span>
             </span>
             <button
               type="button"

@@ -5,26 +5,52 @@ import { registerSeedModule } from "@/lib/store";
 
 function createMemoryStorage(): Storage {
   const store = new Map<string, string>();
-  return {
-    get length() {
-      return store.size;
-    },
-    clear() {
-      store.clear();
-    },
-    getItem(key: string) {
-      return store.has(key) ? (store.get(key) ?? null) : null;
-    },
-    key(index: number) {
-      return Array.from(store.keys())[index] ?? null;
-    },
-    removeItem(key: string) {
-      store.delete(key);
-    },
-    setItem(key: string, value: string) {
-      store.set(key, String(value));
-    },
+  const proto =
+    typeof Storage !== "undefined" ? Storage.prototype : Object.prototype;
+  const storage = Object.create(proto) as Storage & {
+    __store: Map<string, string>;
   };
+  storage.__store = store;
+
+  if (typeof Storage !== "undefined") {
+    Object.defineProperty(Storage.prototype, "length", {
+      configurable: true,
+      get(this: { __store?: Map<string, string> }) {
+        return this.__store?.size ?? 0;
+      },
+    });
+    Storage.prototype.clear = function clear(
+      this: { __store?: Map<string, string> },
+    ) {
+      this.__store?.clear();
+    };
+    Storage.prototype.getItem = function getItem(
+      this: { __store?: Map<string, string> },
+      key: string,
+    ) {
+      return this.__store?.has(key) ? (this.__store.get(key) ?? null) : null;
+    };
+    Storage.prototype.key = function key(
+      this: { __store?: Map<string, string> },
+      index: number,
+    ) {
+      return this.__store ? (Array.from(this.__store.keys())[index] ?? null) : null;
+    };
+    Storage.prototype.removeItem = function removeItem(
+      this: { __store?: Map<string, string> },
+      key: string,
+    ) {
+      this.__store?.delete(key);
+    };
+    Storage.prototype.setItem = function setItem(
+      this: { __store?: Map<string, string> },
+      key: string,
+      value: string,
+    ) {
+      this.__store?.set(key, String(value));
+    };
+  }
+  return storage;
 }
 
 if (

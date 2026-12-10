@@ -865,7 +865,11 @@ function CommandDashboard() {
 
   return (
     <>
-      <PageHeader title="Today" owner={db.settings.ownerName} />
+      <PageHeader
+        title="Today"
+        subtitle="Daily priorities, schedule, and live cash snapshot"
+        owner={db.settings.ownerName}
+      />
 
       <section className="mb-5 flex flex-col gap-3 rounded-2xl border border-primary/25 bg-card/90 p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:px-5">
         <div className="flex min-w-0 items-start gap-3">

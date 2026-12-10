@@ -2017,6 +2017,11 @@ function Page() {
             ? "Combined Studio + Personal Cash Flow"
             : "Studio Finance"
         }
+        subtitle={
+          financeView === "combined"
+            ? "Unified liquidity, transfers, and net cash flow across both accounts"
+            : "Client collections, operating costs, receivables, and project margins"
+        }
         owner={db.settings.ownerName}
         action={
           <div className="flex flex-wrap items-center gap-2">
