@@ -78,7 +78,7 @@ export function BackToTop({
               : { duration: 0.2, ease: [0.32, 0.72, 0, 1] }
           }
           className={cn(
-            "no-print ios-tap fixed right-3.5 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-30 grid h-11 w-11 place-items-center rounded-xl border border-[var(--glass-border)] bg-[var(--glass-strong)] text-foreground shadow-[0_10px_28px_-8px_oklch(0_0_0/48%),inset_0_1px_0_oklch(1_0_0/12%)] backdrop-blur-xl backdrop-saturate-150 hover:border-primary/50 hover:text-primary sm:right-6 sm:bottom-6",
+            "no-print ios-tap fixed right-3.5 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-30 grid h-10 w-10 place-items-center rounded-xl border border-[var(--glass-border)] bg-[var(--glass-strong)] text-foreground shadow-[0_10px_28px_-8px_oklch(0_0_0/48%),inset_0_1px_0_oklch(1_0_0/12%)] backdrop-blur-xl backdrop-saturate-150 hover:border-accent-red/50 hover:text-accent-red sm:right-4 sm:bottom-4",
             className,
           )}
         >

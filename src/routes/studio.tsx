@@ -660,7 +660,7 @@ function StudioDashboard() {
                 fullValue={maskMoney(studioSummaryAll.revenueInvoicedUSD)}
               />
               <Stat
-                label="Est. Project Profit"
+                label="Est. Profit"
                 value={maskCompact(
                   studioSummaryAll.estimatedProjectProfitUSD,
                   "USD",
@@ -683,7 +683,7 @@ function StudioDashboard() {
                 fullValue={maskMoney(studioSummaryAll.directProjectCostsUSD)}
               />
               <Stat
-                label="Operating Overhead"
+                label="Overhead"
                 value={maskCompact(studioSummaryAll.operatingExpensesUSD)}
                 fullValue={maskMoney(studioSummaryAll.operatingExpensesUSD)}
               />

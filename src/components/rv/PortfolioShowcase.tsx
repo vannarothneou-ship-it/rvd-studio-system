@@ -1306,7 +1306,7 @@ export function PortfolioSummaryView({
                 })}
                 layout="horizontal"
                 height={240}
-                labelWidth={120}
+                labelWidth={152}
                 renderTooltip={(r) => (
                   <div className="rounded-xl border border-border bg-popover px-3 py-2 text-xs shadow-xl">
                     <p className="font-medium text-foreground">
@@ -1336,42 +1336,50 @@ export function PortfolioSummaryView({
             </div>
             <div className="flex items-center gap-3 text-[0.72rem] text-muted-foreground">
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-primary" />
+                <span className="h-2 w-2 rounded-full bg-accent-red" />
                 Studio
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span
-                  className="h-2 w-2 rounded-full"
-                  style={{ backgroundColor: "var(--chart-3)" }}
-                />
+                <span className="h-2 w-2 rounded-full bg-foreground/75" />
                 Work
               </span>
             </div>
           </div>
 
-          <div className="h-60 w-full">
-            <D3StackedBarChart
-              rows={monthlyTrend}
-              mapRow={(row) => ({
-                label: row.label,
-                a: row.studio,
-                b: row.work,
-              })}
-              layout="vertical"
-              height={240}
-              renderTooltip={(row) => (
-                <div className="rounded-xl border border-border bg-popover px-3 py-2 text-xs shadow-xl">
-                  <p className="font-medium text-foreground">{row.fullDate}</p>
-                  <p className="font-num mt-0.5 text-primary">
-                    Completed: {row.total} ({row.artworks} artworks)
-                  </p>
-                  <p className="font-num text-[0.68rem] text-muted-foreground">
-                    Studio {row.studio} · Full-Time Work {row.work}
-                  </p>
-                </div>
-              )}
-            />
-          </div>
+          {monthlyTrend.every((row) => row.total === 0) ? (
+            <div className="flex h-60 flex-col items-center justify-center rounded-xl border border-dashed border-border bg-surface-2/40 px-4 text-center">
+              <p className="font-num text-sm font-semibold text-foreground">
+                {completedTotal} archived works outside the trailing 12-month window
+              </p>
+              <p className="mt-1 max-w-sm text-xs text-muted-foreground">
+                New completed projects and work tasks logged in the last 12 months will plot here automatically.
+              </p>
+            </div>
+          ) : (
+            <div className="h-60 w-full">
+              <D3StackedBarChart
+                rows={monthlyTrend}
+                mapRow={(row) => ({
+                  label: row.label,
+                  a: row.studio,
+                  b: row.work,
+                })}
+                layout="vertical"
+                height={240}
+                renderTooltip={(row) => (
+                  <div className="rounded-xl border border-border bg-popover px-3 py-2 text-xs shadow-xl">
+                    <p className="font-medium text-foreground">{row.fullDate}</p>
+                    <p className="font-num mt-0.5 text-accent-red">
+                      Completed: {row.total} ({row.artworks} artworks)
+                    </p>
+                    <p className="font-num text-[0.68rem] text-muted-foreground">
+                      Studio {row.studio} · Full-Time Work {row.work}
+                    </p>
+                  </div>
+                )}
+              />
+            </div>
+          )}
         </Glass>
       </div>
     </div>
