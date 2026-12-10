@@ -2322,17 +2322,16 @@ export function PortfolioStudio({
               </div>
             </div>
           )}
-          {!isProjectMode && (
-            <button
-              type="button"
-              onClick={() => setMigrationPreviewOpen(true)}
-              title="Review legacy case studies before cloud migration"
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-border bg-surface-2 px-2.5 text-xs font-medium text-foreground hover:border-foreground/30"
-            >
-              <FolderOpen className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Migration review</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={handleAutoBuildFromAssets}
+            disabled={snapshot.lib.length === 0}
+            title="Auto-build client portfolio pages from uploaded files"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-accent-red/40 bg-accent-red/12 px-2.5 text-xs font-semibold text-accent-red transition-colors hover:bg-accent-red hover:text-white disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            <Wand2 className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Auto-Build</span>
+          </button>
           {pendingCloudMetadata.length > 0 && (
             <button
               type="button"

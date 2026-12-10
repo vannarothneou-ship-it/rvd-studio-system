@@ -190,83 +190,9 @@ export function StudioLeftPanel({
         })}
       </div>
 
-      {/* Pane: Assets */}
+      {/* Pane: Assets — Streamlined Drop → Auto-Build Client Deck flow */}
       {activeTab === "images" && (
         <div className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-xs font-semibold text-muted-foreground">
-              Visual assets ({library.length})
-            </h2>
-            <div className="flex items-center gap-1.5">
-              {onAutoBuildFromAssets && (
-                <button
-                  type="button"
-                  onClick={onAutoBuildFromAssets}
-                  title="Auto-arrange showcase pages from uploaded images"
-                  className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-border bg-surface-2 px-2 text-[0.72rem] font-medium text-foreground transition-colors hover:border-primary/40"
-                >
-                  <Wand2 className="h-3.5 w-3.5 text-primary" />
-                  <span>Auto-Build</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={onPullStudioMedia}
-                disabled={isPullingStudioMedia}
-                title="Import artworks from Studio Projects & Work Tasks"
-                className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-border bg-surface-2 px-2 text-[0.72rem] font-medium text-foreground transition-colors hover:border-primary/40 disabled:opacity-50"
-              >
-                <FolderSync className="h-3.5 w-3.5 text-accent-blue" />
-                <span>{isPullingStudioMedia ? "…" : "Studio"}</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="space-y-2 rounded-xl border border-border/70 bg-background/45 p-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <p className="text-xs font-semibold text-foreground">Cloud Library</p>
-                <p className="text-[0.68rem] text-muted-foreground">Select an existing cloud original</p>
-              </div>
-              <div className="flex items-center gap-1">
-                <button type="button" onClick={() => { setShowCloudAssets((value) => !value); if (!showCloudAssets) onLoadCloudAssets?.(); }} className="min-h-[30px] rounded-lg border border-border bg-surface-2 px-2 text-[0.7rem] font-medium hover:border-primary/40">
-                  {showCloudAssets ? "Hide" : "Browse"}
-                </button>
-                {showCloudAssets && <button type="button" onClick={onLoadCloudAssets} disabled={isLoadingCloudAssets} aria-label="Refresh cloud assets" className="grid h-[30px] w-[30px] place-items-center rounded-lg border border-border text-muted-foreground hover:text-foreground disabled:opacity-50"><RefreshCw className={cn("h-3.5 w-3.5", isLoadingCloudAssets && "animate-spin")} /></button>}
-              </div>
-            </div>
-            {!isProjectMode && onMigrateLocalDeck && (
-              <div className="space-y-1.5">
-                <button type="button" onClick={onMigrateLocalDeck} disabled={isMigratingLocalDeck} className="flex min-h-9 w-full items-center justify-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 text-xs font-medium text-foreground transition-colors hover:bg-primary/10 disabled:cursor-wait disabled:opacity-60">
-                  <FolderSync className={cn("h-3.5 w-3.5", isMigratingLocalDeck && "animate-pulse")} />
-                  {isMigratingLocalDeck ? "Migrating local deck…" : "Migrate local deck to cloud"}
-                </button>
-                {migrationProgress && isMigratingLocalDeck && (
-                  <p className="text-[0.65rem] text-muted-foreground">
-                    {migrationProgress.stage} · {migrationProgress.current}/{migrationProgress.total} · {migrationProgress.fileName}
-                  </p>
-                )}
-              </div>
-            )}
-
-            {showCloudAssets && (
-              <div className="max-h-56 space-y-1 overflow-y-auto">
-                {isLoadingCloudAssets ? <p className="p-2 text-xs text-muted-foreground">Loading cloud assets…</p> :
-                  cloudAssets.length === 0 ? <p className="p-2 text-xs text-muted-foreground">No cloud images found. Upload an image to the Portfolio Library first.</p> :
-                  cloudAssets.map((asset) => (
-                    <button key={asset.id} type="button" onClick={() => onImportCloudAsset?.(asset)} className="flex w-full items-center justify-between gap-2 rounded-lg border border-border/60 bg-background/60 px-2.5 py-2 text-left hover:border-primary/40 hover:bg-surface-2">
-                      <span className="min-w-0">
-                        <span className="block truncate text-xs font-medium text-foreground">{asset.title || asset.original_name}</span>
-                        <span className="block truncate text-[0.65rem] text-muted-foreground">{asset.extension.toUpperCase()} · {Math.max(1, Math.round(Number(asset.size_bytes) / 1024))} KB</span>
-                      </span>
-                      <span className="shrink-0 text-[0.68rem] font-semibold text-primary">Add</span>
-                    </button>
-                  ))
-                }
-              </div>
-            )}
-          </div>
-
           <div
             role="button"
             tabIndex={0}
@@ -291,22 +217,163 @@ export function StudioLeftPanel({
               }
             }}
             className={cn(
-              "grid cursor-pointer place-items-center gap-1 rounded-2xl border border-dashed px-3 py-4 text-center transition-colors",
+              "grid cursor-pointer place-items-center gap-1.5 rounded-2xl border-2 border-dashed px-3 py-5 text-center transition-colors",
               dragOver
-                ? "border-accent-blue bg-accent-blue/10 text-foreground"
-                : "border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground",
+                ? "border-accent-red bg-accent-red/10 text-foreground"
+                : "border-border bg-surface-2/40 text-muted-foreground hover:border-accent-red/60 hover:text-foreground",
             )}
           >
-            <Upload className="h-5 w-5" />
+            <Upload className="h-5 w-5 text-accent-red" />
             <span className="text-xs font-semibold text-foreground">
-              Upload or paste Ctrl+V
+              Drop design files or paste Ctrl+V
             </span>
             <span className="text-[0.68rem]">
               {isProjectMode
                 ? "PNG, JPG, WEBP, SVG, PDF, AI, DWG"
-                : "PNG, JPG, WEBP · drop or browse"}
+                : "PNG, JPG, WEBP · click or drag here"}
             </span>
           </div>
+
+          <div className="flex flex-col gap-1.5">
+            {onAutoBuildFromAssets && (
+              <button
+                type="button"
+                onClick={onAutoBuildFromAssets}
+                disabled={library.length === 0}
+                title="Automatically generate client portfolio slides from your uploaded files"
+                className="ios-tap inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl bg-accent-red px-3 text-xs font-semibold text-white shadow-xs transition-opacity hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <Wand2 className="h-3.5 w-3.5" />
+                <span>
+                  Auto-Build Client Deck
+                  {library.length > 0 ? ` (${library.length})` : ""}
+                </span>
+              </button>
+            )}
+            <div className="flex items-center justify-between gap-2 pt-0.5">
+              <h2 className="text-xs font-semibold text-muted-foreground">
+                Uploaded ({library.length})
+              </h2>
+              <button
+                type="button"
+                onClick={onPullStudioMedia}
+                disabled={isPullingStudioMedia}
+                title="Import artworks from Studio Projects & Work Tasks"
+                className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-border bg-surface-2 px-2.5 text-[0.7rem] font-medium text-foreground transition-colors hover:border-accent-red/45 disabled:opacity-50"
+              >
+                <FolderSync className="h-3.5 w-3.5 text-accent-red" />
+                <span>{isPullingStudioMedia ? "Importing…" : "Import Studio"}</span>
+              </button>
+            </div>
+          </div>
+
+          <details className="rounded-xl border border-border/70 bg-background/45 p-2.5">
+            <summary className="flex cursor-pointer list-none items-center justify-between text-xs font-semibold text-muted-foreground hover:text-foreground">
+              <span>Cloud Library &amp; Sync</span>
+              <ChevronDown className="h-3.5 w-3.5" />
+            </summary>
+            <div className="mt-2.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[0.68rem] text-muted-foreground">
+                  Reuse cloud originals from R2
+                </p>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowCloudAssets((value) => !value);
+                      if (!showCloudAssets) onLoadCloudAssets?.();
+                    }}
+                    className="min-h-[28px] rounded-lg border border-border bg-surface-2 px-2 text-[0.7rem] font-medium hover:border-primary/40"
+                  >
+                    {showCloudAssets ? "Hide" : "Browse"}
+                  </button>
+                  {showCloudAssets && (
+                    <button
+                      type="button"
+                      onClick={onLoadCloudAssets}
+                      disabled={isLoadingCloudAssets}
+                      aria-label="Refresh cloud assets"
+                      className="grid h-[28px] w-[28px] place-items-center rounded-lg border border-border text-muted-foreground hover:text-foreground disabled:opacity-50"
+                    >
+                      <RefreshCw
+                        className={cn(
+                          "h-3.5 w-3.5",
+                          isLoadingCloudAssets && "animate-spin",
+                        )}
+                      />
+                    </button>
+                  )}
+                </div>
+              </div>
+              {!isProjectMode && onMigrateLocalDeck && (
+                <div className="space-y-1.5">
+                  <button
+                    type="button"
+                    onClick={onMigrateLocalDeck}
+                    disabled={isMigratingLocalDeck}
+                    className="flex min-h-8 w-full items-center justify-center gap-2 rounded-lg border border-border bg-surface-2 px-3 text-[0.72rem] font-medium text-foreground transition-colors hover:border-foreground/30 disabled:cursor-wait disabled:opacity-60"
+                  >
+                    <FolderSync
+                      className={cn(
+                        "h-3.5 w-3.5",
+                        isMigratingLocalDeck && "animate-pulse",
+                      )}
+                    />
+                    {isMigratingLocalDeck
+                      ? "Migrating local deck…"
+                      : "Migrate local deck to cloud"}
+                  </button>
+                  {migrationProgress && isMigratingLocalDeck && (
+                    <p className="text-[0.65rem] text-muted-foreground">
+                      {migrationProgress.stage} · {migrationProgress.current}/
+                      {migrationProgress.total} · {migrationProgress.fileName}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {showCloudAssets && (
+                <div className="max-h-56 space-y-1 overflow-y-auto">
+                  {isLoadingCloudAssets ? (
+                    <p className="p-2 text-xs text-muted-foreground">
+                      Loading cloud assets…
+                    </p>
+                  ) : cloudAssets.length === 0 ? (
+                    <p className="p-2 text-xs text-muted-foreground">
+                      No cloud images found yet.
+                    </p>
+                  ) : (
+                    cloudAssets.map((asset) => (
+                      <button
+                        key={asset.id}
+                        type="button"
+                        onClick={() => onImportCloudAsset?.(asset)}
+                        className="flex w-full items-center justify-between gap-2 rounded-lg border border-border/60 bg-background/60 px-2.5 py-2 text-left hover:border-primary/40 hover:bg-surface-2"
+                      >
+                        <span className="min-w-0">
+                          <span className="block truncate text-xs font-medium text-foreground">
+                            {asset.title || asset.original_name}
+                          </span>
+                          <span className="block truncate text-[0.65rem] text-muted-foreground">
+                            {asset.extension.toUpperCase()} ·{" "}
+                            {Math.max(
+                              1,
+                              Math.round(Number(asset.size_bytes) / 1024),
+                            )}{" "}
+                            KB
+                          </span>
+                        </span>
+                        <span className="shrink-0 text-[0.68rem] font-semibold text-accent-red">
+                          Add
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+          </details>
 
           <input
             ref={fileInputRef}

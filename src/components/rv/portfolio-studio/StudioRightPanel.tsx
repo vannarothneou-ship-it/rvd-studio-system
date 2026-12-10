@@ -238,7 +238,7 @@ export function StudioRightPanel({
             </button>
           </InspectorSection>
 
-          <InspectorSection title="Typography" defaultOpen>
+          <InspectorSection title="Typography" defaultOpen={false}>
             <SelectRow
               label="Headings"
               value={style.fh || "Inter"}
@@ -253,7 +253,7 @@ export function StudioRightPanel({
             />
           </InspectorSection>
 
-          <InspectorSection title="Background" defaultOpen>
+          <InspectorSection title="Background" defaultOpen={false}>
             <SelectRow
               label="Type"
               value={style.bgm}
@@ -317,7 +317,7 @@ export function StudioRightPanel({
             />
           </InspectorSection>
 
-          <InspectorSection title="Layout" defaultOpen>
+          <InspectorSection title="Layout" defaultOpen={false}>
             <RangeRow
               label="Page padding"
               min={16}
