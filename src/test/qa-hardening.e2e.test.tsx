@@ -903,7 +903,7 @@ describe("Phase 8 QA Hardening — Edge Cases & Cross-Viewport Resilience", () =
       "utf8",
     );
     expect(shellSrc).toContain("min-[375px]:px-3");
-    expect(shellSrc).toContain("max-w-6xl");
+    expect(shellSrc).toContain("max-w-[1280px]");
 
     for (const width of [320, 844, 1440]) {
       Object.defineProperty(window, "innerWidth", {

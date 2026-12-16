@@ -1,69 +1,37 @@
-# RothVan Studio — Interface System
+# RothVan Ledger Workspace — Design System (v3.2)
 
-## Art direction
+This repository adopts the **Ledger Workspace Design System v3.2** specification adapted to RothVan Studio's personal & studio financial ledger, project pipeline, invoicing, and portfolio workflows.
 
-**Editorial Studio OS**: a calm, precise workspace for a working creative studio. The interface should feel considered and dependable, not like a generic analytics template.
+## Visual Foundation
 
-Use typography, alignment, and whitespace to establish hierarchy. Use panels only when they group related work or protect a focused task. Avoid decorative data, gradient surfaces, excessive blur, and repeated card chrome.
+- **Visual direction:** Calm iOS-inspired system style — clean surfaces, precise 4px spacing scale, subtle 1px hairlines, restrained elevation, and predictable interactions.
+- **Themes:** Full support for **Light** (default white canvas `#FFFFFF`, sunken `#F2F2F7`, hairline `#E5E5EA`), **Dark** (`#000000` canvas, `#1C1C1E` surface, `#121214` sunken, `#2C2C2E` elevated, `#38383A` hairline), and **System** (`prefers-color-scheme`).
+- **Semantic colors:**
+  - **Blue** (`#007AFF` light / `#0A84FF` dark): Primary actions, active navigation, links, focus indicators.
+  - **Green** (`#248A3D` text / `#34C759` light, `#30D158` dark): Income, paid, completed, positive movement.
+  - **Red** (`#D70015` text / `#FF3B30` light, `#FF453A` dark): Expenses/negative movement where appropriate, overdue, errors, destructive actions.
+  - **Orange** (`#C93400` text / `#FF9500` light, `#FF9F0A` dark): Pending, warning, needs attention.
+  - **Gray** (`#8E8E93`): Neutral, draft, disabled, cancelled.
+  - Semantic color is never the sole carrier of meaning; pair with explicit text, signs, or icons.
 
-## Typography
+## Typography & Khmer Support
 
-- **Display and page headings:** Libre Franklin. Use medium and semibold weights; reserve heavy weights for genuinely important totals.
-- **Body and interface text:** IBM Plex Sans for readable operational content.
-- **Khmer fallback:** Noto Sans Khmer, preserved in every relevant font stack.
-- **Numeric data:** IBM Plex Sans with tabular numerals for amounts, dates, percentages, and identifiers.
-- Keep page titles around 28–32px on desktop and 24–28px on mobile; section headings 16–18px; body 14–16px; metadata 12–13px.
-- Do not introduce Inter, Geist, Space Grotesk, Instrument Serif, or Plus Jakarta Sans as replacement families.
+- **Application UI:** `"Inter", "Kantumruy Pro", -apple-system, BlinkMacSystemFont, Arial, sans-serif`
+- **Numeric / Technical Data:** Tabular numerals (`font-variant-numeric: tabular-nums`) on all balances, tables, and totals; `"JetBrains Mono"` where fixed-width scanning helps.
+- **Printable / Official Documents (Invoices, Quotations, Agreements, A4 Print):** `"Arimo", Arial, "Kantumruy Pro", Helvetica, sans-serif`
+- **Khmer Rules:** `1.65–1.8` line-height for Khmer body text, `1.45–1.6` for compact labels, zero forced uppercase, italics, or artificial letter spacing on Khmer text.
 
-## Color
+## Shape, Layout & Responsive Breakpoints
 
-- **Dark Obsidian Matte** (`#0D0D0F` canvas, `#151518` panels) is the default workspace theme; **Warm Archival Paper** (`#F6F4EE` canvas, `#FFFFFF` panels) is the light theme.
-- Use neutral surfaces, 1px hairline borders, and high-contrast foreground ink.
-- **Editorial Signal Red / Vermilion** (`--accent-red`) is the signature accent for active navigation, focus rings, key editorial metrics, and primary chart highlights.
-- Primary CTA buttons retain stark monochrome black/white contrast so red stays high-signal and editorial.
-- Deep emerald (`--positive`) represents positive cash inflows and paid states; warm amber (`--warning`) represents pending/due attention; red (`--destructive`) represents overdue/outflow risk. Pair color with text or an icon.
-- Do not add decorative gradients or rainbow status palettes.
+- **Radii:** `8px` (`rounded-lg`) controls & inputs, `12px` (`rounded-xl`) cards & panels, `16–20px` sheets & dialogs.
+- **Cards:** Solid semantic surface, `1px` hairline border, no default shadow. Frosted glass is reserved strictly for floating overlays and navigation chrome with opaque fallback for reduced transparency.
+- **Breakpoints:**
+  - Phone (`< 640px`): Compact top bar, 5-tab bottom nav (`Today`, `Calendar`, `Money`, `Projects`, `More`), `>= 44px` touch targets, `16px` mobile inputs.
+  - Tablet (`640px – 1024px`): Compact navigation rail with slide-out drawer for full labels so main workspace content stays spacious.
+  - Desktop (`>= 1024px`): Persistent `248px` sidebar (`Workspace`, `Studio`, `Tools`), sticky top bar, `max-w-[1280px]` container.
 
-## Spacing and layout
+## Motion, Charts & Print Isolation
 
-- Use a 4px base spacing unit, with 8px as the default section rhythm.
-- Align page titles, filters, content, and actions to one consistent content grid.
-- Keep standard content widths near 1120–1200px; use wider layouts only for genuine editing canvases and dense project workspaces.
-- Prefer whitespace and quiet dividers before adding another container.
-- On narrow screens, stack forms and convert wide tables into readable rows or cards rather than forcing horizontal panning for core tasks.
-
-## Shape and surfaces
-
-- 8px radius for fields and compact controls.
-- 14px radius for standard content panels.
-- 16px radius for focused overlays and dialogs.
-- Reserve pill shapes for segmented controls, tags, and compact status labels.
-- Standard content surfaces are flat with a subtle border and minimal elevation.
-- Blur is reserved for floating navigation and overlays; it is not a default treatment for content panels.
-- Balance summary surfaces may use a restrained solid tint, never a gradient.
-
-## Component hierarchy
-
-- **Page header:** one clear title and one dominant primary action.
-- **Buttons:** primary, secondary, and quiet/text hierarchy; avoid competing filled actions.
-- **Forms:** persistent labels, helpful validation, 44px minimum touch targets, and 16px mobile input text.
-- **Lists and tables:** align labels and numeric columns; make row actions discoverable and keyboard accessible.
-- **Empty states:** explain what belongs in the section and offer one relevant next action.
-- **Loading states:** use layout-matched skeletons only for meaningful waits.
-- **Charts:** show only data that helps answer a business question; include period and currency context.
-- **AI:** keep it contextual and clearly distinguish generated suggestions from deterministic ledger facts.
-
-## Responsive behavior
-
-- Preserve the five primary mobile destinations: Today, Calendar, Money, Projects, and More.
-- Keep the desktop sidebar grouped into Daily, Studio, and Tools.
-- Use the same destination names and scope semantics across breakpoints.
-- Keep mobile controls at least 44px tall and form text at least 16px.
-- Respect safe-area insets, keyboard focus, and reduced-motion preferences.
-
-## Motion and accessibility
-
-- Use motion to communicate state change, not decoration.
-- Keep simple transitions within 150–200ms where practical.
-- Respect `prefers-reduced-motion`.
-- Maintain visible keyboard focus, semantic headings, accessible control names, and sufficient contrast.
+- **Motion:** Restrained easing (`100–240ms`), compositor-only (`transform`, `opacity`), no spring bounce on routine financial actions, full `prefers-reduced-motion` support.
+- **Charts:** Consistent series order (`blue`, `red`, `green`, `gray`, `orange`), clear labels, tabular values, and accessible data table summaries.
+- **Print & PDF:** Isolated light theme (`#FFFFFF` / `#000000`), `A4` size, `15mm` margins, `Arimo` + `Kantumruy Pro` font stack regardless of active app theme.

@@ -318,9 +318,9 @@ function KeptDonutRing({
           stroke={
             hasIncome
               ? clamped >= 15
-                ? "oklch(0.68 0.12 245)"
-                : "var(--primary)"
-              : "oklch(0.75 0.13 155)"
+                ? "var(--chart-3)"
+                : "var(--chart-1)"
+              : "var(--chart-1)"
           }
           strokeWidth="6.5"
           strokeLinecap="round"
@@ -504,7 +504,7 @@ export function MoneyFlowSankeyCard({
 
       {/* Empty State */}
       {flow.totalFlowBase <= 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border/80 bg-muted/20 px-4 py-10 text-center">
+        <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border/80 bg-muted/20 px-4 py-10 text-center">
           <Sparkles className="mb-2 h-6 w-6 text-primary/80" />
           <p className="text-sm font-semibold text-foreground">
             No flow in {flow.scopeLabel}

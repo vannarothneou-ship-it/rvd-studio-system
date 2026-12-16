@@ -9,34 +9,55 @@
 @source "../src";
 @import "tw-animate-css";
 
-@custom-variant dark (&:where(:root:not(.light), :root:not(.light) *, .dark, .dark *));
+@custom-variant dark (&:where(.dark, .dark *));
 
 /*
- * Design system definition.
- *
- * The design lives in this file: oklch color tokens on the shadcn variables
- * (--background, --foreground, --primary, --secondary, --muted, --accent, ...) plus
- * new tokens as needed, font tokens, and custom styles and animations.
- *
- * The @theme inline block maps CSS custom properties to Tailwind utility
- * classes (e.g. --color-primary -> bg-primary, text-primary).
- *
- * The :root and .dark blocks define the actual color values using oklch.
- * All colors MUST use oklch format.
- *
- * To add a new semantic color:
- * 1. Add the variable to :root (light value) and .dark (dark value)
- * 2. Register it in @theme inline as --color-<name>: var(--<name>)
+ * Ledger Workspace Design System v3.2
+ * - Light theme (#FFFFFF canvas) is the default in :root / .light
+ * - Dark theme (#000000 canvas, #1C1C1E surface) is complete in .dark
+ * - Semantic tokens map into Tailwind v4 utilities via @theme inline
  */
 
 @theme inline {
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
-  --radius-2xl: calc(var(--radius) + 8px);
-  --radius-3xl: calc(var(--radius) + 12px);
-  --radius-4xl: calc(var(--radius) + 16px);
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+  --radius-2xl: 1.25rem;
+  --radius-3xl: 1.5rem;
+  --radius-4xl: 1.75rem;
+
+  /* Core v3.2 Semantic Tokens */
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-surface-sunken: var(--surface-sunken);
+  --color-surface-elevated: var(--surface-elevated);
+  --color-hairline: var(--hairline);
+  --color-border-strong: var(--border-strong);
+  --color-ink: var(--ink);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-muted: var(--text-muted);
+  --color-text-disabled: var(--text-disabled);
+
+  --color-blue: var(--blue);
+  --color-blue-strong: var(--blue-strong);
+  --color-blue-soft: var(--blue-soft);
+  --color-blue-tint: var(--blue-tint);
+  --color-green: var(--green);
+  --color-green-strong: var(--green-strong);
+  --color-green-soft: var(--green-soft);
+  --color-green-tint: var(--green-tint);
+  --color-red: var(--red);
+  --color-red-strong: var(--red-strong);
+  --color-red-soft: var(--red-soft);
+  --color-red-tint: var(--red-tint);
+  --color-orange: var(--orange);
+  --color-orange-strong: var(--orange-strong);
+  --color-orange-tint: var(--orange-tint);
+  --color-gray: var(--gray);
+  --color-gray-tint: var(--gray-tint);
+
+  /* Standard App & Component Semantic Mappings */
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -64,21 +85,27 @@
   --color-positive: var(--positive);
   --color-warning: var(--warning);
   --color-warning-foreground: var(--warning-foreground);
+
+  /* Typography Stacks (DESIGN.md v3.2 §3.1) */
   --font-display:
-    "Libre Franklin", "Noto Sans Khmer", -apple-system, BlinkMacSystemFont,
-    "Segoe UI", sans-serif;
+    "Inter", "Kantumruy Pro", -apple-system, BlinkMacSystemFont, Arial,
+    sans-serif;
   --font-sans:
-    "IBM Plex Sans", "Noto Sans Khmer", -apple-system, BlinkMacSystemFont,
-    "Segoe UI", sans-serif;
+    "Inter", "Kantumruy Pro", -apple-system, BlinkMacSystemFont, Arial,
+    sans-serif;
   --font-mono:
-    "JetBrains Mono", "Source Sans 3", "Noto Sans Khmer", ui-monospace,
-    monospace;
-  --font-khmer: "Noto Sans Khmer", "Plus Jakarta Sans", sans-serif;
+    "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-khmer: "Kantumruy Pro", "Inter", Arial, sans-serif;
+  --font-document: "Arimo", Arial, "Kantumruy Pro", Helvetica, sans-serif;
+
+  /* Chart Series (DESIGN.md v3.2 §12.1: blue, red, green, gray, orange) */
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
+
+  /* Sidebar Tokens */
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
@@ -89,174 +116,265 @@
   --color-sidebar-ring: var(--sidebar-ring);
 }
 
-:root {
-  /* RothVan Editorial Red & Black Studio OS — Dark Obsidian Matte (Default) */
-  --radius: 0.75rem; /* 12px: crisp Swiss editorial panels */
-  --background: oklch(0.115 0.004 260);
-  --foreground: oklch(0.98 0 0);
-  --card: oklch(0.155 0.004 260);
-  --card-foreground: oklch(0.98 0 0);
-  --popover: oklch(0.18 0.004 260);
-  --popover-foreground: oklch(0.98 0 0);
-  --surface-2: oklch(0.195 0.004 260);
-  --primary: oklch(0.985 0 0);
-  --primary-hover: oklch(0.90 0 0);
-  --primary-foreground: oklch(0.11 0 0);
-  --secondary: oklch(0.175 0.004 260);
-  --secondary-foreground: oklch(0.96 0 0);
-  --muted: oklch(0.165 0.003 260);
-  --muted-foreground: oklch(0.70 0.004 260);
-  --accent: oklch(0.195 0.004 260);
-  --accent-foreground: oklch(0.98 0 0);
-  --accent-red: oklch(0.635 0.215 26);
-  --accent-blue: var(--accent-red);
-  --hairline-soft: oklch(0.21 0.004 260);
-  --destructive: oklch(0.635 0.215 26);
-  --destructive-foreground: oklch(1 0 0);
-  --positive: oklch(0.69 0.16 155);
-  --warning: oklch(0.765 0.15 74);
-  --warning-foreground: oklch(0.14 0.01 74);
-  --border: oklch(0.25 0.004 260);
-  --input: oklch(0.25 0.004 260);
-  --ring: oklch(0.635 0.215 26 / 65%);
-  --chart-1: oklch(0.635 0.215 26);
-  --chart-2: oklch(0.84 0 0);
-  --chart-3: oklch(0.69 0.16 155);
-  --chart-4: oklch(0.765 0.15 74);
-  --chart-5: oklch(0.58 0.01 260);
-  --gradient-violet: #d92d20;
-  --gradient-magenta: #b42318;
-  --gradient-orange: #e0442b;
-  --gradient-coral: #ef4444;
-  --glass: oklch(0.15 0.004 260);
-  --glass-strong: oklch(0.115 0.004 260 / 92%);
-  --glass-border: oklch(0.25 0.004 260);
+:root,
+.light {
+  /* Ledger Workspace Design System v3.2 — Light Theme (Primary White Canvas) */
+  --radius: 0.75rem; /* 12px cards & panels */
+  --radius-control: 0.5rem; /* 8px buttons & inputs */
+  --radius-sheet: 1.125rem; /* 18px sheets & dialogs */
+
+  --canvas: #ffffff;
+  --surface: #ffffff;
+  --surface-sunken: #f2f2f7;
+  --surface-elevated: #ffffff;
+  --hairline: #e5e5ea;
+  --border-strong: #c7c7cc;
+  --ink: #000000;
+  --text-secondary: #3c3c43;
+  --text-muted: #6c6c70;
+  --text-disabled: #aeaeb2;
+
+  --blue-strong: #0040dd;
+  --blue: #007aff;
+  --blue-soft: #80bdff;
+  --blue-tint: #e5f1ff;
+
+  --green-strong: #248a3d;
+  --green: #34c759;
+  --green-soft: #9be0ae;
+  --green-tint: #e8f8ec;
+
+  --red-strong: #d70015;
+  --red: #ff3b30;
+  --red-soft: #ff9f98;
+  --red-tint: #ffedeb;
+
+  --orange-strong: #c93400;
+  --orange: #ff9500;
+  --orange-tint: #fff1de;
+
+  --gray: #8e8e93;
+  --gray-tint: #f2f2f7;
+
+  /* Mapped Component Tokens */
+  --background: var(--canvas);
+  --foreground: var(--ink);
+  --card: var(--surface);
+  --card-foreground: var(--ink);
+  --popover: var(--surface-elevated);
+  --popover-foreground: var(--ink);
+  --surface-2: var(--surface-sunken);
+  --primary: var(--blue);
+  --primary-hover: #0066d6;
+  --primary-foreground: #ffffff;
+  --secondary: var(--surface-sunken);
+  --secondary-foreground: var(--ink);
+  --muted: var(--surface-sunken);
+  --muted-foreground: var(--text-muted);
+  --accent: var(--surface-sunken);
+  --accent-foreground: var(--ink);
+  --accent-blue: var(--blue);
+  --accent-red: var(--red-strong);
+  --hairline-soft: #efeff4;
+  --destructive: var(--red-strong);
+  --destructive-foreground: #ffffff;
+  --positive: var(--green-strong);
+  --warning: var(--orange-strong);
+  --warning-foreground: #ffffff;
+  --border: var(--hairline);
+  --input: var(--border-strong);
+  --ring: var(--blue);
+
+  /* Chart Series Order: blue, red, green, gray, orange */
+  --chart-1: #007aff;
+  --chart-2: #ff3b30;
+  --chart-3: #34c759;
+  --chart-4: #8e8e93;
+  --chart-5: #ff9500;
+
+  --gradient-violet: #007aff;
+  --gradient-magenta: #0040dd;
+  --gradient-orange: #ff9500;
+  --gradient-coral: #ff3b30;
+
+  --glass: #ffffff;
+  --glass-strong: rgba(255, 255, 255, 0.92);
+  --glass-border: #e5e5ea;
   --bg-gradient: none;
-  --shadow-glass: 0 1px 2px oklch(0 0 0 / 24%);
-  --sidebar: oklch(0.10 0.004 260);
-  --sidebar-foreground: oklch(0.98 0 0);
-  --sidebar-primary: oklch(0.985 0 0);
-  --sidebar-primary-foreground: oklch(0.11 0 0);
-  --sidebar-accent: oklch(0.185 0.004 260);
-  --sidebar-accent-foreground: oklch(0.98 0 0);
-  --sidebar-border: oklch(0.20 0.004 260);
-  --sidebar-ring: oklch(0.635 0.215 26);
-  --grid-line: oklch(1 0 0 / 4.5%);
+  --shadow-glass: none;
+  --shadow-overlay: 0 12px 32px rgba(0, 0, 0, 0.1), 0 2px 8px rgba(0, 0, 0, 0.05);
+
+  --sidebar: #f2f2f7;
+  --sidebar-foreground: #000000;
+  --sidebar-primary: #007aff;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e5f1ff;
+  --sidebar-accent-foreground: #0040dd;
+  --sidebar-border: #e5e5ea;
+  --sidebar-ring: #007aff;
+  --grid-line: rgba(0, 0, 0, 0.05);
+
   --blur-subtle: 8px;
   --blur-medium: 16px;
-  --blur-strong: 24px;
-  --motion-fast: 150ms;
-  --motion-normal: 200ms;
-  --motion-slow: 260ms;
+  --blur-strong: 20px;
+  --motion-fast: 140ms;
+  --motion-normal: 180ms;
+  --motion-slow: 240ms;
   --touch-target-min: 44px;
-  /* Calendar semantic colors — dark mode */
-  --calendar-grid-border: oklch(0.26 0 0);
-  --calendar-offmonth-text: oklch(0.50 0.005 260);
-  --calendar-filter-idle-bg: oklch(0.19 0 0);
-  --calendar-filter-idle-border: oklch(0.32 0 0);
-  --calendar-filter-idle-text: oklch(0.88 0 0);
-  --calendar-work-text: oklch(0.96 0 0);
-  --calendar-work-surface: oklch(0.17 0 0);
-  --calendar-studio-bg: oklch(0.26 0.07 26);
-  --calendar-studio-border: oklch(0.60 0.18 26);
-  --calendar-studio-text: oklch(0.96 0.02 26);
-  --calendar-kh-bg: oklch(0.32 0.11 22);
-  --calendar-kh-border: oklch(0.63 0.19 22);
-  --calendar-kh-text: oklch(0.96 0.025 22);
-  --calendar-sel-bg: oklch(0.33 0.085 78);
-  --calendar-sel-border: oklch(0.65 0.13 78);
-  --calendar-sel-text: oklch(0.97 0.025 78);
-  --calendar-pop-bg: oklch(0.25 0.01 260);
-  --calendar-pop-border: oklch(0.52 0.01 260);
-  --calendar-pop-text: oklch(0.94 0 0);
-  --calendar-reminder-bg: oklch(0.30 0.075 158);
-  --calendar-reminder-border: oklch(0.60 0.12 158);
-  --calendar-reminder-text: oklch(0.95 0.025 158);
-  --calendar-invoice-bg: oklch(0.33 0.085 72);
-  --calendar-invoice-border: oklch(0.66 0.13 72);
-  --calendar-invoice-text: oklch(0.97 0.025 82);
-  --calendar-milestone-bg: oklch(0.26 0.05 26);
-  --calendar-milestone-border: oklch(0.56 0.14 26);
-  --calendar-milestone-text: oklch(0.95 0.02 26);
+
+  /* Calendar semantic colors — light mode */
+  --calendar-grid-border: #e5e5ea;
+  --calendar-offmonth-text: #aeaeb2;
+  --calendar-filter-idle-bg: #f2f2f7;
+  --calendar-filter-idle-border: #d1d1d6;
+  --calendar-filter-idle-text: #3c3c43;
+  --calendar-work-text: #000000;
+  --calendar-work-surface: #ffffff;
+  --calendar-studio-bg: #e5f1ff;
+  --calendar-studio-border: #80bdff;
+  --calendar-studio-text: #0040dd;
+  --calendar-kh-bg: #ffedeb;
+  --calendar-kh-border: #ff9f98;
+  --calendar-kh-text: #d70015;
+  --calendar-sel-bg: #fff1de;
+  --calendar-sel-border: #ffc470;
+  --calendar-sel-text: #c93400;
+  --calendar-pop-bg: #f2f2f7;
+  --calendar-pop-border: #c7c7cc;
+  --calendar-pop-text: #3c3c43;
+  --calendar-reminder-bg: #e8f8ec;
+  --calendar-reminder-border: #9be0ae;
+  --calendar-reminder-text: #248a3d;
+  --calendar-invoice-bg: #fff1de;
+  --calendar-invoice-border: #ff9500;
+  --calendar-invoice-text: #c93400;
+  --calendar-milestone-bg: #e5f1ff;
+  --calendar-milestone-border: #007aff;
+  --calendar-milestone-text: #0040dd;
 }
 
-.light {
-  /* RothVan Editorial Red & Black Studio OS — Warm Archival Paper */
-  --background: oklch(0.968 0.008 85);
-  --foreground: oklch(0.13 0.004 260);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.13 0.004 260);
-  --popover: oklch(0.995 0.003 85);
-  --popover-foreground: oklch(0.13 0.004 260);
-  --surface-2: oklch(0.942 0.008 85);
-  --primary: oklch(0.13 0.004 260);
-  --primary-hover: oklch(0.24 0.004 260);
-  --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.945 0.008 85);
-  --secondary-foreground: oklch(0.13 0.004 260);
-  --muted: oklch(0.94 0.008 85);
-  --muted-foreground: oklch(0.44 0.006 260);
-  --accent: oklch(0.935 0.008 85);
-  --accent-foreground: oklch(0.13 0.004 260);
-  --accent-red: oklch(0.555 0.215 26);
-  --accent-blue: var(--accent-red);
-  --hairline-soft: oklch(0.15 0 0 / 6.5%);
-  --destructive: oklch(0.545 0.215 25);
-  --destructive-foreground: oklch(1 0 0);
-  --positive: oklch(0.46 0.125 162);
-  --warning: oklch(0.585 0.145 64);
-  --warning-foreground: oklch(1 0 0);
-  --border: oklch(0.15 0 0 / 10.5%);
-  --input: oklch(0.15 0 0 / 14%);
-  --ring: oklch(0.555 0.215 26 / 55%);
-  --chart-1: oklch(0.555 0.215 26);
-  --chart-2: oklch(0.24 0.004 260);
-  --chart-3: oklch(0.46 0.125 162);
-  --chart-4: oklch(0.62 0.15 64);
-  --chart-5: oklch(0.52 0.01 260);
-  --glass: oklch(1 0 0);
-  --glass-strong: oklch(0.99 0.004 85 / 94%);
-  --glass-border: oklch(0.15 0 0 / 10%);
+.dark {
+  /* Ledger Workspace Design System v3.2 — Complete Dark Theme */
+  --canvas: #000000;
+  --surface: #1c1c1e;
+  --surface-sunken: #121214;
+  --surface-elevated: #2c2c2e;
+  --hairline: #38383a;
+  --border-strong: #545458;
+  --ink: #ffffff;
+  --text-secondary: #ebebf5;
+  --text-muted: #98989d;
+  --text-disabled: #636366;
+
+  --blue-strong: #409cff;
+  --blue: #0a84ff;
+  --blue-soft: #64b5ff;
+  --blue-tint: rgba(10, 132, 255, 0.16);
+
+  --green-strong: #30d158;
+  --green: #30d158;
+  --green-soft: #64df85;
+  --green-tint: rgba(48, 209, 88, 0.16);
+
+  --red-strong: #ff6961;
+  --red: #ff453a;
+  --red-soft: #ff8a80;
+  --red-tint: rgba(255, 69, 58, 0.16);
+
+  --orange-strong: #ffb340;
+  --orange: #ff9f0a;
+  --orange-tint: rgba(255, 159, 10, 0.16);
+
+  --gray: #8e8e93;
+  --gray-tint: rgba(142, 142, 147, 0.18);
+
+  /* Mapped Component Tokens */
+  --background: var(--canvas);
+  --foreground: var(--ink);
+  --card: var(--surface);
+  --card-foreground: var(--ink);
+  --popover: var(--surface-elevated);
+  --popover-foreground: var(--ink);
+  --surface-2: var(--surface-sunken);
+  --primary: var(--blue);
+  --primary-hover: #3395ff;
+  --primary-foreground: #ffffff;
+  --secondary: var(--surface-elevated);
+  --secondary-foreground: var(--ink);
+  --muted: var(--surface-sunken);
+  --muted-foreground: var(--text-muted);
+  --accent: var(--surface-elevated);
+  --accent-foreground: var(--ink);
+  --accent-blue: var(--blue);
+  --accent-red: var(--red);
+  --hairline-soft: #2c2c2e;
+  --destructive: var(--red);
+  --destructive-foreground: #ffffff;
+  --positive: var(--green);
+  --warning: var(--orange);
+  --warning-foreground: #000000;
+  --border: var(--hairline);
+  --input: var(--border-strong);
+  --ring: var(--blue);
+
+  /* Chart Series Order: blue, red, green, gray, orange */
+  --chart-1: #0a84ff;
+  --chart-2: #ff453a;
+  --chart-3: #30d158;
+  --chart-4: #8e8e93;
+  --chart-5: #ff9f0a;
+
+  --gradient-violet: #0a84ff;
+  --gradient-magenta: #409cff;
+  --gradient-orange: #ff9f0a;
+  --gradient-coral: #ff453a;
+
+  --glass: #1c1c1e;
+  --glass-strong: rgba(28, 28, 30, 0.92);
+  --glass-border: #38383a;
   --bg-gradient: none;
-  --shadow-glass: 0 1px 2px oklch(0 0 0 / 4%);
-  --sidebar: oklch(0.992 0.003 85);
-  --sidebar-foreground: oklch(0.13 0.004 260);
-  --sidebar-primary: oklch(0.13 0.004 260);
-  --sidebar-primary-foreground: oklch(0.99 0 0);
-  --sidebar-accent: oklch(0.945 0.007 85);
-  --sidebar-accent-foreground: oklch(0.13 0.004 260);
-  --sidebar-border: oklch(0.15 0 0 / 8%);
-  --sidebar-ring: oklch(0.555 0.215 26);
-  --grid-line: oklch(0.15 0 0 / 5%);
-  /* Calendar semantic colors — light mode */
-  --calendar-grid-border: oklch(0.89 0.008 85);
-  --calendar-offmonth-text: oklch(0.66 0.008 85);
-  --calendar-filter-idle-bg: oklch(0.975 0.005 85);
-  --calendar-filter-idle-border: oklch(0.86 0.008 85);
-  --calendar-filter-idle-text: oklch(0.22 0.005 260);
-  --calendar-work-text: oklch(0.15 0.005 260);
-  --calendar-work-surface: oklch(0.995 0.003 85);
-  --calendar-studio-bg: oklch(0.955 0.04 26);
-  --calendar-studio-border: oklch(0.72 0.15 26);
-  --calendar-studio-text: oklch(0.32 0.14 26);
-  --calendar-kh-bg: oklch(0.95 0.055 22);
-  --calendar-kh-border: oklch(0.70 0.17 22);
-  --calendar-kh-text: oklch(0.30 0.15 22);
-  --calendar-sel-bg: oklch(0.96 0.055 78);
-  --calendar-sel-border: oklch(0.74 0.13 78);
-  --calendar-sel-text: oklch(0.32 0.10 78);
-  --calendar-pop-bg: oklch(0.945 0.006 85);
-  --calendar-pop-border: oklch(0.74 0.01 85);
-  --calendar-pop-text: oklch(0.24 0.005 260);
-  --calendar-reminder-bg: oklch(0.95 0.045 162);
-  --calendar-reminder-border: oklch(0.70 0.11 162);
-  --calendar-reminder-text: oklch(0.26 0.095 162);
-  --calendar-invoice-bg: oklch(0.96 0.055 74);
-  --calendar-invoice-border: oklch(0.74 0.13 72);
-  --calendar-invoice-text: oklch(0.31 0.12 72);
-  --calendar-milestone-bg: oklch(0.955 0.035 26);
-  --calendar-milestone-border: oklch(0.74 0.12 26);
-  --calendar-milestone-text: oklch(0.30 0.11 26);
+  --shadow-glass: none;
+  --shadow-overlay: 0 16px 40px rgba(0, 0, 0, 0.55);
+
+  --sidebar: #121214;
+  --sidebar-foreground: #ffffff;
+  --sidebar-primary: #0a84ff;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: rgba(10, 132, 255, 0.18);
+  --sidebar-accent-foreground: #64b5ff;
+  --sidebar-border: #38383a;
+  --sidebar-ring: #0a84ff;
+  --grid-line: rgba(255, 255, 255, 0.06);
+
+  /* Calendar semantic colors — dark mode */
+  --calendar-grid-border: #38383a;
+  --calendar-offmonth-text: #636366;
+  --calendar-filter-idle-bg: #1c1c1e;
+  --calendar-filter-idle-border: #38383a;
+  --calendar-filter-idle-text: #ebebf5;
+  --calendar-work-text: #ffffff;
+  --calendar-work-surface: #1c1c1e;
+  --calendar-studio-bg: rgba(10, 132, 255, 0.18);
+  --calendar-studio-border: rgba(10, 132, 255, 0.5);
+  --calendar-studio-text: #80bdff;
+  --calendar-kh-bg: rgba(255, 69, 58, 0.18);
+  --calendar-kh-border: rgba(255, 69, 58, 0.5);
+  --calendar-kh-text: #ff8a80;
+  --calendar-sel-bg: rgba(255, 159, 10, 0.18);
+  --calendar-sel-border: rgba(255, 159, 10, 0.5);
+  --calendar-sel-text: #ffb340;
+  --calendar-pop-bg: #2c2c2e;
+  --calendar-pop-border: #545458;
+  --calendar-pop-text: #ebebf5;
+  --calendar-reminder-bg: rgba(48, 209, 88, 0.18);
+  --calendar-reminder-border: rgba(48, 209, 88, 0.48);
+  --calendar-reminder-text: #64df85;
+  --calendar-invoice-bg: rgba(255, 159, 10, 0.18);
+  --calendar-invoice-border: rgba(255, 159, 10, 0.5);
+  --calendar-invoice-text: #ffb340;
+  --calendar-milestone-bg: rgba(10, 132, 255, 0.18);
+  --calendar-milestone-border: rgba(10, 132, 255, 0.5);
+  --calendar-milestone-text: #80bdff;
 }
 
 @layer base {
@@ -264,62 +382,70 @@
     border-color: var(--color-border);
   }
 
-  body {
-    background-color: var(--color-background);
-    color: var(--color-foreground);
-  }
-}
-
-@layer base {
   html {
-    color-scheme: dark;
-    background: var(--background);
+    color-scheme: light;
+    background: var(--canvas);
     overflow-x: clip;
   }
+
+  html.dark {
+    color-scheme: dark;
+  }
+
   body {
-    background-color: var(--background);
-    background-image: var(--bg-gradient);
+    background-color: var(--canvas);
+    color: var(--ink);
     min-height: 100vh;
     min-height: 100dvh;
     overflow-x: clip;
     font-family: var(--font-sans);
     font-size: 0.9375rem;
-    line-height: 1.35;
-    font-feature-settings:
-      "cv01" 1,
-      "cv05" 1,
-      "cv09" 1,
-      "cv11" 1;
+    line-height: 1.55;
     -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
   }
+
+  /* Khmer text protection: generous line-height, zero artificial tracking/uppercase/italic */
+  :lang(km),
+  .kh,
+  .font-khmer {
+    font-family: var(--font-khmer);
+    line-height: 1.7;
+    letter-spacing: 0 !important;
+    text-transform: none !important;
+    font-style: normal !important;
+  }
+
   ::selection {
-    background: oklch(0.635 0.215 26 / 30%);
+    background: rgba(0, 122, 255, 0.18);
+    color: #000000;
+  }
+
+  .dark ::selection {
+    background: rgba(10, 132, 255, 0.32);
     color: #ffffff;
   }
-  .light {
-    color-scheme: light;
-  }
-  .light ::selection {
-    background: oklch(0.555 0.215 26 / 18%);
-    color: #111113;
-  }
+
   input,
   select,
   textarea {
-    color-scheme: dark;
-  }
-  .light input,
-  .light select,
-  .light textarea {
     color-scheme: light;
   }
+
+  .dark input,
+  .dark select,
+  .dark textarea {
+    color-scheme: dark;
+  }
+
   select option {
     background: var(--popover);
     color: var(--popover-foreground);
   }
+
   * {
     scrollbar-width: thin;
-    scrollbar-color: oklch(0.32 0 0 / 70%) transparent;
+    scrollbar-color: rgba(142, 142, 147, 0.35) transparent;
   }
   *::-webkit-scrollbar {
     width: 7px;
@@ -329,13 +455,13 @@
     background: transparent;
   }
   *::-webkit-scrollbar-thumb {
-    background: oklch(0.34 0 0 / 65%);
+    background: rgba(142, 142, 147, 0.32);
     border-radius: 9999px;
     border: 1.5px solid transparent;
     background-clip: padding-box;
   }
   *::-webkit-scrollbar-thumb:hover {
-    background: color-mix(in oklch, var(--accent-blue) 70%, transparent);
+    background: rgba(142, 142, 147, 0.55);
     background-clip: padding-box;
   }
   *::-webkit-scrollbar-button {
@@ -346,33 +472,26 @@
   *::-webkit-scrollbar-corner {
     background: transparent;
   }
-  .light * {
-    scrollbar-color: oklch(0.35 0 0 / 25%) transparent;
-  }
-  .light *::-webkit-scrollbar-thumb {
-    background: oklch(0.35 0 0 / 22%);
-    background-clip: padding-box;
-  }
-  .light *::-webkit-scrollbar-thumb:hover {
-    background: color-mix(in oklch, var(--accent-blue) 55%, transparent);
-    background-clip: padding-box;
-  }
 }
 
 @utility glass {
-  background: var(--card);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-glass);
+  background: var(--surface);
+  border: 1px solid var(--hairline);
   border-radius: var(--radius);
 }
 @utility glass-strong {
   background: var(--glass-strong);
   border: 1px solid var(--glass-border);
-  box-shadow: var(--shadow-glass);
-  backdrop-filter: blur(20px) saturate(140%);
-  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
 }
-/* Quiet, solid editorial balance surfaces: obsidian matte, crimson ink, and warm charcoal. */
+@media (prefers-reduced-transparency: reduce) {
+  .glass-strong {
+    background: var(--surface) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}
 @utility editorial-grid {
   background-image:
     linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
@@ -380,74 +499,67 @@
   background-size: 28px 28px;
 }
 @utility obsidian-folder {
-  background: linear-gradient(
-    180deg,
-    oklch(0.185 0.004 260) 0%,
-    oklch(0.135 0.004 260) 100%
-  );
-  border: 1px solid oklch(1 0 0 / 12%);
-  box-shadow:
-    inset 0 1px 0 oklch(1 0 0 / 16%),
-    0 12px 32px -16px oklch(0 0 0 / 65%);
+  background: var(--surface-sunken);
+  border: 1px solid var(--hairline);
 }
+/* Theme-aware semantic highlight cards (replacing hardcoded dark spotlights) */
 @utility spotlight-violet {
-  background: oklch(0.175 0.012 26);
-  border: 1px solid oklch(0.635 0.215 26 / 26%);
-  border-radius: 0.875rem;
-  color: #ffffff;
+  background: var(--blue-tint);
+  border: 1px solid color-mix(in srgb, var(--blue) 28%, transparent);
+  border-radius: var(--radius);
+  color: var(--ink);
 }
 @utility spotlight-magenta {
-  background: oklch(0.16 0.005 260);
-  border: 1px solid oklch(1 0 0 / 13%);
-  border-radius: 0.875rem;
-  color: #ffffff;
+  background: var(--surface-sunken);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  color: var(--ink);
 }
 @utility spotlight-orange {
-  background: oklch(0.18 0.018 70);
-  border: 1px solid oklch(0.765 0.15 74 / 24%);
-  border-radius: 0.875rem;
-  color: #ffffff;
+  background: var(--orange-tint);
+  border: 1px solid color-mix(in srgb, var(--orange) 28%, transparent);
+  border-radius: var(--radius);
+  color: var(--ink);
 }
 @utility font-num {
-  font-family:
-    "IBM Plex Sans",
-    "Noto Sans Khmer",
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    sans-serif;
+  font-family: var(--font-sans);
   font-variant-numeric: tabular-nums;
-  font-feature-settings:
-    "tnum" 1,
-    "cv11" 1;
-  letter-spacing: -0.025em;
+  font-feature-settings: "tnum" 1;
+  letter-spacing: -0.015em;
 }
 @utility field {
   width: 100%;
-  border-radius: 0.625rem;
-  border: 1px solid var(--border);
-  background: var(--card);
-  padding: 0.625rem 0.875rem;
+  min-height: 2.5rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--ink);
+  padding: 0.5rem 0.75rem;
   font-size: 0.9375rem;
-  line-height: 1.3;
+  line-height: 1.45;
   outline: none;
   transition:
-    border-color 0.15s,
-    background 0.15s,
-    box-shadow 0.15s;
+    border-color 140ms ease,
+    background-color 140ms ease;
   &:focus {
-    border-color: var(--accent-red);
-    background: var(--card);
+    border-color: var(--blue);
+    background: var(--surface);
     outline: none;
-    box-shadow:
-      0 0 0 1px color-mix(in oklch, var(--accent-red) 28%, transparent),
-      0 0 0 3px color-mix(in oklch, var(--accent-red) 14%, transparent);
+  }
+  &:focus-visible {
+    border-color: var(--blue);
+    outline: 2px solid color-mix(in srgb, var(--blue) 35%, transparent);
+    outline-offset: 0px;
+  }
+  &:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+    background: var(--surface-sunken);
   }
 }
 @media (max-width: 639px) {
   /*
-   * Keep native form controls at 16px on iOS Safari. Tailwind text-size
-   * utilities can otherwise override the field utility and trigger focus zoom.
+   * Keep native form controls at 16px on iOS Safari to prevent focus zoom.
    */
   .field,
   .field.text-xs,
@@ -466,10 +578,10 @@
 }
 @utility label-mono {
   font-family: var(--font-sans);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 500;
-  letter-spacing: 0.01em;
-  color: var(--muted-foreground);
+  line-height: 1.45;
+  color: var(--text-muted);
 }
 @utility rise {
   animation: rise 0.22s var(--ease-ios, cubic-bezier(0.16, 1, 0.3, 1)) both;
@@ -998,28 +1110,32 @@
   }
 }
 .paper {
-  background: #fff;
-  color: #222;
+  color-scheme: light;
+  background: #ffffff;
+  color: #111111;
   width: 210mm;
   min-height: 297mm;
-  padding: 14mm 14mm 12mm;
-  font-family:
-    "Source Sans 3", "Plus Jakarta Sans", "Noto Sans Khmer", sans-serif;
+  padding: 15mm;
+  font-family: var(--font-document);
   font-size: 9.5pt;
-  line-height: 1.45;
+  line-height: 1.48;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
 }
 .paper .kh {
-  font-family: "Noto Sans Khmer", sans-serif;
+  font-family: "Kantumruy Pro", Arial, sans-serif;
+  line-height: 1.68;
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+  font-style: normal !important;
 }
 .paper .grey {
-  color: #777;
+  color: #6c6c70;
 }
 .paper hr {
   border: 0;
-  border-top: 1px solid #ccc;
+  border-top: 1px solid #d1d1d6;
   margin: 6mm 0;
 }
 @media print {
@@ -1028,8 +1144,11 @@
     margin: 0;
   }
   html,
+  html.dark,
   body {
-    background: #fff !important;
+    color-scheme: light !important;
+    background: #ffffff !important;
+    color: #000000 !important;
   }
   .no-print {
     display: none !important;
@@ -1037,6 +1156,8 @@
   .paper {
     width: 210mm !important;
     min-height: 297mm;
+    background: #ffffff !important;
+    color: #111111 !important;
     box-shadow: none !important;
     margin: 0 !important;
     page-break-after: always;
@@ -1214,83 +1335,62 @@ a {
   }
 }
 
-/* ---- Framer Dark Artboard typography & tactile press (adapted from design.md) ---- */
+/* ---- Restrained Typography, Interaction & Focus Discipline (DESIGN.md v3.2) ---- */
 :root {
-  --ease-ios: cubic-bezier(0.16, 1, 0.3, 1);
-  --ease-ios-spring: cubic-bezier(0.32, 0.72, 0, 1);
-}
-body {
-  letter-spacing: -0.01em;
+  --ease-ios: cubic-bezier(0.2, 0, 0, 1);
+  --ease-ios-spring: cubic-bezier(0.22, 1, 0.36, 1);
 }
 h1,
 .font-display-poster {
-  letter-spacing: -0.042em;
-  line-height: 1;
-  font-weight: 500;
+  letter-spacing: -0.025em;
+  line-height: 1.18;
+  font-weight: 600;
   text-wrap: balance;
 }
 h2,
 h3,
 .font-display {
-  letter-spacing: -0.028em;
-  line-height: 1.13;
+  letter-spacing: -0.015em;
+  line-height: 1.28;
   font-weight: 600;
   text-wrap: balance;
 }
-/* Tactile press micro-interaction (compositor-only) */
+/* Restrained feedback — no spring bounce on routine financial actions */
 button:not(:disabled),
 [role="button"],
 a.btn,
 .ios-tap {
   transition:
-    transform 0.16s var(--ease-ios-spring, var(--ease-ios)),
-    background-color 0.16s ease,
-    color 0.16s ease,
-    border-color 0.16s ease,
-    opacity 0.16s ease;
+    background-color 140ms ease,
+    color 140ms ease,
+    border-color 140ms ease,
+    opacity 140ms ease,
+    transform 120ms ease;
 }
 button:not(:disabled):active,
 [role="button"]:active,
 a.btn:active,
 .ios-tap:active {
-  transform: scale(0.962);
+  transform: scale(0.99);
 }
 .ios-card-tap {
   transition:
-    transform 0.18s var(--ease-ios-spring, var(--ease-ios)),
-    border-color 0.18s ease,
-    background-color 0.18s ease;
+    border-color 160ms ease,
+    background-color 160ms ease;
 }
-.ios-card-tap:active {
-  transform: scale(0.985);
-}
-@media (hover: hover) {
-  .ios-card-tap:hover {
-    transform: translate3d(0, -1px, 0);
-  }
-  .ios-card-tap:active {
-    transform: scale(0.985);
-  }
-}
-/* Suppress harsh browser outline on inline canvas editing while keeping Level-3 focus */
+/* Suppress harsh browser outline on inline canvas editing */
 [contenteditable="true"]:focus,
 [contenteditable="true"]:focus-visible {
   outline: none;
   box-shadow: none;
 }
-input:focus-visible,
-textarea:focus-visible,
-select:focus-visible {
-  outline: none;
-  box-shadow: none;
-}
 
-/* Keyboard focus ring: instant #0099ff blue halo on interactive buttons/links */
+/* Accessible 2px system-blue keyboard focus ring */
 button:focus-visible,
 a:focus-visible,
 [role="button"]:focus-visible,
 [role="tab"]:focus-visible {
-  outline: 2px solid var(--accent-blue);
+  outline: 2px solid var(--blue);
   outline-offset: 2px;
 }
 

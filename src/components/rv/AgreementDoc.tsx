@@ -257,8 +257,8 @@ export function AgreementDoc({ inv, db }: { inv: Invoice; db: DB }) {
             {db.settings.logo ? (
               <img src={db.settings.logo} alt={db.settings.businessName} />
             ) : (
-              <div className="font-[Merriweather] text-[14pt] font-black text-[#2a2b2d]">
-                RothVan<span className="text-[#c99a2e]">.</span>
+              <div className="text-[14pt] font-extrabold tracking-tight text-[#1D1D1F]">
+                RothVan<span className="text-[#007AFF]">.</span>
               </div>
             )}
           </header>

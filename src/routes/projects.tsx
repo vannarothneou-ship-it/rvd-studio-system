@@ -1261,12 +1261,12 @@ function Page() {
                   }}
                 >
                   {activeDragged ? (
-                    <div className="w-72 rotate-[1.2deg] scale-[1.02] rounded-xl border-2 border-accent-red bg-card p-3.5 shadow-2xl">
+                    <div className="w-72 rotate-[1.2deg] scale-[1.02] rounded-xl border-2 border-primary bg-card p-3.5 shadow-2xl">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-num text-[0.68rem] font-semibold text-muted-foreground">
                           {activeDragged.code}
                         </span>
-                        <span className="rounded-full bg-accent-red/15 px-2 py-0.5 text-[0.65rem] font-semibold text-accent-red">
+                        <span className="rounded-md bg-blue-tint px-2 py-0.5 text-[0.65rem] font-semibold text-primary">
                           Moving…
                         </span>
                       </div>
@@ -2407,11 +2407,11 @@ function BoardCard({
         }
       }}
       className={cn(
-        "group cursor-grab touch-none rounded-xl border border-border border-l-[3px] bg-card p-3 text-left transition-all hover:border-accent-red/45 hover:bg-muted/35 active:cursor-grabbing",
+        "group cursor-grab touch-none rounded-xl border border-border border-l-[3px] bg-card p-3 text-left transition-all hover:border-primary/45 hover:bg-muted/35 active:cursor-grabbing",
         health.status === "delayed" && "border-l-destructive",
         health.status === "at-risk" && "border-l-warning",
         health.status === "healthy" && "border-l-positive",
-        isDragging && "border-dashed border-accent-red/50 bg-accent-red/5 opacity-35",
+        isDragging && "border-dashed border-primary/50 bg-blue-tint opacity-40",
       )}
     >
       {/* Row 1: Code + Health Dot + Compact Actions */}
@@ -2448,7 +2448,7 @@ function BoardCard({
             className={cn(
               "inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg p-1 transition-colors sm:min-h-[26px] sm:min-w-[26px]",
               isInlineEditing
-                ? "bg-accent-red/15 text-accent-red"
+                ? "bg-blue-tint text-primary"
                 : "text-muted-foreground opacity-75 hover:bg-accent hover:text-foreground sm:opacity-0 sm:group-hover:opacity-100",
             )}
           >
@@ -2540,7 +2540,7 @@ function BoardCard({
             type="button"
             onClick={onAdvanceStage}
             title={`Move to ${nextStage}`}
-            className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-border bg-surface-2/80 px-2 text-[0.7rem] font-medium text-foreground transition-colors hover:border-accent-red/50 hover:text-accent-red sm:min-h-[26px]"
+            className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-border bg-surface-2/80 px-2 text-[0.7rem] font-medium text-foreground transition-colors hover:border-primary/50 hover:text-primary sm:min-h-[26px]"
           >
             <ArrowRight className="h-3 w-3 shrink-0" />
             <span className="truncate">{nextStage}</span>

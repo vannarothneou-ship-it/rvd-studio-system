@@ -26,14 +26,14 @@ import { shortDate, today, type ShowcaseWorkItem } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
 const TYPE_COLORS = [
-  "var(--accent-red)",
-  "var(--foreground)",
-  "var(--positive)",
-  "var(--warning)",
-  "oklch(0.54 0.14 24)",
-  "oklch(0.55 0.01 260)",
-  "oklch(0.68 0.09 162)",
-  "oklch(0.66 0.03 78)",
+  "var(--chart-1)",
+  "var(--chart-2)",
+  "var(--chart-3)",
+  "var(--chart-4)",
+  "var(--chart-5)",
+  "var(--blue-strong)",
+  "oklch(0.60 0.13 285)",
+  "oklch(0.60 0.11 195)",
 ];
 
 function monogramFor(name: string): string {
@@ -74,7 +74,7 @@ export function PortfolioGalleryCard({
   return (
     <article
       className={cn(
-        "group relative flex flex-col overflow-hidden rounded-2xl border border-border/85 bg-card transition-all duration-200 hover:-translate-y-0.5 hover:border-accent-red/50",
+        "group relative flex flex-col overflow-hidden rounded-xl border border-border/85 bg-card transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/50",
       )}
     >
       {/* Visual Stage */}
@@ -161,15 +161,15 @@ export function PortfolioGalleryCard({
                   {item.code}
                 </span>
                 <span
-                  className="h-2 w-2 rounded-full bg-accent-red"
-                  style={{ backgroundColor: accent.dot || "var(--accent-red)" }}
+                  className="h-2 w-2 rounded-full bg-primary"
+                  style={{ backgroundColor: accent.dot || "var(--primary)" }}
                 />
               </div>
               <div className="my-auto flex flex-col items-start gap-2">
                 <span className="font-display text-3xl font-bold tracking-[-0.04em] text-foreground">
                   {monogramFor(item.projectGroup || item.title)}
                 </span>
-                <span className="inline-flex items-center gap-1 text-[0.72rem] font-medium text-muted-foreground transition-colors group-hover:text-accent-red">
+                <span className="inline-flex items-center gap-1 text-[0.72rem] font-medium text-muted-foreground transition-colors group-hover:text-primary">
                   Attach visual mockup →
                 </span>
               </div>
@@ -949,7 +949,7 @@ export function PortfolioSummaryView({
               <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
                 <span
                   aria-hidden="true"
-                  className="h-2 w-2 rounded-full bg-accent-red"
+                  className="h-2 w-2 rounded-full bg-primary"
                 />
                 Portfolio Monograph
               </span>
@@ -1322,11 +1322,11 @@ export function PortfolioSummaryView({
             </div>
             <div className="flex items-center gap-3 text-[0.72rem] text-muted-foreground">
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-accent-red" />
+                <span className="h-2 w-2 rounded-full bg-primary" />
                 Studio
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-foreground/75" />
+                <span className="h-2 w-2 rounded-full bg-[var(--chart-3)]" />
                 Work
               </span>
             </div>
@@ -1355,7 +1355,7 @@ export function PortfolioSummaryView({
                 renderTooltip={(row) => (
                   <div className="rounded-xl border border-border bg-popover px-3 py-2 text-xs shadow-xl">
                     <p className="font-medium text-foreground">{row.fullDate}</p>
-                    <p className="font-num mt-0.5 text-accent-red">
+                    <p className="font-num mt-0.5 font-semibold text-primary">
                       Completed: {row.total} ({row.artworks} artworks)
                     </p>
                     <p className="font-num text-[0.68rem] text-muted-foreground">

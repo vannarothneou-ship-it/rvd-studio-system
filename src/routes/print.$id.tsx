@@ -65,12 +65,12 @@ function PrintPage() {
   const view = invoiceView(inv, db);
 
   return (
-    <div className="flex flex-col items-center gap-4 px-2 py-4 sm:gap-6 sm:px-4 sm:py-6 print:block print:p-0">
+    <div className="flex min-h-screen flex-col items-center gap-4 bg-surface-sunken px-2 py-4 sm:gap-6 sm:px-4 sm:py-6 print:block print:min-h-0 print:bg-white print:p-0">
       <div className="no-print flex flex-wrap items-center justify-center gap-2">
         <Link
           to="/invoices/$id"
           params={{ id }}
-          className="ios-tap inline-flex min-h-[44px] items-center justify-center rounded-xl border border-border bg-secondary px-4 py-2 text-sm font-medium text-secondary-foreground transition-colors hover:bg-accent sm:min-h-[38px]"
+          className="ios-tap inline-flex min-h-[44px] items-center justify-center rounded-lg border border-border bg-card px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-secondary sm:min-h-[40px]"
         >
           ← Back
         </Link>

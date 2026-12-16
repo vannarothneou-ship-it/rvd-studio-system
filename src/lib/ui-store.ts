@@ -3,6 +3,8 @@ import { create } from "zustand";
 
 export type GlobalScope = "All" | "Personal" | "Studio";
 export type TextScale = 75 | 100 | 150;
+export type ThemeMode = "light" | "dark" | "system";
+export type ResolvedTheme = "light" | "dark";
 export type QuickAddTab =
   | "expense"
   | "income"
@@ -14,7 +16,8 @@ export type QuickAddTab =
 interface UIState {
   scope: GlobalScope;
   privacyHidden: boolean;
-  theme: "dark" | "light";
+  theme: ThemeMode;
+  resolvedTheme: ResolvedTheme;
   textScale: TextScale;
   editingLayout: boolean;
   quickAddOpen: boolean;
@@ -27,7 +30,7 @@ interface UIState {
   toggleScope: () => void;
   setPrivacyHidden: (hidden: boolean) => void;
   togglePrivacyHidden: () => void;
-  setTheme: (theme: "dark" | "light") => void;
+  setTheme: (theme: ThemeMode) => void;
   toggleTheme: () => void;
   setTextScale: (scale: TextScale) => void;
   cycleTextScale: () => void;
@@ -46,6 +49,22 @@ const PRIVACY_KEY = "rv-hide-bal";
 const THEME_KEY = "rv-theme";
 const TEXT_SCALE_KEY = "rv-text-scale";
 export const FILTERS_KEY = "rv-filters-v1";
+
+let systemMediaListenerAttached = false;
+
+export function getSystemTheme(): ResolvedTheme {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return "light";
+  }
+  return window.matchMedia("(prefers-color-scheme: dark)").matches
+    ? "dark"
+    : "light";
+}
+
+export function resolveThemeMode(mode: ThemeMode): ResolvedTheme {
+  if (mode === "system") return getSystemTheme();
+  return mode;
+}
 
 function loadStoredFilters(): Record<string, string> {
   if (typeof window === "undefined") return {};
@@ -93,14 +112,16 @@ function safeSetStorage(key: string, value: string) {
   }
 }
 
-function applyThemeToDom(theme: "dark" | "light") {
-  if (typeof document === "undefined") return;
-  const isLight = theme === "light";
+function applyThemeToDom(mode: ThemeMode): ResolvedTheme {
+  const resolved = resolveThemeMode(mode);
+  if (typeof document === "undefined") return resolved;
+  const isLight = resolved === "light";
   document.documentElement.classList.toggle("light", isLight);
   document.documentElement.classList.toggle("dark", !isLight);
+  document.documentElement.dataset["themeMode"] = mode;
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
-    meta.setAttribute("content", isLight ? "#f6f4ee" : "#0d0d0f");
+    meta.setAttribute("content", isLight ? "#FFFFFF" : "#000000");
   }
   const appleBar = document.querySelector(
     'meta[name="apple-mobile-web-app-status-bar-style"]',
@@ -111,6 +132,7 @@ function applyThemeToDom(theme: "dark" | "light") {
       isLight ? "default" : "black-translucent",
     );
   }
+  return resolved;
 }
 
 function applyTextScaleToDom(scale: TextScale) {
@@ -123,7 +145,8 @@ function applyTextScaleToDom(scale: TextScale) {
 export const useUIStore = create<UIState>((set, get) => ({
   scope: "All",
   privacyHidden: false,
-  theme: "dark",
+  theme: "light",
+  resolvedTheme: "light",
   textScale: 100,
   editingLayout: false,
   quickAddOpen: false,
@@ -138,15 +161,44 @@ export const useUIStore = create<UIState>((set, get) => ({
     const scope: GlobalScope =
       rawScope === "Personal" || rawScope === "Studio" ? rawScope : "All";
     const privacyHidden = safeGetStorage(PRIVACY_KEY) === "1";
-    const theme: "dark" | "light" =
-      safeGetStorage(THEME_KEY) === "light" ? "light" : "dark";
+    const rawTheme = safeGetStorage(THEME_KEY);
+    const theme: ThemeMode =
+      rawTheme === "dark" || rawTheme === "light" || rawTheme === "system"
+        ? rawTheme
+        : "light";
     const rawScale = Number(safeGetStorage(TEXT_SCALE_KEY));
     const textScale: TextScale =
       rawScale === 75 || rawScale === 150 ? rawScale : 100;
     const filters = loadStoredFilters();
-    applyThemeToDom(theme);
+    const resolvedTheme = applyThemeToDom(theme);
     applyTextScaleToDom(textScale);
-    set({ scope, privacyHidden, theme, textScale, filters, hydrated: true });
+
+    if (
+      !systemMediaListenerAttached &&
+      typeof window.matchMedia === "function"
+    ) {
+      systemMediaListenerAttached = true;
+      const mq = window.matchMedia("(prefers-color-scheme: dark)");
+      const handleMediaChange = () => {
+        if (useUIStore.getState().theme === "system") {
+          const nextResolved = applyThemeToDom("system");
+          useUIStore.setState({ resolvedTheme: nextResolved });
+        }
+      };
+      if (typeof mq.addEventListener === "function") {
+        mq.addEventListener("change", handleMediaChange);
+      }
+    }
+
+    set({
+      scope,
+      privacyHidden,
+      theme,
+      resolvedTheme,
+      textScale,
+      filters,
+      hydrated: true,
+    });
   },
 
   setScope: (scope) => {
@@ -171,12 +223,13 @@ export const useUIStore = create<UIState>((set, get) => ({
 
   setTheme: (theme) => {
     safeSetStorage(THEME_KEY, theme);
-    applyThemeToDom(theme);
-    set({ theme });
+    const resolvedTheme = applyThemeToDom(theme);
+    set({ theme, resolvedTheme });
   },
 
   toggleTheme: () => {
-    get().setTheme(get().theme === "light" ? "dark" : "light");
+    const current = resolveThemeMode(get().theme);
+    get().setTheme(current === "light" ? "dark" : "light");
   },
 
   setTextScale: (textScale) => {

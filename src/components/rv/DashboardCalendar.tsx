@@ -2767,8 +2767,8 @@ export function DashboardCalendarCard({
                       className={cn(
                         "flex min-h-[44px] w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-xs transition-colors",
                         item.overdue
-                          ? "border-destructive/45 bg-destructive/12 text-foreground"
-                          : "border-amber-500/40 bg-amber-500/12 text-foreground",
+                          ? "border-destructive/40 bg-red-tint text-foreground"
+                          : "border-warning/35 bg-orange-tint text-foreground",
                       )}
                     >
                       <button
@@ -2787,7 +2787,7 @@ export function DashboardCalendarCard({
                               "h-3.5 w-3.5 shrink-0",
                               item.overdue
                                 ? "text-destructive"
-                                : "text-amber-400",
+                                : "text-warning",
                             )}
                           />
                           <div className="min-w-0">

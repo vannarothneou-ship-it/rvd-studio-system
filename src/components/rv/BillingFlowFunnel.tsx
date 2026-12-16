@@ -130,7 +130,7 @@ export function BillingFlowFunnel({
             Proposals to cash · commercial pipeline
           </p>
         </div>
-        <span className="font-num shrink-0 rounded-full border border-accent-red/35 bg-accent-red/12 px-2.5 py-1 text-[0.72rem] font-semibold text-accent-red">
+        <span className="font-num shrink-0 rounded-md border border-primary/25 bg-blue-tint px-2.5 py-1 text-[0.72rem] font-semibold text-primary">
           {privacyHidden ? "••%" : `${funnel.toCashPct}%`} to cash
         </span>
       </div>
@@ -143,7 +143,7 @@ export function BillingFlowFunnel({
           </p>
           <Link
             to="/invoices"
-            className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-accent-red hover:underline"
+            className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
           >
             Open Documents
             <ArrowRight className="h-3.5 w-3.5" />
@@ -170,14 +170,14 @@ export function BillingFlowFunnel({
                   </span>
                 </div>
 
-                {/* Editorial layered signal-red ribbon bar */}
+                {/* Pipeline stage bar */}
                 <div className="my-3 flex h-16 items-end">
                   <div
                     className={cn(
-                      "relative flex w-full items-center justify-center rounded-lg border transition-all duration-300",
+                      "relative flex w-full items-center justify-center rounded-lg border transition-all duration-200",
                       isFinal
-                        ? "border-accent-red bg-accent-red text-white shadow-xs"
-                        : "border-accent-red/25 bg-accent-red/14 text-foreground",
+                        ? "border-positive bg-positive text-white shadow-xs"
+                        : "border-primary/25 bg-blue-tint text-foreground",
                     )}
                     style={{ height: `${barHeightPct}%` }}
                     title={
@@ -210,7 +210,7 @@ export function BillingFlowFunnel({
         <span>Quotation → Agreement → Invoice → Payment</span>
         <Link
           to="/invoices"
-          className="inline-flex items-center gap-1 font-medium text-foreground transition-colors hover:text-accent-red"
+          className="inline-flex items-center gap-1 font-medium text-foreground transition-colors hover:text-primary"
         >
           Documents
           <ArrowRight className="h-3 w-3" />

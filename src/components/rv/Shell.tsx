@@ -13,6 +13,8 @@ import {
   Home,
   Images,
   LayoutGrid,
+  Menu,
+  Monitor,
   Moon,
   Plus,
   RefreshCw,
@@ -47,7 +49,7 @@ import {
   useReceiptScanner,
 } from "@/components/rv/ReceiptScannerContext";
 import { BackToTop } from "@/components/rv/BackToTop";
-import { BottomSheet } from "@/components/rv/ui";
+import { BottomSheet, SlideDrawer } from "@/components/rv/ui";
 import { scrollToTop, startSafeViewTransition } from "@/lib/scroll";
 import { retryPersistDB, usePersistStatus } from "@/lib/store";
 import { ledgerRepository } from "@/lib/repository";
@@ -58,6 +60,7 @@ import {
   subscribeSupabaseSession,
 } from "@/lib/supabase-adapter";
 import {
+  resolveThemeMode,
   useUIStore,
   type GlobalScope,
   type TextScale,
@@ -161,6 +164,7 @@ function ShellInner({ children }: { children: ReactNode }) {
   const [quickAddMounted, setQuickAddMounted] = useState(false);
   const [notifMounted, setNotifMounted] = useState(false);
   const [mobileControlsOpen, setMobileControlsOpen] = useState(false);
+  const [tabletNavOpen, setTabletNavOpen] = useState(false);
   const [cloudSession, setCloudSession] = useState(() => getSupabaseSession());
   const persistStatus = usePersistStatus();
   const indexedDbPersistStatus = useSyncExternalStore(
@@ -173,7 +177,7 @@ function ShellInner({ children }: { children: ReactNode }) {
     getCloudSyncState,
     getCloudSyncState,
   );
-  const light = theme === "light";
+  const light = resolveThemeMode(theme) === "light";
 
   useEffect(() => subscribeSupabaseSession(setCloudSession), []);
 
@@ -368,40 +372,47 @@ function ShellInner({ children }: { children: ReactNode }) {
       onTouchEnd={handleTouchEnd}
       className="min-h-[100dvh] pb-0 sm:flex sm:pb-0"
     >
-      {/* Desktop workspace navigation */}
+      {/* Tablet Compact Rail (640px–1024px) & Desktop Persistent Sidebar (>=1024px) */}
       <aside
         aria-label="Workspace navigation"
-        className="no-print hidden w-60 shrink-0 flex-col border-r border-sidebar-border bg-sidebar px-3.5 py-5 sm:sticky sm:top-0 sm:flex sm:h-[100dvh] xl:w-64"
+        className="no-print hidden w-[72px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar px-2 py-4 sm:sticky sm:top-0 sm:flex sm:h-[100dvh] lg:w-60 lg:px-3.5 lg:py-5 xl:w-[248px]"
       >
-        <Link to="/" className="ios-tap mb-5 flex items-center gap-3 px-1.5">
-          <div className="relative shrink-0">
+        <div className="mb-4 flex items-center justify-center lg:mb-5 lg:justify-between lg:px-1.5">
+          <Link to="/" className="ios-tap flex min-w-0 items-center gap-2.5">
             <img
               src="/apple-touch-icon.png"
               alt="RothVan"
-              className="h-8 w-8 shrink-0 rounded-full border border-border object-cover"
+              className="h-8 w-8 shrink-0 rounded-lg border border-border object-cover"
             />
-            <span
-              aria-hidden="true"
-              className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-sidebar bg-accent-red"
-            />
-          </div>
-          <div className="min-w-0">
-            <p className="truncate font-display text-sm font-semibold tracking-[-0.02em] text-sidebar-foreground">
-              RothVan
-            </p>
-            <p className="truncate text-[0.72rem] text-muted-foreground">
-              Studio workspace
-            </p>
-          </div>
-        </Link>
+            <div className="hidden min-w-0 lg:block">
+              <p className="truncate font-display text-sm font-semibold tracking-[-0.015em] text-sidebar-foreground">
+                RothVan
+              </p>
+              <p className="truncate text-[0.72rem] text-muted-foreground">
+                Ledger workspace
+              </p>
+            </div>
+          </Link>
+        </div>
 
-        <div className="no-scrollbar flex-1 space-y-6 overflow-y-auto pr-0.5">
+        {/* Tablet Expand Drawer Trigger */}
+        <button
+          type="button"
+          onClick={() => setTabletNavOpen(true)}
+          aria-label="Expand navigation menu"
+          title="Expand navigation"
+          className="ios-tap mx-auto mb-3 grid h-10 w-10 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:text-foreground lg:hidden"
+        >
+          <Menu className="h-4 w-4" />
+        </button>
+
+        <div className="no-scrollbar flex-1 space-y-5 overflow-y-auto pr-0.5">
           {SIDEBAR_GROUPS.map((group) => (
             <div key={group.label}>
-              <p className="mb-1.5 px-2.5 text-[0.68rem] font-semibold uppercase tracking-[0.08em] text-muted-foreground/75">
+              <p className="mb-1.5 hidden px-2.5 text-[0.7rem] font-medium text-muted-foreground lg:block">
                 {group.label}
               </p>
-              <ul className="space-y-0.5">
+              <ul className="space-y-1 lg:space-y-0.5">
                 {group.items.map((item) => {
                   const Icon = item.icon;
                   const on = isActive(item.to);
@@ -409,27 +420,25 @@ function ShellInner({ children }: { children: ReactNode }) {
                     <li key={item.to}>
                       <Link
                         to={item.to}
+                        title={item.label}
+                        aria-label={item.label}
                         aria-current={on ? "page" : undefined}
                         className={cn(
-                          "ios-tap relative flex min-h-[38px] items-center gap-2.5 rounded-[10px] px-2.5 text-[0.84rem] font-medium tracking-[-0.01em] transition-colors",
+                          "ios-tap relative flex min-h-[40px] items-center justify-center gap-2.5 rounded-lg px-2 text-[0.84rem] font-medium transition-colors lg:min-h-[38px] lg:justify-start lg:px-2.5",
                           on
-                            ? "border border-border/80 bg-sidebar-accent text-sidebar-accent-foreground shadow-[inset_0_0.5px_0_oklch(1_0_0/8%)]"
-                            : "border border-transparent text-muted-foreground hover:bg-card hover:text-foreground",
+                            ? "bg-sidebar-accent text-sidebar-accent-foreground"
+                            : "text-muted-foreground hover:bg-card hover:text-foreground",
                         )}
                       >
-                        {on && (
-                          <span
-                            aria-hidden="true"
-                            className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-accent-red"
-                          />
-                        )}
                         <Icon
                           className={cn(
-                            "h-4 w-4 shrink-0",
-                            on ? "text-accent-red" : "text-current",
+                            "h-[18px] w-[18px] shrink-0 lg:h-4 lg:w-4",
+                            on ? "text-primary" : "text-current",
                           )}
                         />
-                        <span className="truncate">{item.label}</span>
+                        <span className="hidden truncate lg:inline">
+                          {item.label}
+                        </span>
                       </Link>
                     </li>
                   );
@@ -439,8 +448,8 @@ function ShellInner({ children }: { children: ReactNode }) {
           ))}
         </div>
 
-        <div className="mt-3 space-y-3 border-t border-sidebar-border pt-3">
-          <ul className="space-y-0.5">
+        <div className="mt-3 space-y-2.5 border-t border-sidebar-border pt-3">
+          <ul className="space-y-1 lg:space-y-0.5">
             {SIDEBAR_FOOTER_ITEMS.map((item) => {
               const Icon = item.icon;
               const on = isActive(item.to);
@@ -448,27 +457,25 @@ function ShellInner({ children }: { children: ReactNode }) {
                 <li key={item.to}>
                   <Link
                     to={item.to}
+                    title={item.label}
+                    aria-label={item.label}
                     aria-current={on ? "page" : undefined}
                     className={cn(
-                      "ios-tap relative flex min-h-[38px] items-center gap-2.5 rounded-[10px] border px-2.5 text-[0.84rem] font-medium tracking-[-0.01em] transition-colors",
+                      "ios-tap relative flex min-h-[40px] items-center justify-center gap-2.5 rounded-lg px-2 text-[0.84rem] font-medium transition-colors lg:min-h-[38px] lg:justify-start lg:px-2.5",
                       on
-                        ? "border-border/80 bg-sidebar-accent text-sidebar-accent-foreground"
-                        : "border-transparent text-muted-foreground hover:bg-card hover:text-foreground",
+                        ? "bg-sidebar-accent text-sidebar-accent-foreground"
+                        : "text-muted-foreground hover:bg-card hover:text-foreground",
                     )}
                   >
-                    {on && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-accent-red"
-                      />
-                    )}
                     <Icon
                       className={cn(
-                        "h-4 w-4 shrink-0",
-                        on ? "text-accent-red" : "text-current",
+                        "h-[18px] w-[18px] shrink-0 lg:h-4 lg:w-4",
+                        on ? "text-primary" : "text-current",
                       )}
                     />
-                    <span className="truncate">{item.label}</span>
+                    <span className="hidden truncate lg:inline">
+                      {item.label}
+                    </span>
                   </Link>
                 </li>
               );
@@ -476,9 +483,10 @@ function ShellInner({ children }: { children: ReactNode }) {
           </ul>
           <Link
             to="/settings"
-            className="block rounded-xl border border-border/75 bg-card/80 px-3 py-2.5 transition-colors hover:border-border hover:bg-card"
+            title={cloudSession ? "Cloud sync active" : "Local storage"}
+            className="hidden rounded-xl border border-border bg-card px-3 py-2.5 transition-colors hover:bg-surface-sunken lg:block"
           >
-            <div className="flex items-center justify-between gap-2 text-[0.72rem]">
+            <div className="flex items-center justify-between gap-2 text-[0.74rem]">
               <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
                 {cloudSession ? (
                   <Cloud className="h-3.5 w-3.5 text-positive" />
@@ -513,10 +521,10 @@ function ShellInner({ children }: { children: ReactNode }) {
                           : "Local"}
               </span>
             </div>
-            <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-surface-2">
+            <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-surface-sunken">
               <div
                 className={cn(
-                  "h-full rounded-full transition-all duration-300",
+                  "h-full rounded-full transition-all duration-200",
                   indexedDbPersistStatus.state === "failed" ||
                     cloudSyncState.phase === "error"
                     ? "w-full bg-destructive"
@@ -524,31 +532,33 @@ function ShellInner({ children }: { children: ReactNode }) {
                       ? "w-3/4 bg-warning"
                       : indexedDbPersistStatus.state === "saving" ||
                           cloudSyncState.phase === "syncing"
-                        ? "w-2/3 bg-accent-red"
+                        ? "w-2/3 bg-primary"
                         : cloudSession
                           ? "w-full bg-positive"
-                          : "w-full bg-foreground/75",
+                          : "w-full bg-muted-foreground/50",
                 )}
               />
             </div>
-            <p className="mt-1.5 truncate text-[0.68rem] text-muted-foreground">
+            <p className="mt-1.5 truncate text-[0.7rem] text-muted-foreground">
               {cloudSession
                 ? cloudSession.user.email || "Supabase auto-sync active"
                 : "Local IndexedDB · Connect cloud"}
             </p>
           </Link>
-          <PWAInstallButton />
+          <div className="hidden lg:block">
+            <PWAInstallButton />
+          </div>
         </div>
       </aside>
 
       {/* Main Column */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Global Sticky Top Header — Clean 4-Action Mobile Bar (Never Clips) + Full Desktop Bar */}
-        <header className="no-print sticky top-0 z-40 w-full border-b border-[var(--hairline-soft)] bg-background/92 px-2.5 pt-[max(0.25rem,env(safe-area-inset-top))] backdrop-blur-md sm:px-5 sm:py-0">
+        {/* Global Sticky Top Header */}
+        <header className="no-print glass-strong sticky top-0 z-40 w-full border-x-0 border-t-0 border-b border-border px-2.5 pt-[max(0.25rem,env(safe-area-inset-top))] sm:px-5 sm:py-0">
           <div
             className={cn(
               "mx-auto flex h-[54px] items-center justify-between gap-2 sm:h-14 sm:gap-3",
-              isWideWorkspace ? "max-w-[1680px]" : "max-w-6xl",
+              isWideWorkspace ? "max-w-[1680px]" : "max-w-[1280px]",
             )}
           >
             {/* Mobile Left: Brand + Current Page Title */}
@@ -556,27 +566,27 @@ function ShellInner({ children }: { children: ReactNode }) {
               <Link
                 to="/"
                 aria-label={`RothVan — ${pageLabel}`}
-                className="ios-tap flex min-w-0 items-center gap-2 rounded-full pr-1"
+                className="ios-tap flex min-w-0 items-center gap-2 rounded-lg pr-1"
               >
                 <img
                   src="/apple-touch-icon.png"
                   alt="RothVan"
-                  className="h-[32px] w-[32px] shrink-0 rounded-full border border-border object-cover"
+                  className="h-[32px] w-[32px] shrink-0 rounded-lg border border-border object-cover"
                 />
-                <span className="truncate font-display text-[16px] font-semibold tracking-[-0.025em] text-foreground">
+                <span className="truncate font-display text-[16px] font-semibold tracking-[-0.02em] text-foreground">
                   {pageLabel}
                 </span>
               </Link>
             </div>
 
             {/* Mobile Right: 4 Spacious 44px Touch Targets — Theme Toggle ALWAYS Visible */}
-            <div className="flex shrink-0 items-center gap-1 sm:hidden">
+            <div className="flex shrink-0 items-center gap-1.5 sm:hidden">
               <button
                 type="button"
                 onClick={() => openQuickAdd("expense")}
                 aria-label="Smart Add"
                 title="Smart Add"
-                className="ios-tap grid h-[42px] w-[42px] min-[375px]:h-[44px] min-[375px]:w-[44px] place-items-center rounded-full bg-primary text-primary-foreground shadow-xs"
+                className="ios-tap grid h-[42px] w-[42px] min-[375px]:h-[44px] min-[375px]:w-[44px] place-items-center rounded-lg bg-primary text-primary-foreground"
               >
                 <Plus className="h-[19px] w-[19px]" />
               </button>
@@ -588,7 +598,7 @@ function ShellInner({ children }: { children: ReactNode }) {
                   light ? "Switch to dark mode" : "Switch to light mode"
                 }
                 title={light ? "Switch to dark mode" : "Switch to light mode"}
-                className="ios-tap grid h-[42px] w-[42px] min-[375px]:h-[44px] min-[375px]:w-[44px] place-items-center rounded-full border border-border/80 bg-card text-foreground transition-colors hover:bg-surface-2"
+                className="ios-tap grid h-[42px] w-[42px] min-[375px]:h-[44px] min-[375px]:w-[44px] place-items-center rounded-lg border border-border bg-card text-foreground transition-colors hover:bg-surface-sunken"
               >
                 {light ? (
                   <Moon className="h-[18px] w-[18px]" />
@@ -602,7 +612,7 @@ function ShellInner({ children }: { children: ReactNode }) {
                 onClick={() => togglePalette(true)}
                 aria-label="Search & command bar"
                 title="Search"
-                className="ios-tap grid h-[42px] w-[42px] min-[375px]:h-[44px] min-[375px]:w-[44px] place-items-center rounded-full border border-border/80 bg-card text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground"
+                className="ios-tap grid h-[42px] w-[42px] min-[375px]:h-[44px] min-[375px]:w-[44px] place-items-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-surface-sunken hover:text-foreground"
               >
                 <Search className="h-[18px] w-[18px]" />
               </button>
@@ -614,24 +624,24 @@ function ShellInner({ children }: { children: ReactNode }) {
                 aria-expanded={mobileControlsOpen}
                 title="Display, scan & studio controls"
                 className={cn(
-                  "ios-tap relative grid h-[42px] w-[42px] min-[375px]:h-[44px] min-[375px]:w-[44px] place-items-center rounded-full border transition-colors",
+                  "ios-tap relative grid h-[42px] w-[42px] min-[375px]:h-[44px] min-[375px]:w-[44px] place-items-center rounded-lg border transition-colors",
                   hasActiveQuickOverride || cloudSyncState.phase === "conflict"
-                    ? "border-accent-red/60 bg-accent-red/12 text-accent-red"
-                    : "border-border/80 bg-card text-muted-foreground hover:bg-surface-2 hover:text-foreground",
+                    ? "border-primary/45 bg-blue-tint text-blue-strong"
+                    : "border-border bg-card text-muted-foreground hover:bg-surface-sunken hover:text-foreground",
                 )}
               >
                 <SlidersHorizontal className="h-[18px] w-[18px]" />
               </button>
             </div>
 
-            {/* Desktop Left Actions: Smart Add + Search + Scope Switcher */}
+            {/* Tablet & Desktop Left Actions: Smart Add + Search + Scope Switcher */}
             <div className="hidden items-center gap-2 sm:flex">
               <button
                 type="button"
                 onClick={() => openQuickAdd("expense")}
                 aria-label="Smart Add"
                 title="Smart Add (type naturally — e.g. coffee 1.65)"
-                className="ios-tap inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-3.5 text-[0.8125rem] font-medium leading-none tracking-[-0.01em] text-primary-foreground shadow-xs transition-colors hover:bg-[var(--primary-hover,var(--primary))]"
+                className="ios-tap inline-flex h-10 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[0.84rem] font-medium leading-none text-primary-foreground transition-colors hover:bg-[var(--primary-hover,var(--primary))]"
               >
                 <Plus className="h-4 w-4 shrink-0" />
                 <span>Smart Add</span>
@@ -640,18 +650,18 @@ function ShellInner({ children }: { children: ReactNode }) {
                 type="button"
                 onClick={() => togglePalette(true)}
                 aria-label="Search & command bar (⌘K)"
-                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-[0.8125rem] text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground"
+                className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-[0.84rem] text-muted-foreground transition-colors hover:bg-surface-sunken hover:text-foreground"
               >
                 <Search className="h-3.5 w-3.5 shrink-0" />
                 <span className="hidden md:inline">Search</span>
-                <kbd className="font-num hidden rounded border border-border bg-background px-1.5 py-0.5 text-[0.65rem] font-medium text-muted-foreground lg:inline">
+                <kbd className="font-num hidden rounded border border-border bg-surface-sunken px-1.5 py-0.5 text-[0.68rem] font-medium text-muted-foreground lg:inline">
                   ⌘K
                 </kbd>
               </button>
               <div
                 role="group"
                 aria-label="Workspace scope"
-                className="hidden items-center rounded-full border border-border bg-card p-0.5 lg:inline-flex"
+                className="hidden items-center rounded-lg border border-border bg-surface-sunken p-0.5 lg:inline-flex"
               >
                 {SCOPE_OPTIONS.map((opt) => {
                   const active = scope === opt.id;
@@ -662,9 +672,9 @@ function ShellInner({ children }: { children: ReactNode }) {
                       onClick={() => setScope(opt.id)}
                       aria-pressed={active}
                       className={cn(
-                        "rounded-full px-2.5 py-1 text-[0.75rem] font-medium leading-none transition-colors",
+                        "rounded-md px-2.5 py-1.5 text-[0.78rem] font-medium leading-none transition-colors",
                         active
-                          ? "bg-surface-2 text-foreground shadow-xs"
+                          ? "bg-card text-foreground"
                           : "text-muted-foreground hover:text-foreground",
                       )}
                     >
@@ -675,7 +685,7 @@ function ShellInner({ children }: { children: ReactNode }) {
               </div>
             </div>
 
-            {/* Desktop Utility Controls */}
+            {/* Tablet & Desktop Utility Controls */}
             <div className="hidden shrink-0 items-center gap-1.5 sm:flex">
               {/* Text Scale Toggle (75% / 100% / 150%) */}
               <button
@@ -684,14 +694,14 @@ function ShellInner({ children }: { children: ReactNode }) {
                 aria-label={`Text size ${textScale}% — click to switch`}
                 title={`Text size: ${textScale}% (75% / 100% / 150%)`}
                 className={cn(
-                  "ios-tap inline-flex h-9 min-w-9 items-center justify-center gap-1 rounded-full border border-border bg-card px-2.5 transition-colors",
+                  "ios-tap inline-flex h-10 min-w-10 items-center justify-center gap-1 rounded-lg border border-border bg-card px-2.5 transition-colors",
                   textScale !== 100
-                    ? "border-accent-red/50 bg-accent-red/12 text-accent-red"
-                    : "text-muted-foreground hover:bg-surface-2 hover:text-foreground",
+                    ? "border-primary/45 bg-blue-tint text-blue-strong"
+                    : "text-muted-foreground hover:bg-surface-sunken hover:text-foreground",
                 )}
               >
                 <Type className="h-4 w-4 shrink-0" />
-                <span className="font-num text-[0.72rem] font-semibold">
+                <span className="font-num text-[0.74rem] font-medium">
                   {textScale}%
                 </span>
               </button>
@@ -706,10 +716,10 @@ function ShellInner({ children }: { children: ReactNode }) {
                 aria-pressed={editingLayout}
                 title={editingLayout ? "Done arranging" : "Edit layout"}
                 className={cn(
-                  "ios-tap grid h-9 w-9 place-items-center rounded-full border border-border bg-card transition-colors",
+                  "ios-tap grid h-10 w-10 place-items-center rounded-lg border border-border bg-card transition-colors",
                   editingLayout
-                    ? "border-accent-red/60 bg-accent-red/15 text-accent-red"
-                    : "text-muted-foreground hover:bg-surface-2 hover:text-foreground",
+                    ? "border-primary/45 bg-blue-tint text-blue-strong"
+                    : "text-muted-foreground hover:bg-surface-sunken hover:text-foreground",
                 )}
               >
                 <LayoutGrid className="h-4 w-4" />
@@ -723,10 +733,10 @@ function ShellInner({ children }: { children: ReactNode }) {
                 aria-pressed={privacyHidden}
                 title={privacyHidden ? "Show balances" : "Hide balances"}
                 className={cn(
-                  "ios-tap grid h-9 w-9 place-items-center rounded-full border border-border bg-card transition-colors",
+                  "ios-tap grid h-10 w-10 place-items-center rounded-lg border border-border bg-card transition-colors",
                   privacyHidden
-                    ? "border-accent-red/60 bg-accent-red/15 text-accent-red"
-                    : "text-muted-foreground hover:bg-surface-2 hover:text-foreground",
+                    ? "border-primary/45 bg-blue-tint text-blue-strong"
+                    : "text-muted-foreground hover:bg-surface-sunken hover:text-foreground",
                 )}
               >
                 {privacyHidden ? (
@@ -740,9 +750,11 @@ function ShellInner({ children }: { children: ReactNode }) {
               <button
                 type="button"
                 onClick={toggleTheme}
-                aria-label="Toggle theme"
+                aria-label={
+                  light ? "Switch to dark mode" : "Switch to light mode"
+                }
                 title={light ? "Switch to dark mode" : "Switch to light mode"}
-                className="ios-tap grid h-9 w-9 place-items-center rounded-full border border-border bg-card text-foreground transition-colors hover:bg-surface-2"
+                className="ios-tap grid h-10 w-10 place-items-center rounded-lg border border-border bg-card text-foreground transition-colors hover:bg-surface-sunken"
               >
                 {light ? (
                   <Moon className="h-4 w-4" />
@@ -763,7 +775,7 @@ function ShellInner({ children }: { children: ReactNode }) {
                 }
                 aria-label="Scan receipt"
                 title="Scan receipt"
-                className="ios-tap inline-flex h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-[0.8125rem] font-medium leading-none tracking-[-0.01em] text-foreground transition-colors hover:border-accent-red/50 hover:text-accent-red"
+                className="ios-tap inline-flex h-10 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-[0.84rem] font-medium leading-none text-foreground transition-colors hover:border-primary/45 hover:bg-blue-tint/50 hover:text-blue-strong"
               >
                 <ScanLine className="h-3.5 w-3.5 shrink-0" />
                 <span className="hidden lg:inline">Scan</span>
@@ -775,7 +787,7 @@ function ShellInner({ children }: { children: ReactNode }) {
         <main
           className={cn(
             "mx-auto w-full min-w-0 flex-1 px-3 pt-3 pb-[calc(6.25rem+env(safe-area-inset-bottom))] sm:px-5 sm:py-5 sm:pb-8",
-            isWideWorkspace ? "max-w-[1680px]" : "max-w-6xl",
+            isWideWorkspace ? "max-w-[1680px]" : "max-w-[1280px]",
             swipeDir === 1
               ? "page-enter-next"
               : swipeDir === -1
@@ -786,7 +798,7 @@ function ShellInner({ children }: { children: ReactNode }) {
           {cloudSyncState.phase === "conflict" && (
             <div
               role="alert"
-              className="no-print mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/45 bg-warning/10 px-4 py-3 text-xs text-foreground"
+              className="no-print mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-orange/35 bg-orange-tint px-4 py-3 text-xs text-foreground"
             >
               <div className="flex min-w-0 items-start gap-2.5">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
@@ -803,7 +815,7 @@ function ShellInner({ children }: { children: ReactNode }) {
               <Link
                 to="/settings"
                 hash="cloud-sync"
-                className="inline-flex min-h-[38px] shrink-0 items-center rounded-full bg-primary px-3.5 font-medium text-primary-foreground hover:bg-[var(--primary-hover,var(--primary))]"
+                className="inline-flex min-h-[38px] shrink-0 items-center rounded-lg bg-primary px-3.5 font-medium text-primary-foreground hover:bg-[var(--primary-hover,var(--primary))]"
               >
                 Resolve in Settings
               </Link>
@@ -812,7 +824,7 @@ function ShellInner({ children }: { children: ReactNode }) {
           {persistStatus.lastError && (
             <div
               role="alert"
-              className="no-print mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/45 bg-destructive/10 px-4 py-3 text-xs text-foreground"
+              className="no-print mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/35 bg-red-tint px-4 py-3 text-xs text-foreground"
             >
               <div className="flex min-w-0 items-start gap-2.5">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
@@ -831,13 +843,13 @@ function ShellInner({ children }: { children: ReactNode }) {
                 <button
                   type="button"
                   onClick={() => retryPersistDB()}
-                  className="inline-flex min-h-[36px] items-center rounded-full border border-border bg-card px-3.5 font-medium hover:bg-surface-2"
+                  className="inline-flex min-h-[36px] items-center rounded-lg border border-border bg-card px-3.5 font-medium hover:bg-surface-sunken"
                 >
                   Retry Save
                 </button>
                 <Link
                   to="/settings"
-                  className="inline-flex min-h-[36px] items-center rounded-full bg-primary px-3.5 font-medium text-primary-foreground hover:bg-[var(--primary-hover,var(--primary))]"
+                  className="inline-flex min-h-[36px] items-center rounded-lg bg-primary px-3.5 font-medium text-primary-foreground hover:bg-[var(--primary-hover,var(--primary))]"
                 >
                   Backup &amp; Storage
                 </Link>
@@ -847,7 +859,7 @@ function ShellInner({ children }: { children: ReactNode }) {
           {indexedDbPersistStatus.state === "failed" && (
             <div
               role="alert"
-              className="no-print mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/45 bg-destructive/10 px-4 py-3 text-xs text-foreground"
+              className="no-print mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/35 bg-red-tint px-4 py-3 text-xs text-foreground"
             >
               <div className="flex min-w-0 items-start gap-2.5">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
@@ -864,7 +876,7 @@ function ShellInner({ children }: { children: ReactNode }) {
               <button
                 type="button"
                 onClick={() => void ledgerRepository.retryPersistence()}
-                className="inline-flex min-h-[36px] shrink-0 items-center rounded-full border border-border bg-card px-3.5 font-medium hover:bg-surface-2"
+                className="inline-flex min-h-[36px] shrink-0 items-center rounded-lg border border-border bg-card px-3.5 font-medium hover:bg-surface-sunken"
               >
                 Retry IndexedDB Save
               </button>
@@ -882,12 +894,92 @@ function ShellInner({ children }: { children: ReactNode }) {
         </main>
       </div>
 
-      {/* Mobile 5-Tab Bottom Bar with Crisp Labels & Spring Active Indicator */}
+      {/* Tablet Expanded Navigation Drawer */}
+      <SlideDrawer
+        open={tabletNavOpen}
+        onClose={() => setTabletNavOpen(false)}
+        title="RothVan Ledger"
+        subtitle="Workspace navigation"
+        side="left"
+        widthClass="max-w-xs"
+      >
+        <div className="space-y-5">
+          {SIDEBAR_GROUPS.map((group) => (
+            <div key={group.label}>
+              <p className="mb-1.5 px-2 text-xs font-medium text-muted-foreground">
+                {group.label}
+              </p>
+              <ul className="space-y-1">
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  const on = isActive(item.to);
+                  return (
+                    <li key={item.to}>
+                      <Link
+                        to={item.to}
+                        onClick={() => setTabletNavOpen(false)}
+                        aria-current={on ? "page" : undefined}
+                        className={cn(
+                          "flex min-h-[44px] items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors",
+                          on
+                            ? "bg-sidebar-accent text-sidebar-accent-foreground"
+                            : "text-muted-foreground hover:bg-surface-sunken hover:text-foreground",
+                        )}
+                      >
+                        <Icon
+                          className={cn(
+                            "h-4 w-4 shrink-0",
+                            on ? "text-primary" : "text-current",
+                          )}
+                        />
+                        <span>{item.label}</span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+          <div className="border-t border-border pt-3">
+            <ul className="space-y-1">
+              {SIDEBAR_FOOTER_ITEMS.map((item) => {
+                const Icon = item.icon;
+                const on = isActive(item.to);
+                return (
+                  <li key={item.to}>
+                    <Link
+                      to={item.to}
+                      onClick={() => setTabletNavOpen(false)}
+                      aria-current={on ? "page" : undefined}
+                      className={cn(
+                        "flex min-h-[44px] items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors",
+                        on
+                          ? "bg-sidebar-accent text-sidebar-accent-foreground"
+                          : "text-muted-foreground hover:bg-surface-sunken hover:text-foreground",
+                      )}
+                    >
+                      <Icon
+                        className={cn(
+                          "h-4 w-4 shrink-0",
+                          on ? "text-primary" : "text-current",
+                        )}
+                      />
+                      <span>{item.label}</span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        </div>
+      </SlideDrawer>
+
+      {/* Mobile 5-Tab Bottom Bar */}
       <nav
         aria-label="Mobile navigation"
         className="no-print pointer-events-none fixed inset-x-0 bottom-0 z-40 px-2 pt-1 pb-[max(0.45rem,env(safe-area-inset-bottom))] min-[375px]:px-3 sm:hidden"
       >
-        <div className="pointer-events-auto mx-auto grid max-w-md grid-cols-5 items-center gap-0.5 rounded-[22px] border border-[var(--glass-border)] bg-[var(--glass-strong)] px-1.5 py-1 shadow-[0_14px_34px_-12px_oklch(0_0_0/55%),inset_0_0.5px_0_oklch(1_0_0/12%)] backdrop-blur-2xl backdrop-saturate-150">
+        <div className="glass-strong pointer-events-auto mx-auto grid max-w-md grid-cols-5 items-center gap-0.5 rounded-2xl px-1.5 py-1 shadow-[var(--shadow-overlay)]">
           {MOBILE_TABS.map((tab) => {
             const Icon = tab.icon;
             const on =
@@ -904,31 +996,31 @@ function ShellInner({ children }: { children: ReactNode }) {
                 aria-current={on ? "page" : undefined}
                 onClick={handleBottomTabClick(tab.to)}
                 className={cn(
-                  "ios-tap relative flex min-h-[50px] shrink-0 flex-col items-center justify-center gap-1 rounded-[16px] px-1 py-1.5 transition-colors",
+                  "ios-tap relative flex min-h-[48px] shrink-0 flex-col items-center justify-center gap-1 rounded-xl px-1 py-1.5 transition-colors",
                   on
-                    ? "text-foreground"
+                    ? "text-primary"
                     : "text-muted-foreground hover:text-foreground",
                 )}
               >
                 {on && (
                   <m.span
                     layoutId="mobile-nav-active-pill"
-                    transition={{ type: "spring", stiffness: 520, damping: 38 }}
+                    transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}
                     aria-hidden="true"
-                    className="absolute inset-0 rounded-[16px] border border-border/75 bg-surface-2 shadow-[inset_0_0.5px_0_oklch(1_0_0/10%)]"
+                    className="absolute inset-0 rounded-xl bg-blue-tint"
                   />
                 )}
                 <Icon
                   className={cn(
-                    "relative z-10 h-[20px] w-[20px] shrink-0 transition-transform duration-150",
-                    on && "scale-[1.04] text-accent-red",
+                    "relative z-10 h-[20px] w-[20px] shrink-0",
+                    on && "text-primary",
                   )}
-                  strokeWidth={on ? 2.25 : 1.75}
+                  strokeWidth={on ? 2.2 : 1.75}
                 />
                 <span
                   className={cn(
-                    "relative z-10 max-w-full truncate text-[10px] leading-none tracking-[-0.01em]",
-                    on ? "font-semibold text-foreground" : "font-medium",
+                    "relative z-10 max-w-full truncate text-[10px] leading-none",
+                    on ? "font-semibold text-primary" : "font-medium",
                   )}
                 >
                   {tab.label}
@@ -944,40 +1036,54 @@ function ShellInner({ children }: { children: ReactNode }) {
         open={mobileControlsOpen}
         onClose={() => setMobileControlsOpen(false)}
         title="Display & Quick Controls"
-        subtitle="RothVan Studio"
+        subtitle="RothVan Ledger"
       >
         <div className="space-y-4">
-          {/* Dark / Light Mode */}
+          {/* Light / Dark / System Mode */}
           <div className="space-y-1.5">
             <p className="label-mono">Appearance</p>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={() => setTheme("light")}
+                aria-pressed={theme === "light"}
+                className={cn(
+                  "ios-tap inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors",
+                  theme === "light"
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-border bg-card text-foreground hover:bg-surface-sunken",
+                )}
+              >
+                <Sun className="h-3.5 w-3.5 shrink-0" />
+                Light mode
+              </button>
               <button
                 type="button"
                 onClick={() => setTheme("dark")}
-                aria-pressed={!light}
+                aria-pressed={theme === "dark"}
                 className={cn(
-                  "ios-tap inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl border px-3 text-sm font-semibold transition-colors",
-                  !light
+                  "ios-tap inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors",
+                  theme === "dark"
                     ? "border-primary bg-primary text-primary-foreground"
-                    : "border-border bg-card text-foreground hover:bg-surface-2",
+                    : "border-border bg-card text-foreground hover:bg-surface-sunken",
                 )}
               >
-                <Moon className="h-4 w-4" />
+                <Moon className="h-3.5 w-3.5 shrink-0" />
                 Dark mode
               </button>
               <button
                 type="button"
-                onClick={() => setTheme("light")}
-                aria-pressed={light}
+                onClick={() => setTheme("system")}
+                aria-pressed={theme === "system"}
                 className={cn(
-                  "ios-tap inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl border px-3 text-sm font-semibold transition-colors",
-                  light
+                  "ios-tap inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors",
+                  theme === "system"
                     ? "border-primary bg-primary text-primary-foreground"
-                    : "border-border bg-card text-foreground hover:bg-surface-2",
+                    : "border-border bg-card text-foreground hover:bg-surface-sunken",
                 )}
               >
-                <Sun className="h-4 w-4" />
-                Light mode
+                <Monitor className="h-3.5 w-3.5 shrink-0" />
+                System
               </button>
             </div>
           </div>
@@ -1042,9 +1148,9 @@ function ShellInner({ children }: { children: ReactNode }) {
                       : "Personal",
                   );
                 }}
-                className="ios-tap flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 text-sm font-semibold text-foreground hover:bg-surface-2"
+                className="ios-tap flex min-h-[48px] items-center justify-center gap-2 rounded-lg border border-border bg-card px-3 text-sm font-semibold text-foreground hover:bg-surface-sunken"
               >
-                <ScanLine className="h-4 w-4 text-accent-red" />
+                <ScanLine className="h-4 w-4 text-primary" />
                 Scan Receipt
               </button>
 
@@ -1053,10 +1159,10 @@ function ShellInner({ children }: { children: ReactNode }) {
                 onClick={togglePrivacyHidden}
                 aria-pressed={privacyHidden}
                 className={cn(
-                  "ios-tap flex min-h-[48px] items-center justify-center gap-2 rounded-xl border px-3 text-sm font-semibold transition-colors",
+                  "ios-tap flex min-h-[48px] items-center justify-center gap-2 rounded-lg border px-3 text-sm font-semibold transition-colors",
                   privacyHidden
-                    ? "border-accent-red/50 bg-accent-red/12 text-accent-red"
-                    : "border-border bg-card text-foreground hover:bg-surface-2",
+                    ? "border-primary/45 bg-blue-tint text-blue-strong"
+                    : "border-border bg-card text-foreground hover:bg-surface-sunken",
                 )}
               >
                 {privacyHidden ? (
@@ -1075,10 +1181,10 @@ function ShellInner({ children }: { children: ReactNode }) {
                 }}
                 aria-pressed={editingLayout}
                 className={cn(
-                  "ios-tap flex min-h-[48px] items-center justify-center gap-2 rounded-xl border px-3 text-sm font-semibold transition-colors",
+                  "ios-tap flex min-h-[48px] items-center justify-center gap-2 rounded-lg border px-3 text-sm font-semibold transition-colors",
                   editingLayout
-                    ? "border-accent-red/50 bg-accent-red/12 text-accent-red"
-                    : "border-border bg-card text-foreground hover:bg-surface-2",
+                    ? "border-primary/45 bg-blue-tint text-blue-strong"
+                    : "border-border bg-card text-foreground hover:bg-surface-sunken",
                 )}
               >
                 <LayoutGrid className="h-4 w-4" />
@@ -1088,7 +1194,7 @@ function ShellInner({ children }: { children: ReactNode }) {
               <Link
                 to="/settings"
                 onClick={() => setMobileControlsOpen(false)}
-                className="ios-tap flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 text-sm font-semibold text-foreground hover:bg-surface-2"
+                className="ios-tap flex min-h-[48px] items-center justify-center gap-2 rounded-lg border border-border bg-card px-3 text-sm font-semibold text-foreground hover:bg-surface-sunken"
               >
                 <Settings className="h-4 w-4 text-muted-foreground" />
                 Settings
@@ -1101,7 +1207,7 @@ function ShellInner({ children }: { children: ReactNode }) {
             to="/settings"
             hash="cloud-sync"
             onClick={() => setMobileControlsOpen(false)}
-            className="ios-tap flex min-h-[54px] items-center justify-between gap-3 rounded-2xl border border-border bg-muted/35 px-3.5 py-2.5"
+            className="ios-tap flex min-h-[54px] items-center justify-between gap-3 rounded-xl border border-border bg-surface-sunken px-3.5 py-2.5"
           >
             <div className="flex min-w-0 items-center gap-2.5">
               {cloudSession ? (
@@ -1125,7 +1231,7 @@ function ShellInner({ children }: { children: ReactNode }) {
             <RefreshCw
               className={cn(
                 "h-4 w-4 shrink-0 text-muted-foreground",
-                cloudSyncState.phase === "syncing" && "animate-spin text-accent-red",
+                cloudSyncState.phase === "syncing" && "animate-spin text-primary",
               )}
             />
           </Link>

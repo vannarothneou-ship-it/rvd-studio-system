@@ -122,6 +122,7 @@ function MorePage() {
   const lastBackupAt = useDB((d) => d.lastBackupAt);
   const openQuickAdd = useUIStore((s) => s.openQuickAdd);
   const theme = useUIStore((s) => s.theme);
+  const resolvedTheme = useUIStore((s) => s.resolvedTheme);
   const toggleTheme = useUIStore((s) => s.toggleTheme);
   const { openScanner } = useReceiptScanner();
   const [nudgeDismissed, setNudgeDismissed] = useState(() =>
@@ -248,62 +249,64 @@ function MorePage() {
           <button
             type="button"
             onClick={() => openQuickAdd("expense")}
-            className="ios-tap flex min-h-[84px] flex-col items-start gap-1 rounded-xl border border-border/80 bg-surface-2/40 p-3 text-left transition-colors hover:border-accent-red/50 hover:bg-surface-2"
+            className="ios-tap flex min-h-[84px] flex-col items-start gap-1 rounded-xl border border-border/80 bg-surface-2/40 p-3 text-left transition-colors hover:border-primary/45 hover:bg-surface-2"
           >
-            <Plus className="h-4 w-4 text-accent-red" />
+            <Plus className="h-4 w-4 text-primary" />
             <span className="text-xs font-semibold text-foreground">Smart Add</span>
             <span className="text-[0.7rem] text-muted-foreground">Log expense, income, or task</span>
           </button>
           <button
             type="button"
             onClick={() => openScanner("Personal")}
-            className="ios-tap flex min-h-[84px] flex-col items-start gap-1 rounded-xl border border-border/80 bg-surface-2/40 p-3 text-left transition-colors hover:border-accent-red/50 hover:bg-surface-2"
+            className="ios-tap flex min-h-[84px] flex-col items-start gap-1 rounded-xl border border-border/80 bg-surface-2/40 p-3 text-left transition-colors hover:border-primary/45 hover:bg-surface-2"
           >
-            <ScanLine className="h-4 w-4 text-accent-red" />
+            <ScanLine className="h-4 w-4 text-primary" />
             <span className="text-xs font-semibold text-foreground">Scan Receipt</span>
             <span className="text-[0.7rem] text-muted-foreground">Camera OCR to ledger</span>
           </button>
           <button
             type="button"
             onClick={toggleTheme}
-            className="ios-tap flex min-h-[84px] flex-col items-start gap-1 rounded-xl border border-border/80 bg-surface-2/40 p-3 text-left transition-colors hover:border-accent-red/50 hover:bg-surface-2"
+            className="ios-tap flex min-h-[84px] flex-col items-start gap-1 rounded-xl border border-border/80 bg-surface-2/40 p-3 text-left transition-colors hover:border-primary/45 hover:bg-surface-2"
           >
-            {theme === "light" ? (
-              <Moon className="h-4 w-4 text-accent-red" />
+            {resolvedTheme === "light" ? (
+              <Moon className="h-4 w-4 text-primary" />
             ) : (
-              <Sun className="h-4 w-4 text-accent-red" />
+              <Sun className="h-4 w-4 text-primary" />
             )}
             <span className="text-xs font-semibold text-foreground">
-              {theme === "light" ? "Dark Mode" : "Light Mode"}
+              {resolvedTheme === "light" ? "Dark Mode" : "Light Mode"}
             </span>
             <span className="text-[0.7rem] text-muted-foreground">
-              Currently {theme} theme
+              {theme === "system"
+                ? `System (${resolvedTheme})`
+                : `Currently ${theme} theme`}
             </span>
           </button>
           <button
             type="button"
             onClick={() => openQuickAdd("reminder")}
-            className="ios-tap flex min-h-[84px] flex-col items-start gap-1 rounded-xl border border-border/80 bg-surface-2/40 p-3 text-left transition-colors hover:border-accent-red/50 hover:bg-surface-2"
+            className="ios-tap flex min-h-[84px] flex-col items-start gap-1 rounded-xl border border-border/80 bg-surface-2/40 p-3 text-left transition-colors hover:border-primary/45 hover:bg-surface-2"
           >
-            <Activity className="h-4 w-4 text-accent-red" />
+            <Activity className="h-4 w-4 text-primary" />
             <span className="text-xs font-semibold text-foreground">Add Reminder</span>
             <span className="text-[0.7rem] text-muted-foreground">Bills, ODO, or client dates</span>
           </button>
           <button
             type="button"
             onClick={() => openQuickAdd("note")}
-            className="ios-tap flex min-h-[84px] flex-col items-start gap-1 rounded-xl border border-border/80 bg-surface-2/40 p-3 text-left transition-colors hover:border-accent-red/50 hover:bg-surface-2"
+            className="ios-tap flex min-h-[84px] flex-col items-start gap-1 rounded-xl border border-border/80 bg-surface-2/40 p-3 text-left transition-colors hover:border-primary/45 hover:bg-surface-2"
           >
-            <StickyNote className="h-4 w-4 text-accent-red" />
+            <StickyNote className="h-4 w-4 text-primary" />
             <span className="text-xs font-semibold text-foreground">Scratchpad Note</span>
             <span className="text-[0.7rem] text-muted-foreground">Save briefs &amp; quick ideas</span>
           </button>
           <Link
             to="/settings"
             hash="cloud-sync"
-            className="ios-tap flex min-h-[84px] flex-col items-start gap-1 rounded-xl border border-border/80 bg-surface-2/40 p-3 text-left transition-colors hover:border-accent-red/50 hover:bg-surface-2"
+            className="ios-tap flex min-h-[84px] flex-col items-start gap-1 rounded-xl border border-border/80 bg-surface-2/40 p-3 text-left transition-colors hover:border-primary/45 hover:bg-surface-2"
           >
-            <Download className="h-4 w-4 text-accent-red" />
+            <Download className="h-4 w-4 text-primary" />
             <span className="text-xs font-semibold text-foreground">Cloud &amp; Backup</span>
             <span className="text-[0.7rem] text-muted-foreground">Supabase sync &amp; JSON</span>
           </Link>
@@ -311,7 +314,7 @@ function MorePage() {
       </Glass>
 
       {backupStatus.needsBackupNudge && !nudgeDismissed && (
-        <Glass className="border-warning/40 bg-warning/8">
+        <Glass className="border-warning/35 bg-orange-tint">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 items-start gap-2.5">
               <Database className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
@@ -330,7 +333,7 @@ function MorePage() {
             <div className="flex shrink-0 items-center gap-2">
               <Link
                 to="/settings"
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-primary px-3 text-xs font-semibold text-primary-foreground"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground"
               >
                 <Download className="h-3.5 w-3.5" />
                 Back up
@@ -341,7 +344,7 @@ function MorePage() {
                   dismissBackupNudgeFor24h();
                   setNudgeDismissed(true);
                 }}
-                className="min-h-[38px] rounded-xl border border-border px-3 text-xs font-medium text-muted-foreground hover:text-foreground"
+                className="min-h-[40px] rounded-lg border border-border bg-card px-3 text-xs font-medium text-muted-foreground hover:text-foreground"
               >
                 Later
               </button>
@@ -361,9 +364,9 @@ function MorePage() {
               <Link
                 key={item.to}
                 to={item.to}
-                className="ios-tap flex min-h-[56px] items-center gap-3 rounded-2xl border border-border/80 bg-muted/30 p-3 transition-colors hover:border-primary/45 hover:bg-muted/60"
+                className="ios-tap flex min-h-[56px] items-center gap-3 rounded-xl border border-border/80 bg-muted/30 p-3 transition-colors hover:border-primary/45 hover:bg-muted/60"
               >
-                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-border bg-secondary text-primary">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-border bg-secondary text-primary">
                   <Icon className="h-4.5 w-4.5" />
                 </span>
                 <div className="min-w-0">

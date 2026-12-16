@@ -46,14 +46,14 @@ export {
 };
 
 const PIE_PALETTE = [
-  "var(--accent-red)", // Editorial Signal Red
-  "var(--foreground)", // Stark Charcoal / Paper Ink
-  "var(--positive)", // Deep Emerald
-  "var(--warning)", // Restrained Warm Gold
-  "oklch(0.54 0.14 24)", // Deep Vermilion
-  "oklch(0.55 0.01 260)", // Architectural Graphite
-  "oklch(0.68 0.09 162)", // Soft Sage Emerald
-  "oklch(0.66 0.03 78)", // Warm Stone
+  "var(--chart-1)", // Primary System Blue
+  "var(--chart-2)", // Expense / Secondary Red
+  "var(--chart-3)", // Profit / Net Green
+  "var(--chart-4)", // Neutral Gray
+  "var(--chart-5)", // Warning / Pending Orange
+  "var(--blue-strong)", // Deep Cobalt
+  "oklch(0.60 0.13 285)", // Supporting Indigo
+  "oklch(0.60 0.11 195)", // Supporting Teal
 ];
 
 export interface SparkPoint {
@@ -91,7 +91,7 @@ export function SparklineWithDates({
         mode="area"
         height={112}
         gradientId={gradientId}
-        primaryColor="var(--accent-red)"
+        primaryColor="var(--chart-1)"
         showZeroLine
         yAxisWidth={0}
         formatY={(v) => (privacyHidden ? "••••" : compactMoney(v))}
@@ -177,7 +177,7 @@ export function TrendChartCanvas({
           ? pVal >= 0
             ? "var(--positive)"
             : "var(--destructive)"
-          : "var(--accent-red)",
+          : "var(--chart-1)",
         primaryOpacity: isNetMetric ? 0.85 : 0.92,
       };
     },
@@ -192,8 +192,8 @@ export function TrendChartCanvas({
         mode={mode}
         height={height}
         gradientId={gradientId}
-        primaryColor={isNetMetric ? "var(--positive)" : "var(--accent-red)"}
-        secondaryColor="var(--foreground)"
+        primaryColor={isNetMetric ? "var(--positive)" : "var(--chart-1)"}
+        secondaryColor="var(--chart-4)"
         showSecondary={!hideSecondary}
         showZeroLine={isNetMetric}
         yAxisWidth={48}
@@ -228,7 +228,7 @@ export function TrendChartCanvas({
                           ? primaryVal >= 0
                             ? "var(--positive)"
                             : "var(--destructive)"
-                          : "var(--accent-red)",
+                          : "var(--chart-1)",
                       }}
                     />
                     {primaryName}
@@ -240,7 +240,7 @@ export function TrendChartCanvas({
                         ? primaryVal >= 0
                           ? "text-positive"
                           : "text-destructive"
-                        : "text-accent-red",
+                        : "text-primary",
                     )}
                   >
                     {privacyHidden
@@ -266,6 +266,38 @@ export function TrendChartCanvas({
           );
         }}
       />
+      <table className="sr-only">
+        <caption>
+          {primaryName}
+          {!hideSecondary ? ` and ${secondaryName}` : ""} trend data
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">Period</th>
+            <th scope="col">{primaryName}</th>
+            {!hideSecondary && <th scope="col">{secondaryName}</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {chartData.map((row, idx) => (
+            <tr key={`${row.label}-${idx}`}>
+              <td>{row.fullDate || row.label}</td>
+              <td>
+                {privacyHidden
+                  ? "Hidden"
+                  : money(numField(row, primaryKey), "USD", isNetMetric)}
+              </td>
+              {!hideSecondary && (
+                <td>
+                  {privacyHidden
+                    ? "Hidden"
+                    : money(numField(row, secondaryKey))}
+                </td>
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -698,8 +730,8 @@ export function PeriodBarPulseCard({
       return {
         label: entry.label,
         primary: val,
-        primaryColor: isPeak ? "var(--accent-red)" : "var(--muted-foreground)",
-        primaryOpacity: isPeak ? 1 : 0.32,
+        primaryColor: isPeak ? "var(--chart-1)" : "var(--chart-4)",
+        primaryOpacity: isPeak ? 1 : 0.42,
       };
     },
     [valueKey, peak],
@@ -750,6 +782,23 @@ export function PeriodBarPulseCard({
             );
           }}
         />
+        <table className="sr-only">
+          <caption>{title}</caption>
+          <thead>
+            <tr>
+              <th scope="col">Period</th>
+              <th scope="col">Amount</th>
+            </tr>
+          </thead>
+          <tbody>
+            {chartData.map((row, idx) => (
+              <tr key={`${row.label}-${idx}`}>
+                <td>{row.fullDate || row.label}</td>
+                <td>{privacyHidden ? "Hidden" : money(numField(row, valueKey))}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
     </Glass>
   );
@@ -916,7 +965,7 @@ export function CardSpendingChartCard({
         <div className="mb-3 flex flex-col gap-2.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2.5">
-              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-primary/30 bg-primary/12 text-primary">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-primary/25 bg-blue-tint text-primary">
                 <CreditCard className="h-4 w-4" />
               </span>
               <div className="min-w-0">

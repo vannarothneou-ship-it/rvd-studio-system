@@ -137,8 +137,8 @@ export function InvoiceDoc({
   const texts = docTexts(inv, s);
   if (kind === "Agreement") return <AgreementDoc inv={inv} db={db} />;
   const Kh = ({ k, e }: { k: string; e: string }) => (
-    <div className="leading-tight">
-      <div className="kh grey text-[8pt]">{k}</div>
+    <div className="leading-snug">
+      <div className="kh grey text-[8pt] leading-normal">{k}</div>
       <div className="text-[8.5pt] font-semibold">{e}</div>
     </div>
   );
@@ -146,8 +146,10 @@ export function InvoiceDoc({
     <>
       <div className="paper">
         <div className="flex items-start justify-between gap-6">
-          <h1 className="text-[24pt] font-extrabold leading-tight">
-            {kind === "Invoice" && <span className="kh">វិក្កយបត្រ / </span>}
+          <h1 className="text-[22pt] font-extrabold leading-snug tracking-tight">
+            {kind === "Invoice" && (
+              <span className="kh font-bold leading-normal">វិក្កយបត្រ / </span>
+            )}
             {kind}
           </h1>
           <div className="text-right text-[8pt] grey">
@@ -158,8 +160,8 @@ export function InvoiceDoc({
                 className="mb-1 ml-auto h-12 object-contain"
               />
             ) : (
-              <div className="mb-1 font-[Merriweather] text-[16pt] font-black text-[#2a2b2d]">
-                RothVan<span className="text-[#c99a2e]">.</span>
+              <div className="mb-1 text-[16pt] font-extrabold tracking-tight text-[#1D1D1F]">
+                RothVan<span className="text-[#007AFF]">.</span>
               </div>
             )}
             {s.phones && <div>{s.phones}</div>}
@@ -172,7 +174,7 @@ export function InvoiceDoc({
           <div>
             <div className="text-[8.5pt]">
               <span className="kh grey">ល.រ</span> / no.{" "}
-              <b className="text-[10pt]">{inv.no}</b>
+              <b className="font-num text-[10pt]">{inv.no}</b>
               {p ? <span className="ml-2 grey">· {p.code}</span> : null}
             </div>
             <div className="mt-3 grey text-[8pt]">To</div>
@@ -247,7 +249,9 @@ export function InvoiceDoc({
                 );
                 return (
                   <tr key={it.id} className="align-top border-b border-[#eee]">
-                    <td className="py-2.5">{String(i + 1).padStart(2, "0")}</td>
+                    <td className="font-num py-2.5">
+                      {String(i + 1).padStart(2, "0")}
+                    </td>
                     <td className="py-2.5 pr-3">
                       <b>{it.description || "—"}</b>
                       {it.scope.trim() && (
@@ -272,13 +276,13 @@ export function InvoiceDoc({
                       )}
                       <DocImageGrid images={itemImages} />
                     </td>
-                    <td className="py-2.5 text-center">{it.qty}</td>
+                    <td className="font-num py-2.5 text-center">{it.qty}</td>
                     {!delivery && (
                       <>
-                        <td className="py-2.5 text-right">
+                        <td className="font-num py-2.5 text-right">
                           {money(it.price, cur)}
                         </td>
-                        <td className="py-2.5 text-right font-semibold">
+                        <td className="font-num py-2.5 text-right font-semibold">
                           {money(lineTotal(it, cur), cur)}
                         </td>
                       </>
@@ -348,13 +352,13 @@ export function InvoiceDoc({
             <div className="w-[62mm] shrink-0 space-y-1">
               <div className="flex justify-between">
                 <span>Subtotal</span>
-                <span>{money(t.subtotal, cur)}</span>
+                <span className="font-num">{money(t.subtotal, cur)}</span>
               </div>
               <div className="flex justify-between">
                 {slots?.discountLabel ?? (
                   <span>Discount ({inv.discount || 0}%)</span>
                 )}
-                <span>
+                <span className="font-num">
                   {t.discountAmt
                     ? "−" + money(t.discountAmt, cur)
                     : money(0, cur)}
@@ -369,7 +373,7 @@ export function InvoiceDoc({
                     </span>
                   )}
                 </div>
-                <div className="text-[20pt] font-extrabold leading-tight">
+                <div className="font-num text-[20pt] font-extrabold leading-tight">
                   {money(t.total, cur)}
                 </div>
               </div>
@@ -379,13 +383,15 @@ export function InvoiceDoc({
                   <div className="mt-1 space-y-0.5 border-t border-[#ddd] pt-1.5 text-[8pt]">
                     {v.totalPaid > 0.005 && (
                       <>
-                        <div className="flex justify-between text-[#1f6b47]">
+                        <div className="flex justify-between text-[#248A3D]">
                           <span>Paid ({v.paidPct}%)</span>
-                          <b>−{money(v.totalPaid, cur)}</b>
+                          <b className="font-num">−{money(v.totalPaid, cur)}</b>
                         </div>
                         <div className="flex justify-between font-semibold">
                           <span>Remaining balance</span>
-                          <span>{money(v.remainingBalance, cur)}</span>
+                          <span className="font-num">
+                            {money(v.remainingBalance, cur)}
+                          </span>
                         </div>
                       </>
                     )}
@@ -405,11 +411,15 @@ export function InvoiceDoc({
                       <>
                         <div className="flex justify-between">
                           <span>50% deposit</span>
-                          <span>{money(split.deposit, cur)}</span>
+                          <span className="font-num">
+                            {money(split.deposit, cur)}
+                          </span>
                         </div>
                         <div className="flex justify-between">
                           <span>50% balance</span>
-                          <span>{money(split.balance, cur)}</span>
+                          <span className="font-num">
+                            {money(split.balance, cur)}
+                          </span>
                         </div>
                       </>
                     );
@@ -441,7 +451,7 @@ export function InvoiceDoc({
                             <b>{r.label}</b>
                             <div className="grey text-[8pt]">{r.detail}</div>
                           </div>
-                          <b className="shrink-0">{r.price}</b>
+                          <b className="font-num shrink-0">{r.price}</b>
                         </div>
                       ))}
                     </div>

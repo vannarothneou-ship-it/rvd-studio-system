@@ -12,6 +12,7 @@ import {
   EyeOff,
   Info,
   LogOut,
+  Monitor,
   Moon,
   Plus,
   RefreshCw,
@@ -196,6 +197,7 @@ function Page() {
     getCloudSyncState,
   );
   const theme = useUIStore((st) => st.theme);
+  const resolvedTheme = useUIStore((st) => st.resolvedTheme);
   const setTheme = useUIStore((st) => st.setTheme);
   const textScale = useUIStore((st) => st.textScale);
   const setTextScale = useUIStore((st) => st.setTextScale);
@@ -1596,8 +1598,8 @@ function Page() {
       >
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2.5">
-            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-primary/35 bg-primary/15 text-primary">
-              {theme === "light" ? (
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-primary/25 bg-blue-tint text-primary">
+              {resolvedTheme === "light" ? (
                 <Sun className="h-4 w-4" />
               ) : (
                 <Moon className="h-4 w-4" />
@@ -1614,41 +1616,55 @@ function Page() {
           </div>
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div className="space-y-1.5 rounded-2xl border border-border/75 bg-muted/25 p-3">
+          <div className="space-y-1.5 rounded-xl border border-border/75 bg-muted/25 p-3">
             <p className="label-mono">Color Theme</p>
-            <div className="grid grid-cols-2 gap-1.5">
-              <button
-                type="button"
-                onClick={() => setTheme("dark")}
-                aria-pressed={theme === "dark"}
-                className={cn(
-                  "ios-tap inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors",
-                  theme === "dark"
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : "border-border bg-card text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <Moon className="h-3.5 w-3.5" />
-                Dark
-              </button>
+            <div className="grid grid-cols-3 gap-1.5">
               <button
                 type="button"
                 onClick={() => setTheme("light")}
                 aria-pressed={theme === "light"}
                 className={cn(
-                  "ios-tap inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors",
+                  "ios-tap inline-flex min-h-[44px] items-center justify-center gap-1 rounded-lg border px-2 text-xs font-semibold transition-colors",
                   theme === "light"
                     ? "border-primary bg-primary text-primary-foreground"
                     : "border-border bg-card text-muted-foreground hover:text-foreground",
                 )}
               >
-                <Sun className="h-3.5 w-3.5" />
+                <Sun className="h-3.5 w-3.5 shrink-0" />
                 Light
+              </button>
+              <button
+                type="button"
+                onClick={() => setTheme("dark")}
+                aria-pressed={theme === "dark"}
+                className={cn(
+                  "ios-tap inline-flex min-h-[44px] items-center justify-center gap-1 rounded-lg border px-2 text-xs font-semibold transition-colors",
+                  theme === "dark"
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-border bg-card text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <Moon className="h-3.5 w-3.5 shrink-0" />
+                Dark
+              </button>
+              <button
+                type="button"
+                onClick={() => setTheme("system")}
+                aria-pressed={theme === "system"}
+                className={cn(
+                  "ios-tap inline-flex min-h-[44px] items-center justify-center gap-1 rounded-lg border px-2 text-xs font-semibold transition-colors",
+                  theme === "system"
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-border bg-card text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <Monitor className="h-3.5 w-3.5 shrink-0" />
+                Auto
               </button>
             </div>
           </div>
 
-          <div className="space-y-1.5 rounded-2xl border border-border/75 bg-muted/25 p-3">
+          <div className="space-y-1.5 rounded-xl border border-border/75 bg-muted/25 p-3">
             <p className="label-mono flex items-center gap-1">
               <Type className="h-3 w-3" />
               Text Size
@@ -1661,7 +1677,7 @@ function Page() {
                   onClick={() => setTextScale(scale)}
                   aria-pressed={textScale === scale}
                   className={cn(
-                    "ios-tap font-num inline-flex min-h-[44px] items-center justify-center rounded-xl border px-2 text-xs font-semibold transition-colors",
+                    "ios-tap font-num inline-flex min-h-[44px] items-center justify-center rounded-lg border px-2 text-xs font-semibold transition-colors",
                     textScale === scale
                       ? "border-primary bg-primary text-primary-foreground"
                       : "border-border bg-card text-muted-foreground hover:text-foreground",
@@ -1673,16 +1689,16 @@ function Page() {
             </div>
           </div>
 
-          <div className="space-y-1.5 rounded-2xl border border-border/75 bg-muted/25 p-3">
+          <div className="space-y-1.5 rounded-xl border border-border/75 bg-muted/25 p-3">
             <p className="label-mono">Balance Privacy</p>
             <button
               type="button"
               onClick={() => setPrivacyHidden(!privacyHidden)}
               aria-pressed={privacyHidden}
               className={cn(
-                "ios-tap inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border px-3 text-xs font-semibold transition-colors",
+                "ios-tap inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border px-3 text-xs font-semibold transition-colors",
                 privacyHidden
-                  ? "border-accent-red/50 bg-accent-red/15 text-accent-red"
+                  ? "border-primary/40 bg-blue-tint text-primary"
                   : "border-border bg-card text-foreground hover:bg-surface-2",
               )}
             >

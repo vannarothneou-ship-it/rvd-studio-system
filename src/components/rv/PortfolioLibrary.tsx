@@ -276,9 +276,9 @@ export function PortfolioLibrary() {
           {Array.from({ length: 8 }, (_, index) => <div key={index} className="aspect-[4/3] animate-pulse rounded-xl border border-border bg-muted/60" />)}
         </div>
       ) : assets.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border bg-card px-5 py-10">
+        <div className="rounded-xl border border-dashed border-border bg-card px-5 py-10">
           <div className="mx-auto max-w-lg text-center">
-            <FolderOpen className="mx-auto h-8 w-8 text-accent-red" />
+            <FolderOpen className="mx-auto h-8 w-8 text-primary" />
             <h2 className="mt-3 font-display text-base font-semibold text-foreground">
               Your Cloud Library is ready
             </h2>
@@ -289,7 +289,7 @@ export function PortfolioLibrary() {
           </div>
           <div className="mx-auto mt-6 grid max-w-2xl gap-3 sm:grid-cols-3">
             <div className="rounded-xl border border-border/70 bg-surface-2/50 p-3 text-left">
-              <p className="font-num text-[0.68rem] font-bold text-accent-red">
+              <p className="font-num text-[0.68rem] font-bold text-primary">
                 01 · CONNECT
               </p>
               <p className="mt-1 text-xs font-semibold text-foreground">
@@ -300,7 +300,7 @@ export function PortfolioLibrary() {
               </p>
             </div>
             <div className="rounded-xl border border-border/70 bg-surface-2/50 p-3 text-left">
-              <p className="font-num text-[0.68rem] font-bold text-accent-red">
+              <p className="font-num text-[0.68rem] font-bold text-primary">
                 02 · UPLOAD
               </p>
               <p className="mt-1 text-xs font-semibold text-foreground">
@@ -311,7 +311,7 @@ export function PortfolioLibrary() {
               </p>
             </div>
             <div className="rounded-xl border border-border/70 bg-surface-2/50 p-3 text-left">
-              <p className="font-num text-[0.68rem] font-bold text-accent-red">
+              <p className="font-num text-[0.68rem] font-bold text-primary">
                 03 · CURATE
               </p>
               <p className="mt-1 text-xs font-semibold text-foreground">
@@ -456,7 +456,7 @@ function AssetDetails({
           </div>
           <label className="block space-y-1"><span className="text-xs font-medium">Publication status</span><select className="field h-10 w-full" value={publicationStatus} onChange={(event) => setPublicationStatus(event.target.value as typeof publicationStatus)}><option value="draft">Draft</option><option value="published">Published</option><option value="archived">Archived</option></select></label>
           <label className="flex items-center gap-2 rounded-lg border border-border px-3 py-2.5 text-sm"><input type="checkbox" checked={featured} onChange={(event) => setFeatured(event.target.checked)} className="h-4 w-4 accent-primary" /><Star className="h-4 w-4" />Feature this asset</label>
-          {permissionStatus !== "approved" && visibility !== "private" && <p className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-2.5 text-xs text-muted-foreground">This asset is marked for sharing, but permission is not approved. Confirm usage rights before publishing or sharing with clients.</p>}
+          {permissionStatus !== "approved" && visibility !== "private" && <p className="rounded-lg border border-warning/35 bg-orange-tint p-2.5 text-xs text-warning">This asset is marked for sharing, but permission is not approved. Confirm usage rights before publishing or sharing with clients.</p>}
           <div className="flex justify-end gap-2 border-t border-border pt-3">
             <Btn type="button" onClick={onClose}>Close</Btn>
             <Btn type="button" variant="gold" onClick={() => void submit()} disabled={saving || !title.trim()}>{saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Check className="mr-2 h-4 w-4" />}Save details</Btn>

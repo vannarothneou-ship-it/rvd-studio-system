@@ -1373,9 +1373,9 @@ export function ReceiptScannerDrawer({
 
           {/* Blurry Image Retake Request (never guesses digits) */}
           {blurryRetake && !scanning && !record && (
-            <div className="space-y-3 rounded-2xl border border-amber-500/45 bg-amber-500/12 p-4">
+            <div className="space-y-3 rounded-xl border border-warning/40 bg-orange-tint p-4">
               {previewUrl && (
-                <div className="overflow-hidden rounded-xl border border-amber-500/35 bg-black/45">
+                <div className="overflow-hidden rounded-lg border border-warning/35 bg-black/45">
                   <img
                     src={previewUrl}
                     alt="Blurry receipt preview"
@@ -1384,7 +1384,7 @@ export function ReceiptScannerDrawer({
                 </div>
               )}
               <div className="flex items-start gap-2.5">
-                <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-400" />
+                <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-warning" />
                 <div className="space-y-1">
                   <p className="text-sm font-bold text-foreground">
                     Blurry image — please retake
@@ -1413,7 +1413,7 @@ export function ReceiptScannerDrawer({
                   Choose Photo
                 </Btn>
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-amber-500/25 pt-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-warning/25 pt-2.5">
                 <button
                   type="button"
                   onClick={openManualExpense}
@@ -1501,9 +1501,9 @@ export function ReceiptScannerDrawer({
               <div className="min-w-0 space-y-3">
                 {/* Ambiguity / Missing Amount Gate */}
                 {needsAmbiguityCheck && (
-                  <div className="space-y-2 rounded-2xl border border-amber-500/45 bg-amber-500/12 p-3 text-xs">
+                  <div className="space-y-2 rounded-xl border border-warning/40 bg-orange-tint p-3 text-xs">
                     <div className="flex items-start gap-2">
-                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
                       <div className="space-y-1">
                         <p className="font-semibold text-foreground">
                           Manual verification required
@@ -1515,7 +1515,7 @@ export function ReceiptScannerDrawer({
                       </div>
                     </div>
                     {record.amount > 0 && record.ambiguous && (
-                      <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-amber-500/30 bg-background/60 px-2.5 py-2 font-medium text-foreground">
+                      <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-warning/35 bg-card/80 px-2.5 py-2 font-medium text-foreground">
                         <input
                           type="checkbox"
                           checked={ambiguityConfirmed}
@@ -1572,10 +1572,10 @@ export function ReceiptScannerDrawer({
                             className={cn(
                               "rounded-md px-1.5 py-0.5 text-[0.62rem] font-semibold",
                               record.confidence === "high"
-                                ? "bg-positive/18 text-positive"
+                                ? "bg-green-tint text-positive"
                                 : record.confidence === "medium"
-                                  ? "bg-amber-500/18 text-amber-400"
-                                  : "bg-destructive/18 text-destructive",
+                                  ? "bg-orange-tint text-warning"
+                                  : "bg-red-tint text-destructive",
                             )}
                           >
                             {record.confidence} conf.
@@ -1655,7 +1655,7 @@ export function ReceiptScannerDrawer({
                             className={cn(
                               "font-num rounded-md px-2 py-0.5",
                               lowConfSet.has("tax")
-                                ? "border border-amber-500/50 bg-amber-500/15 text-amber-300"
+                                ? "border border-warning/45 bg-orange-tint text-warning"
                                 : "bg-background/50 text-muted-foreground",
                             )}
                           >
@@ -1936,8 +1936,8 @@ export function ReceiptScannerDrawer({
 
                 {/* Low-confidence / Validation highlights notice */}
                 {lowConfSet.size > 0 && !record.saved && (
-                  <div className="flex items-start gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-foreground">
-                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+                  <div className="flex items-start gap-2 rounded-xl border border-warning/40 bg-orange-tint px-3 py-2 text-xs text-foreground">
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
                     <div className="space-y-0.5">
                       <p className="font-semibold">
                         Check highlighted fields (
@@ -1955,14 +1955,14 @@ export function ReceiptScannerDrawer({
 
                 {/* Full Editable Field Review with low-confidence highlighting */}
                 {(editing || !record.saved) && (
-                  <div className="grid grid-cols-2 gap-2.5 rounded-2xl border border-border bg-muted/35 p-3">
+                  <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-border bg-muted/35 p-3">
                     <F
                       label={
                         lowConfSet.has("amount") ? "Amount · Check" : "Amount"
                       }
                       className={cn(
                         "col-span-1",
-                        lowConfSet.has("amount") && "text-amber-400",
+                        lowConfSet.has("amount") && "text-warning",
                       )}
                     >
                       <input
@@ -1976,7 +1976,7 @@ export function ReceiptScannerDrawer({
                         className={cn(
                           "field font-num text-base sm:text-sm",
                           lowConfSet.has("amount") &&
-                            "border-amber-500/75 bg-amber-500/10 ring-1 ring-amber-500/35",
+                            "border-warning/75 bg-orange-tint ring-1 ring-warning/35",
                         )}
                         value={record.amount || ""}
                         onChange={(e) =>
@@ -1992,7 +1992,7 @@ export function ReceiptScannerDrawer({
                       }
                       className={cn(
                         "col-span-1",
-                        lowConfSet.has("currency") && "text-amber-400",
+                        lowConfSet.has("currency") && "text-warning",
                       )}
                     >
                       <div
@@ -2000,9 +2000,9 @@ export function ReceiptScannerDrawer({
                           lowConfSet.has("currency") ? "true" : undefined
                         }
                         className={cn(
-                          "flex gap-1.5 rounded-xl pt-0.5",
+                          "flex gap-1.5 rounded-lg pt-0.5",
                           lowConfSet.has("currency") &&
-                            "ring-1 ring-amber-500/50 p-0.5",
+                            "ring-1 ring-warning/50 p-0.5",
                         )}
                       >
                         {(["USD", "KHR"] as Currency[]).map((cur) => (
@@ -2011,7 +2011,7 @@ export function ReceiptScannerDrawer({
                             type="button"
                             onClick={() => updateRecord({ currency: cur })}
                             className={cn(
-                              "font-num min-h-[42px] flex-1 rounded-xl border text-xs font-semibold transition-colors",
+                              "font-num min-h-[42px] flex-1 rounded-lg border text-xs font-semibold transition-colors",
                               record.currency === cur
                                 ? "border-primary bg-primary text-primary-foreground"
                                 : "border-border bg-card/50 text-muted-foreground hover:text-foreground",
@@ -2026,7 +2026,7 @@ export function ReceiptScannerDrawer({
                       label={lowConfSet.has("date") ? "Date · Check" : "Date"}
                       className={cn(
                         "col-span-1",
-                        lowConfSet.has("date") && "text-amber-400",
+                        lowConfSet.has("date") && "text-warning",
                       )}
                     >
                       <input
@@ -2038,7 +2038,7 @@ export function ReceiptScannerDrawer({
                         className={cn(
                           "field font-num text-base sm:text-sm",
                           lowConfSet.has("date") &&
-                            "border-amber-500/75 bg-amber-500/10 ring-1 ring-amber-500/35",
+                            "border-warning/75 bg-orange-tint ring-1 ring-warning/35",
                         )}
                         value={record.date}
                         onChange={(e) => updateRecord({ date: e.target.value })}
@@ -2052,7 +2052,7 @@ export function ReceiptScannerDrawer({
                       }
                       className={cn(
                         "col-span-1",
-                        lowConfSet.has("merchant") && "text-amber-400",
+                        lowConfSet.has("merchant") && "text-warning",
                       )}
                     >
                       <input
@@ -2063,7 +2063,7 @@ export function ReceiptScannerDrawer({
                         className={cn(
                           "field text-base sm:text-sm",
                           lowConfSet.has("merchant") &&
-                            "border-amber-500/75 bg-amber-500/10 ring-1 ring-amber-500/35",
+                            "border-warning/75 bg-orange-tint ring-1 ring-warning/35",
                         )}
                         value={record.merchantOrPayer}
                         onChange={(e) =>

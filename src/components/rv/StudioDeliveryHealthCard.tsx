@@ -158,7 +158,7 @@ export function StudioDeliveryHealthCard({
           </div>
           <div>
             <span className="label-mono block">Streak</span>
-            <span className="font-num inline-flex items-center gap-1 text-sm font-bold text-accent-red">
+            <span className="font-num inline-flex items-center gap-1 text-sm font-semibold text-primary">
               <Flame className="h-3.5 w-3.5" />
               {analytics.activeWeeks}w
             </span>
@@ -167,7 +167,7 @@ export function StudioDeliveryHealthCard({
       </div>
 
       {/* Dot-matrix heatmap */}
-      <div className="rounded-xl border border-border/70 bg-surface-2/40 p-3">
+      <div className="rounded-xl border border-border bg-surface-sunken p-3">
         <div className="mb-2 flex items-center justify-between text-[0.72rem]">
           <span className="font-num font-semibold text-foreground">
             {analytics.totalEvents}{" "}
@@ -175,13 +175,13 @@ export function StudioDeliveryHealthCard({
               studio milestones
             </span>
           </span>
-          <div className="flex items-center gap-1 text-[0.65rem] text-muted-foreground">
+          <div className="flex items-center gap-1 text-[0.68rem] text-muted-foreground">
             <span>Less</span>
-            <span className="h-2.5 w-2.5 rounded-full bg-border/80" />
-            <span className="h-2.5 w-2.5 rounded-full bg-accent-red/25" />
-            <span className="h-2.5 w-2.5 rounded-full bg-accent-red/50" />
-            <span className="h-2.5 w-2.5 rounded-full bg-accent-red/75" />
-            <span className="h-2.5 w-2.5 rounded-full bg-accent-red" />
+            <span className="h-2.5 w-2.5 rounded-sm bg-border" />
+            <span className="h-2.5 w-2.5 rounded-sm bg-primary/25" />
+            <span className="h-2.5 w-2.5 rounded-sm bg-primary/50" />
+            <span className="h-2.5 w-2.5 rounded-sm bg-primary/75" />
+            <span className="h-2.5 w-2.5 rounded-sm bg-primary" />
             <span>More</span>
           </div>
         </div>
@@ -201,12 +201,12 @@ export function StudioDeliveryHealthCard({
                   key={cell.date}
                   title={`${cell.date}: ${cell.count} ${cell.count === 1 ? "milestone" : "milestones"}`}
                   className={cn(
-                    "h-2.5 w-2.5 rounded-full transition-transform hover:scale-125 sm:h-3 sm:w-3",
-                    cell.level === 0 && "bg-border/70",
-                    cell.level === 1 && "bg-accent-red/28",
-                    cell.level === 2 && "bg-accent-red/52",
-                    cell.level === 3 && "bg-accent-red/78",
-                    cell.level === 4 && "bg-accent-red",
+                    "h-2.5 w-2.5 rounded-sm transition-transform hover:scale-115 sm:h-3 sm:w-3",
+                    cell.level === 0 && "bg-border/80",
+                    cell.level === 1 && "bg-primary/25",
+                    cell.level === 2 && "bg-primary/50",
+                    cell.level === 3 && "bg-primary/75",
+                    cell.level === 4 && "bg-primary",
                   )}
                 />
               ))}
@@ -216,28 +216,28 @@ export function StudioDeliveryHealthCard({
       </div>
 
       {/* Delivery health mini-table */}
-      <div className="divide-y divide-border/65 text-xs">
+      <div className="divide-y divide-border text-xs">
         <div className="flex items-center justify-between py-2">
           <div className="flex items-center gap-2">
             <CheckCircle2 className="h-3.5 w-3.5 text-positive" />
             <span className="font-medium text-foreground">On-time delivery</span>
-            <span className="text-[0.7rem] text-muted-foreground">
+            <span className="text-[0.72rem] text-muted-foreground">
               {analytics.deliveredCount} delivered
             </span>
           </div>
-          <span className="font-num font-bold text-positive">
+          <span className="font-num font-semibold text-positive">
             {analytics.onTimePct}%
           </span>
         </div>
 
         <div className="flex items-center justify-between py-2">
           <div className="flex items-center gap-2">
-            <Clock className="h-3.5 w-3.5 text-accent-red" />
+            <Clock className="h-3.5 w-3.5 text-primary" />
             <span className="font-medium text-foreground">In production</span>
           </div>
           <Link
             to="/projects"
-            className="font-num inline-flex items-center gap-1 font-semibold text-foreground hover:text-accent-red"
+            className="font-num inline-flex items-center gap-1 font-medium text-primary hover:underline"
           >
             {analytics.inProduction} active
             <ArrowRight className="h-3 w-3" />

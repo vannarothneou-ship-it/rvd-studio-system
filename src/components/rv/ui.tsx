@@ -134,7 +134,7 @@ export function SlidingTabs<T extends string>({
   return (
     <div
       className={cn(
-        "no-scrollbar max-w-full flex-nowrap items-center gap-0.5 overflow-x-auto rounded-full border border-border bg-background/85 p-0.5",
+        "no-scrollbar max-w-full flex-nowrap items-center gap-0.5 overflow-x-auto rounded-lg border border-border bg-surface-sunken p-0.5",
         stretch ? "flex w-full" : "inline-flex",
         size === "xs" ? "text-[0.75rem]" : "text-[0.8125rem]",
         className,
@@ -155,15 +155,15 @@ export function SlidingTabs<T extends string>({
             aria-pressed={active}
             title={hideLabel ? undefined : opt.label}
             className={cn(
-              "relative inline-flex min-h-[40px] shrink-0 items-center justify-center whitespace-nowrap rounded-full font-medium tracking-[-0.01em] transition-colors duration-150 active:scale-[0.97] sm:min-h-0",
+              "relative inline-flex min-h-[38px] shrink-0 items-center justify-center whitespace-nowrap rounded-md font-medium transition-colors duration-150 sm:min-h-[32px]",
               stretch && "flex-1",
               hideLabel
                 ? size === "xs"
                   ? "px-2.5 py-1.5"
                   : "px-3 py-1.5"
                 : size === "xs"
-                  ? "px-3 py-1.5"
-                  : "px-3.5 py-2",
+                  ? "px-2.5 py-1.5"
+                  : "px-3 py-1.5",
               active
                 ? tone === "invert"
                   ? "text-primary-foreground"
@@ -174,13 +174,13 @@ export function SlidingTabs<T extends string>({
             {active && (
               <m.span
                 layoutId={`rv-tab-pill-${groupId}`}
-                transition={{ type: "spring", stiffness: 500, damping: 36 }}
+                transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}
                 aria-hidden="true"
                 className={cn(
-                  "absolute inset-0 rounded-full",
+                  "absolute inset-0 rounded-md",
                   tone === "invert"
-                    ? "bg-primary shadow-xs"
-                    : "border border-border/80 bg-surface-2 shadow-[inset_0_0.5px_0_oklch(1_0_0/10%)]",
+                    ? "bg-primary"
+                    : "border border-border/80 bg-card",
                 )}
               />
             )}
@@ -222,7 +222,7 @@ export function Glass({
   return (
     <section
       className={cn(
-        "glass rise p-4 transition-[border-color,background-color] duration-200 sm:p-5",
+        "glass rise p-4 transition-[border-color,background-color] duration-150 sm:p-5",
         className,
       )}
     >
@@ -244,7 +244,7 @@ export function PageHeader({
   return (
     <header className="rise mb-4 flex flex-col gap-2.5 sm:mb-5 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
       <div className="min-w-0">
-        <h1 className="font-display-poster truncate font-display text-2xl font-semibold tracking-[-0.035em] text-foreground sm:text-[2.1rem]">
+        <h1 className="truncate font-display text-xl font-semibold tracking-[-0.02em] text-foreground sm:text-2xl">
           {title}
         </h1>
         {subtitle && (
@@ -273,13 +273,13 @@ export function Btn({
     <button
       {...p}
       className={cn(
-        "ios-tap inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full px-4 py-2.5 text-[0.875rem] font-medium leading-none tracking-[-0.01em] transition-[transform,background-color,border-color,color,opacity] duration-150 disabled:opacity-50 sm:min-h-[38px]",
+        "ios-tap inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-4 py-2 text-[0.875rem] font-medium leading-none transition-[transform,background-color,border-color,color,opacity] duration-150 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[40px]",
         variant === "gold" &&
-          "bg-primary text-primary-foreground shadow-xs hover:bg-[var(--primary-hover,var(--primary))]",
+          "bg-primary text-primary-foreground hover:bg-[var(--primary-hover,var(--primary))]",
         variant === "ghost" &&
-          "border border-border bg-card text-foreground hover:bg-surface-2",
+          "border border-border bg-card text-foreground hover:bg-surface-sunken",
         variant === "danger" &&
-          "border border-destructive/40 bg-destructive/10 text-destructive hover:bg-destructive/18",
+          "border border-destructive/35 bg-red-tint text-destructive hover:bg-destructive/15",
         className,
       )}
     />
@@ -404,12 +404,12 @@ export function Modal({
         )}
       >
         <div className="mb-4 flex items-center justify-between gap-2 border-b border-border pb-3">
-          <h2 id={titleId} className="font-display text-lg font-semibold tracking-[-0.03em] sm:text-xl">
+          <h2 id={titleId} className="font-display text-base font-semibold tracking-[-0.015em] sm:text-lg">
             {title}
           </h2>
           <button
             onClick={onClose}
-            className="grid h-11 w-11 place-items-center rounded-full bg-card text-muted-foreground hover:bg-surface-2 hover:text-foreground sm:h-9 sm:w-9"
+            className="grid h-10 w-10 place-items-center rounded-lg bg-surface-sunken text-muted-foreground transition-colors hover:text-foreground sm:h-9 sm:w-9"
             aria-label="Close"
           >
             <X className="h-4 w-4" />
@@ -535,17 +535,17 @@ export function BottomSheet({
                   onClose();
                 }
               }}
-              className="relative z-10 flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-3xl border border-[var(--glass-border)] bg-popover shadow-2xl sm:max-w-lg sm:rounded-2xl"
+              className="relative z-10 flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[20px] border border-border bg-popover shadow-[var(--shadow-overlay)] sm:max-w-lg sm:rounded-2xl"
             >
-              <div className="mx-auto mt-2.5 h-1.5 w-11 shrink-0 touch-none rounded-full bg-border sm:hidden" />
-              <div className="flex items-center justify-between gap-2 border-b border-border/70 px-4 py-3 sm:px-5">
+              <div className="mx-auto mt-2.5 h-1 w-10 shrink-0 touch-none rounded-full bg-border-strong sm:hidden" />
+              <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3 sm:px-5">
                 <div className="min-w-0">
                   {subtitle ? (
                     <span className="label-mono block truncate">
                       {subtitle}
                     </span>
                   ) : null}
-                  <h2 className="truncate font-display text-lg font-bold tracking-tight text-foreground">
+                  <h2 className="truncate font-display text-base font-semibold tracking-[-0.015em] text-foreground sm:text-lg">
                     {title}
                   </h2>
                 </div>
@@ -555,7 +555,7 @@ export function BottomSheet({
                     type="button"
                     onClick={onClose}
                     aria-label="Close"
-                    className="grid h-11 w-11 place-items-center rounded-full bg-card text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground sm:h-9 sm:w-9"
+                    className="grid h-10 w-10 place-items-center rounded-lg bg-surface-sunken text-muted-foreground transition-colors hover:text-foreground sm:h-9 sm:w-9"
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -666,7 +666,7 @@ export function SlideDrawer({
                     type="button"
                     onClick={onClose}
                     aria-label="Close"
-                    className="hidden h-9 w-9 shrink-0 place-items-center rounded-full bg-card text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground sm:grid"
+                    className="hidden h-9 w-9 shrink-0 place-items-center rounded-lg bg-surface-sunken text-muted-foreground transition-colors hover:text-foreground sm:grid"
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -982,52 +982,50 @@ export function Sel({
 }
 
 const tone: Record<string, string> = {
-  Paid: "border-positive/30 bg-positive/15 text-positive",
-  Partial: "border-accent-blue/35 bg-accent-blue/15 text-accent-blue",
-  Sent: "border-border bg-secondary text-foreground",
-  Draft: "border-border bg-muted text-muted-foreground",
-  Overdue: "border-destructive/35 bg-destructive/15 text-destructive",
-  Active: "border-positive/30 bg-positive/15 text-positive",
-  Lead: "border-accent-blue/35 bg-accent-blue/15 text-accent-blue",
-  Quoted: "border-accent-blue/35 bg-accent-blue/15 text-accent-blue",
-  Delivered: "border-positive/30 bg-positive/15 text-positive",
-  Closed: "border-positive/30 bg-positive/18 text-positive",
-  "In production": "border-accent-blue/35 bg-accent-blue/15 text-accent-blue",
-  "On hold": "border-warning/35 bg-warning/15 text-warning",
-  Accepted: "border-positive/30 bg-positive/15 text-positive",
-  Signed: "border-positive/30 bg-positive/15 text-positive",
-  Received: "border-positive/30 bg-positive/15 text-positive",
-  Declined: "border-destructive/35 bg-destructive/15 text-destructive",
-  Expired: "border-destructive/35 bg-destructive/15 text-destructive",
-  Lost: "border-destructive/35 bg-destructive/15 text-destructive",
-  Healthy: "border-positive/30 bg-positive/15 text-positive",
-  "At risk": "border-warning/35 bg-warning/15 text-warning",
-  Delayed: "border-destructive/35 bg-destructive/15 text-destructive",
-  Request: "border-border bg-muted text-muted-foreground",
-  Design: "border-accent-blue/35 bg-accent-blue/15 text-accent-blue",
-  Review: "border-warning/35 bg-warning/15 text-warning",
-  Approved: "border-positive/30 bg-positive/15 text-positive",
-  Production: "border-accent-blue/40 bg-accent-blue/20 text-accent-blue",
-  Current: "border-accent-blue/35 bg-accent-blue/15 text-accent-blue",
-  "In review": "border-warning/35 bg-warning/15 text-warning",
-  Completed: "border-positive/30 bg-positive/15 text-positive",
-  Backlog: "border-border bg-muted text-muted-foreground",
-  Unpaid: "border-border bg-muted text-muted-foreground",
-  "Pay Upon Completion":
-    "border-accent-blue/40 bg-accent-blue/15 text-accent-blue",
-  "Pay After Completion":
-    "border-accent-blue/40 bg-accent-blue/15 text-accent-blue",
+  Paid: "border-green-soft/60 bg-green-tint text-positive",
+  Partial: "border-blue-soft/60 bg-blue-tint text-blue-strong",
+  Sent: "border-border bg-surface-sunken text-foreground",
+  Draft: "border-border bg-gray-tint text-muted-foreground",
+  Overdue: "border-red-soft/60 bg-red-tint text-destructive",
+  Active: "border-green-soft/60 bg-green-tint text-positive",
+  Lead: "border-blue-soft/60 bg-blue-tint text-blue-strong",
+  Quoted: "border-blue-soft/60 bg-blue-tint text-blue-strong",
+  Delivered: "border-green-soft/60 bg-green-tint text-positive",
+  Closed: "border-green-soft/60 bg-green-tint text-positive",
+  "In production": "border-blue-soft/60 bg-blue-tint text-blue-strong",
+  "On hold": "border-orange/35 bg-orange-tint text-warning",
+  Accepted: "border-green-soft/60 bg-green-tint text-positive",
+  Signed: "border-green-soft/60 bg-green-tint text-positive",
+  Received: "border-green-soft/60 bg-green-tint text-positive",
+  Declined: "border-red-soft/60 bg-red-tint text-destructive",
+  Expired: "border-red-soft/60 bg-red-tint text-destructive",
+  Lost: "border-red-soft/60 bg-red-tint text-destructive",
+  Healthy: "border-green-soft/60 bg-green-tint text-positive",
+  "At risk": "border-orange/35 bg-orange-tint text-warning",
+  Delayed: "border-red-soft/60 bg-red-tint text-destructive",
+  Request: "border-border bg-gray-tint text-muted-foreground",
+  Design: "border-blue-soft/60 bg-blue-tint text-blue-strong",
+  Review: "border-orange/35 bg-orange-tint text-warning",
+  Approved: "border-green-soft/60 bg-green-tint text-positive",
+  Production: "border-blue-soft/60 bg-blue-tint text-blue-strong",
+  Current: "border-blue-soft/60 bg-blue-tint text-blue-strong",
+  "In review": "border-orange/35 bg-orange-tint text-warning",
+  Completed: "border-green-soft/60 bg-green-tint text-positive",
+  Backlog: "border-border bg-gray-tint text-muted-foreground",
+  Unpaid: "border-border bg-gray-tint text-muted-foreground",
+  "Pay Upon Completion": "border-blue-soft/60 bg-blue-tint text-blue-strong",
+  "Pay After Completion": "border-blue-soft/60 bg-blue-tint text-blue-strong",
 };
 export function Pill({ s }: { s: string }) {
   const resolvedTone =
     tone[s] ??
     (s.startsWith("Partially Paid")
-      ? "border-accent-blue/40 bg-accent-blue/15 text-accent-blue"
-      : "border-border bg-secondary text-muted-foreground");
+      ? "border-blue-soft/60 bg-blue-tint text-blue-strong"
+      : "border-border bg-surface-sunken text-muted-foreground");
   return (
     <span
       className={cn(
-        "font-num inline-flex shrink-0 items-center whitespace-nowrap rounded-md border px-2 py-0.5 text-[0.68rem] font-medium tracking-wide",
+        "font-num inline-flex shrink-0 items-center whitespace-nowrap rounded-md border px-2 py-0.5 text-[0.7rem] font-medium",
         resolvedTone,
       )}
     >
@@ -1070,14 +1068,14 @@ export function Stat({
         <p
           className={cn(
             "label-mono flex items-center gap-1 truncate",
-            invert && "text-white/75",
+            invert && "text-foreground/75",
           )}
         >
           {Icon && (
             <Icon
               className={cn(
-                "h-3 w-3 shrink-0",
-                invert ? "text-white/80" : "text-accent-red/85",
+                "h-3.5 w-3.5 shrink-0",
+                invert ? "text-primary" : "text-primary/85",
               )}
             />
           )}
@@ -1086,12 +1084,12 @@ export function Stat({
         {delta && (
           <span
             className={cn(
-              "font-num shrink-0 rounded-full border px-1.5 py-0.5 text-[0.65rem] font-semibold leading-none",
+              "font-num shrink-0 rounded-md border px-1.5 py-0.5 text-[0.68rem] font-medium leading-none",
               t === "pos"
-                ? "border-positive/30 bg-positive/12 text-positive"
+                ? "border-green-soft/60 bg-green-tint text-positive"
                 : t === "neg"
-                  ? "border-destructive/30 bg-destructive/12 text-destructive"
-                  : "border-border bg-surface-2 text-muted-foreground",
+                  ? "border-red-soft/60 bg-red-tint text-destructive"
+                  : "border-border bg-surface-sunken text-muted-foreground",
             )}
           >
             {delta}
@@ -1100,17 +1098,10 @@ export function Stat({
       </div>
       <p
         className={cn(
-          "font-num truncate text-base font-bold leading-tight sm:text-lg",
-          invert
-            ? t === "pos"
-              ? "text-emerald-200"
-              : t === "neg"
-                ? "text-rose-200"
-                : "text-white"
-            : cn(
-                t === "pos" && "text-positive",
-                t === "neg" && "text-destructive",
-              ),
+          "font-num truncate text-base font-semibold leading-tight sm:text-lg",
+          t === "pos" && "text-positive",
+          t === "neg" && "text-destructive",
+          !t && "text-foreground",
         )}
       >
         {value}

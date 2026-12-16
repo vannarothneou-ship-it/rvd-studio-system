@@ -190,7 +190,7 @@ export function PortfolioMigrationPanel({ db }: { db: DB }) {
               <StatusLine label="Cloud storage" value={cloudReady ? "Connected" : "Not configured / sign-in required"} good={cloudReady === true} />
             </div>
             {(inventory.orphanMediaBlobIds.length > 0 || inventory.missingMediaBlobIds.length > 0 || inventory.unreadableMediaBlobIds.length > 0) && (
-              <p className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-amber-700 dark:text-amber-300">
+              <p className="mt-3 rounded-lg border border-warning/35 bg-orange-tint p-3 text-xs text-warning">
                 Some source records need review. Orphaned blobs are reported but deliberately excluded from automatic migration; missing or unreadable references are not silently skipped.
               </p>
             )}
@@ -266,7 +266,7 @@ function StatusLine({ label, value, good }: { label: string; value: string; good
     <div className="flex items-center justify-between gap-3 rounded-lg bg-muted/40 px-3 py-2">
       <span className="text-muted-foreground">{label}</span>
       <span className="flex items-center gap-1.5 text-right text-xs font-medium">
-        {good ? <CheckCircle2 className="size-3.5 text-emerald-600" /> : <AlertCircle className="size-3.5 text-amber-600" />}
+        {good ? <CheckCircle2 className="size-3.5 text-positive" /> : <AlertCircle className="size-3.5 text-warning" />}
         {value}
       </span>
     </div>
