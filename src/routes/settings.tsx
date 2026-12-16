@@ -12,12 +12,15 @@ import {
   EyeOff,
   Info,
   LogOut,
+  Moon,
   Plus,
   RefreshCw,
   RotateCcw,
   Send,
   Smartphone,
+  Sun,
   Trash2,
+  Type,
   Upload,
 } from "lucide-react";
 import {
@@ -58,7 +61,12 @@ import {
 import {
   createSupabaseRepositoryAdapter,
   fetchSupabaseServerStatus,
+  forcePullSnapshotFromCloud,
+  forcePushSnapshotToCloud,
+  getCloudSyncState,
   inspectCloudSnapshot,
+  reconcileWithCloud,
+  subscribeCloudSyncState,
   type CloudSnapshotStatus,
   getSupabaseSession,
   signInSupabase,
@@ -69,6 +77,8 @@ import {
   type SupabaseServerStatus,
   type SupabaseSession,
 } from "@/lib/supabase-adapter";
+import { useUIStore, type TextScale } from "@/lib/ui-store";
+import { useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   PILLARS,
@@ -175,9 +185,22 @@ function Page() {
   const [cloudEmail, setCloudEmail] = useState("");
   const [cloudPassword, setCloudPassword] = useState("");
   const [cloudBusy, setCloudBusy] = useState(false);
+  const [checkingCloudServer, setCheckingCloudServer] = useState(false);
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
-  const [cloudSnapshotStatus, setCloudSnapshotStatus] = useState<CloudSnapshotStatus | null>(null);
+  const [cloudSnapshotStatus, setCloudSnapshotStatus] =
+    useState<CloudSnapshotStatus | null>(null);
   const [ownerToken, setOwnerTokenDraft] = useState(() => getOwnerToken());
+  const cloudSyncState = useSyncExternalStore(
+    subscribeCloudSyncState,
+    getCloudSyncState,
+    getCloudSyncState,
+  );
+  const theme = useUIStore((st) => st.theme);
+  const setTheme = useUIStore((st) => st.setTheme);
+  const textScale = useUIStore((st) => st.textScale);
+  const setTextScale = useUIStore((st) => st.setTextScale);
+  const privacyHidden = useUIStore((st) => st.privacyHidden);
+  const setPrivacyHidden = useUIStore((st) => st.setPrivacyHidden);
 
   useEffect(() => {
     setRateDraft(String(s.khrRate));
@@ -346,6 +369,23 @@ function Page() {
     }
   };
 
+  const handleRecheckCloudServer = async () => {
+    setCheckingCloudServer(true);
+    try {
+      const next = await fetchSupabaseServerStatus();
+      setSupabaseStatus(next);
+      if (next.configured) {
+        toast.success("Supabase server connection detected.");
+      } else {
+        toast.info(
+          "Server still reports local-only mode. Set SUPABASE_URL and SUPABASE_ANON_KEY on your host.",
+        );
+      }
+    } finally {
+      setCheckingCloudServer(false);
+    }
+  };
+
   const handleCloudAuth = async (mode: "signIn" | "signUp") => {
     if (!cloudEmail.trim() || cloudPassword.length < 6) {
       toast.error("Enter a valid email and at least a 6-character password.");
@@ -362,6 +402,23 @@ function Page() {
         setCloudPassword("");
         ledgerRepository.setSyncAdapter(createSupabaseRepositoryAdapter());
         toast.success(`Signed in as ${res.session.user.email ?? "owner"}.`);
+        const syncRes = await reconcileWithCloud({
+          onPulled: () => {
+            void queryClient.invalidateQueries({
+              queryKey: LEDGER_QUERY_KEYS.root,
+            });
+          },
+        });
+        if (syncRes.cloudStatus) setCloudSnapshotStatus(syncRes.cloudStatus);
+        if (syncRes.action === "pulled") {
+          toast.success("Synced latest studio data from cloud.");
+        } else if (syncRes.action === "pushed") {
+          toast.success("Uploaded this device's ledger to cloud.");
+        } else if (syncRes.action === "conflict") {
+          toast.warning(
+            "Both this device and the cloud have changes. Choose Pull Cloud or Keep This Device below.",
+          );
+        }
       } else {
         const res = await signUpSupabase(cloudEmail.trim(), cloudPassword);
         if (!res.ok) {
@@ -374,6 +431,7 @@ function Page() {
         } else {
           ledgerRepository.setSyncAdapter(createSupabaseRepositoryAdapter());
           toast.success("Cloud sync account created and connected.");
+          void reconcileWithCloud();
         }
       }
     } finally {
@@ -386,7 +444,9 @@ function Page() {
     try {
       const session = await restoreSupabaseSession();
       if (!session) {
-        toast.info("No saved cloud session was found on this device. Sign in to RothVan once to connect it.");
+        toast.info(
+          "No saved cloud session was found on this device. Sign in to RothVan once to connect it.",
+        );
         return;
       }
       setSupabaseSessionState(session);
@@ -394,9 +454,24 @@ function Page() {
       toast.success("Saved RothVan cloud session restored.");
       const status = await inspectCloudSnapshot();
       setCloudSnapshotStatus(status);
-      toast.success(status.exists ? "Cloud snapshot inspected. No data was changed." : "No cloud snapshot exists yet.");
+      const syncRes = await reconcileWithCloud({
+        onPulled: () => {
+          void queryClient.invalidateQueries({
+            queryKey: LEDGER_QUERY_KEYS.root,
+          });
+        },
+      });
+      if (syncRes.action === "pulled") {
+        toast.success("Updated this device with the latest cloud data.");
+      } else if (syncRes.action === "pushed") {
+        toast.success("Synced local changes to Supabase.");
+      }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not restore the saved cloud session.");
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Could not restore the saved cloud session.",
+      );
     } finally {
       setCloudBusy(false);
     }
@@ -413,7 +488,9 @@ function Page() {
         toast.info("No cloud snapshot exists for this account yet.");
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not inspect cloud snapshot.");
+      toast.error(
+        err instanceof Error ? err.message : "Could not inspect cloud snapshot.",
+      );
     } finally {
       setCloudBusy(false);
     }
@@ -422,17 +499,74 @@ function Page() {
   const handleCloudSyncNow = async () => {
     setCloudBusy(true);
     try {
-      const res = await ledgerRepository.flushSyncQueue();
+      const res = await reconcileWithCloud({
+        onPulled: () => {
+          void queryClient.invalidateQueries({
+            queryKey: LEDGER_QUERY_KEYS.root,
+          });
+        },
+      });
+      if (res.cloudStatus) setCloudSnapshotStatus(res.cloudStatus);
       const count = await ledgerRepository.getPendingSyncCount();
       setPendingSyncCount(count);
-      if (res.error) {
-        toast.error(res.error);
-      } else {
-        await ledgerRepository.clearSyncedQueueItems();
-        toast.success(
-          `Synced to Supabase (${res.flushed} queued item${res.flushed === 1 ? "" : "s"} flushed).`,
+      if (res.action === "pulled") {
+        toast.success("Pulled newer changes from Supabase.");
+      } else if (res.action === "pushed") {
+        toast.success("Synced your latest changes to Supabase.");
+      } else if (res.action === "noop") {
+        toast.success("Already up to date with Supabase.");
+      } else if (res.action === "conflict") {
+        toast.warning(
+          res.error ||
+            "Cloud and local changes both exist. Choose how to resolve below.",
         );
+      } else if (res.action === "offline") {
+        toast.info("You are offline. Changes will sync automatically when back online.");
+      } else if (res.error) {
+        toast.error(res.error);
       }
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const handleForcePushCloud = async () => {
+    setCloudBusy(true);
+    try {
+      await forcePushSnapshotToCloud();
+      const count = await ledgerRepository.getPendingSyncCount();
+      setPendingSyncCount(count);
+      const status = await inspectCloudSnapshot().catch(() => null);
+      if (status) setCloudSnapshotStatus(status);
+      toast.success("Pushed this device's data to Supabase.");
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not push to cloud.",
+      );
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const handleForcePullCloud = async () => {
+    setCloudBusy(true);
+    try {
+      const pulled = await forcePullSnapshotFromCloud();
+      setCanUndoRestore(hasPreRestoreSnapshot());
+      const count = await ledgerRepository.getPendingSyncCount();
+      setPendingSyncCount(count);
+      if (!pulled) {
+        toast.info("No cloud snapshot found yet for this account.");
+      } else {
+        await queryClient.invalidateQueries({
+          queryKey: LEDGER_QUERY_KEYS.root,
+        });
+        toast.success("Pulled latest cloud data to this device.");
+      }
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not pull cloud snapshot.",
+      );
     } finally {
       setCloudBusy(false);
     }
@@ -870,7 +1004,10 @@ function Page() {
       </Glass>
 
       <Glass className={cn("mb-4 min-w-0", !showSec("backup") && "hidden")}>
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div
+          id="cloud-sync"
+          className="mb-3 flex flex-wrap items-center justify-between gap-2 scroll-mt-20"
+        >
           <div className="flex min-w-0 items-center gap-2.5">
             <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-primary/35 bg-primary/15 text-primary">
               {supabaseSession ? (
@@ -881,27 +1018,36 @@ function Page() {
             </span>
             <div className="min-w-0">
               <h2 className="truncate font-display text-lg font-bold">
-                Cloud Sync (Supabase) &amp; Offline Queue
+                Cloud Sync (Supabase) &amp; Cross-Device Sync
               </h2>
-              <p className="truncate text-xs text-muted-foreground">
-                Dexie IndexedDB remains instant offline; changes queue for
-                row-level-secured Supabase sync
+              <p className="text-xs text-muted-foreground">
+                Instant offline Dexie storage with automatic background sync
+                across iPhone and desktop
               </p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-[0.72rem]">
             <span
-              className={
+              className={cn(
+                "rounded-lg border px-2 py-0.5 font-medium",
                 supabaseStatus?.configured
-                  ? "rounded-lg border border-positive/35 bg-positive/12 px-2 py-0.5 font-medium text-positive"
-                  : "rounded-lg border border-border bg-secondary px-2 py-0.5 font-medium text-muted-foreground"
-              }
+                  ? cloudSyncState.phase === "conflict"
+                    ? "border-warning/40 bg-warning/15 text-warning"
+                    : "border-positive/35 bg-positive/12 text-positive"
+                  : "border-border bg-secondary text-muted-foreground",
+              )}
             >
               {supabaseStatus === null
                 ? "Checking server…"
-                : supabaseStatus.configured
-                  ? "Supabase configured"
-                  : "Local-only (cloud backend not configured)"}
+                : !supabaseStatus.configured
+                  ? "Local-only (server env missing)"
+                  : cloudSyncState.phase === "syncing"
+                    ? "Syncing…"
+                    : cloudSyncState.phase === "conflict"
+                      ? "Sync conflict"
+                      : supabaseSession
+                        ? "Connected · Auto-sync on"
+                        : "Supabase ready"}
             </span>
             <span className="rounded-lg border border-border bg-secondary px-2 py-0.5 font-num font-medium text-foreground">
               Queue: {pendingSyncCount} pending
@@ -909,148 +1055,260 @@ function Page() {
           </div>
         </div>
 
-        {supabaseSession ? (
-          <>
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/75 bg-muted/25 p-3.5">
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-foreground">
-                Connected as{" "}
-                {supabaseSession.user.email ?? supabaseSession.user.id}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                Refresh token secured in browser cookie · Bucket:{" "}
-                {supabaseStatus?.storageBucket ?? "rothvan-attachments"}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
+        {supabaseStatus && !supabaseStatus.configured && (
+          <div className="mb-3 space-y-2.5 rounded-2xl border border-warning/35 bg-warning/10 p-3.5 text-xs leading-relaxed">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex min-w-0 items-start gap-2">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+                <div className="min-w-0 space-y-1">
+                  <p className="font-semibold text-foreground">
+                    Cloud sync is paused on this host
+                  </p>
+                  <p className="text-muted-foreground">
+                    This server does not have your Supabase project credentials
+                    configured yet (
+                    {!supabaseStatus.hasUrl && !supabaseStatus.hasAnonKey
+                      ? "missing project URL and anon/publishable key"
+                      : !supabaseStatus.hasUrl
+                        ? "missing project URL"
+                        : "missing anon/publishable key"}
+                    ). Add{" "}
+                    <code className="rounded bg-background/70 px-1 py-0.5 font-mono text-[0.7rem] text-foreground">
+                      SUPABASE_URL
+                    </code>{" "}
+                    and{" "}
+                    <code className="rounded bg-background/70 px-1 py-0.5 font-mono text-[0.7rem] text-foreground">
+                      SUPABASE_ANON_KEY
+                    </code>{" "}
+                    in your deployment environment settings (Vercel / server
+                    secrets), then redeploy.
+                  </p>
+                </div>
+              </div>
               <Btn
                 type="button"
-                disabled={cloudBusy}
-                onClick={() => void handleInspectCloud()}
-                className="min-h-[44px] px-3 text-xs"
-              >
-                <Database className="h-3.5 w-3.5" />
-                Inspect Cloud
-              </Btn>
-              <Btn
-                type="button"
-                variant="gold"
-                disabled={cloudBusy}
-                onClick={() => void handleCloudSyncNow()}
-                className="min-h-[44px] px-3 text-xs"
+                disabled={checkingCloudServer}
+                onClick={() => void handleRecheckCloudServer()}
+                className="min-h-[36px] shrink-0 px-3 text-xs"
               >
                 <RefreshCw
-                  className={`h-3.5 w-3.5 ${cloudBusy ? "animate-spin" : ""}`}
+                  className={cn(
+                    "h-3.5 w-3.5",
+                    checkingCloudServer && "animate-spin",
+                  )}
                 />
-                Sync Now
-              </Btn>
-              <Btn
-                type="button"
-                disabled={cloudBusy}
-                onClick={() => void handleCloudPull()}
-                className="min-h-[44px] px-3 text-xs"
-              >
-                <Download className="h-3.5 w-3.5 text-primary" />
-                Pull Snapshot
-              </Btn>
-              <Btn
-                type="button"
-                disabled={cloudBusy}
-                onClick={() => void signOutSupabase()}
-                className="min-h-[44px] px-3 text-xs"
-              >
-                <LogOut className="h-3.5 w-3.5" />
-                Sign Out
+                Recheck
               </Btn>
             </div>
           </div>
-          {cloudSnapshotStatus && (
-            <div className="mt-3 rounded-xl border border-border/75 bg-muted/20 p-3 text-xs">
-              <p className="font-semibold text-foreground">
-                Cloud snapshot: {cloudSnapshotStatus.exists ? "Found" : "Not created"}
-              </p>
-              {cloudSnapshotStatus.exists ? (
-                <>
-                  <p className="mt-1 text-muted-foreground">
-                    Schema v{cloudSnapshotStatus.schemaVersion ?? "unknown"} · Updated{" "}
-                    {cloudSnapshotStatus.updatedAt
-                      ? new Date(cloudSnapshotStatus.updatedAt).toLocaleString()
-                      : "time unavailable"}
-                  </p>
-                  {cloudSnapshotStatus.counts && (
-                    <p className="mt-1 text-muted-foreground">
-                      Clients {cloudSnapshotStatus.counts["clients"] ?? 0} · Projects {cloudSnapshotStatus.counts["projects"] ?? 0} · Invoices {cloudSnapshotStatus.counts["invoices"] ?? 0} · Payments {cloudSnapshotStatus.counts["payments"] ?? 0} · Expenses {cloudSnapshotStatus.counts["expenses"] ?? 0}
-                    </p>
-                  )}
-                  <p className="mt-1 text-muted-foreground">
-                    Read-only check — no ledger records were downloaded or changed.
-                  </p>
-                </>
-              ) : (
-                <p className="mt-1 text-muted-foreground">
-                  No snapshot exists for this signed-in account. The local ledger remains unchanged.
+        )}
+
+        {supabaseSession ? (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/75 bg-muted/25 p-3.5">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-foreground">
+                  Connected as{" "}
+                  {supabaseSession.user.email ?? supabaseSession.user.id}
                 </p>
-              )}
+                <p className="text-xs text-muted-foreground">
+                  {cloudSyncState.lastSyncedAt
+                    ? `Last synced ${new Date(cloudSyncState.lastSyncedAt).toLocaleString()}`
+                    : "Auto-syncs on edits, app open, and reconnect"}{" "}
+                  · Bucket: {supabaseStatus?.storageBucket ?? "rothvan-attachments"}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Btn
+                  type="button"
+                  variant="gold"
+                  disabled={cloudBusy}
+                  onClick={() => void handleCloudSyncNow()}
+                  className="min-h-[44px] px-3 text-xs"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${cloudBusy || cloudSyncState.phase === "syncing" ? "animate-spin" : ""}`}
+                  />
+                  Sync Now
+                </Btn>
+                <Btn
+                  type="button"
+                  disabled={cloudBusy}
+                  onClick={() => void handleCloudPull()}
+                  className="min-h-[44px] px-3 text-xs"
+                >
+                  <Download className="h-3.5 w-3.5 text-primary" />
+                  Pull Cloud
+                </Btn>
+                <Btn
+                  type="button"
+                  disabled={cloudBusy}
+                  onClick={() => void handleInspectCloud()}
+                  className="min-h-[44px] px-3 text-xs"
+                >
+                  <Database className="h-3.5 w-3.5" />
+                  Inspect
+                </Btn>
+                <Btn
+                  type="button"
+                  disabled={cloudBusy}
+                  onClick={() => void signOutSupabase()}
+                  className="min-h-[44px] px-3 text-xs"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  Sign Out
+                </Btn>
+              </div>
             </div>
-          )}
+
+            {cloudSyncState.phase === "conflict" && (
+              <div className="mt-3 space-y-2.5 rounded-2xl border border-warning/45 bg-warning/10 p-3.5 text-xs">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+                  <div>
+                    <p className="font-semibold text-foreground">
+                      Both this device and your cloud account have newer changes
+                    </p>
+                    <p className="mt-0.5 text-muted-foreground">
+                      {cloudSyncState.lastError ||
+                        "Choose which copy to keep. A local undo snapshot is saved automatically before pulling."}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Btn
+                    type="button"
+                    variant="gold"
+                    disabled={cloudBusy}
+                    onClick={() => void handleForcePullCloud()}
+                    className="min-h-[40px] px-3 text-xs"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Use Cloud Data (Pull)
+                  </Btn>
+                  <Btn
+                    type="button"
+                    disabled={cloudBusy}
+                    onClick={() => void handleForcePushCloud()}
+                    className="min-h-[40px] px-3 text-xs"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    Keep This Device (Push)
+                  </Btn>
+                </div>
+              </div>
+            )}
+
+            {cloudSnapshotStatus && (
+              <div className="mt-3 rounded-xl border border-border/75 bg-muted/20 p-3 text-xs">
+                <p className="font-semibold text-foreground">
+                  Cloud snapshot:{" "}
+                  {cloudSnapshotStatus.exists ? "Found" : "Not created"}
+                </p>
+                {cloudSnapshotStatus.exists ? (
+                  <>
+                    <p className="mt-1 text-muted-foreground">
+                      Schema v{cloudSnapshotStatus.schemaVersion ?? "unknown"} ·
+                      Updated{" "}
+                      {cloudSnapshotStatus.updatedAt
+                        ? new Date(
+                            cloudSnapshotStatus.updatedAt,
+                          ).toLocaleString()
+                        : "time unavailable"}
+                    </p>
+                    {cloudSnapshotStatus.counts && (
+                      <p className="mt-1 text-muted-foreground">
+                        Clients {cloudSnapshotStatus.counts["clients"] ?? 0} ·
+                        Projects {cloudSnapshotStatus.counts["projects"] ?? 0} ·
+                        Invoices {cloudSnapshotStatus.counts["invoices"] ?? 0} ·
+                        Payments {cloudSnapshotStatus.counts["payments"] ?? 0} ·
+                        Expenses {cloudSnapshotStatus.counts["expenses"] ?? 0}
+                      </p>
+                    )}
+                    <p className="mt-1 text-muted-foreground">
+                      Read-only check — no ledger records were downloaded or
+                      changed.
+                    </p>
+                  </>
+                ) : (
+                  <p className="mt-1 text-muted-foreground">
+                    No snapshot exists for this signed-in account. Tap Sync Now
+                    to upload this device&apos;s ledger.
+                  </p>
+                )}
+              </div>
+            )}
           </>
         ) : (
           <div className="space-y-3 rounded-2xl border border-border/75 bg-muted/25 p-3.5">
             <div>
-              <p className="text-sm font-semibold text-foreground">Use saved RothVan cloud session</p>
+              <p className="text-sm font-semibold text-foreground">
+                Use saved RothVan cloud session
+              </p>
               <p className="mt-1 text-xs text-muted-foreground">
-                RothVan checks this device for its securely saved session automatically. You do not need to open the Supabase website. If the session is not available on this device, connect your RothVan account once below.
+                RothVan checks this device for its securely saved session
+                automatically and syncs changes across desktop and iPhone. If
+                the session is not available on this device, sign in once below.
               </p>
             </div>
             <Btn
               type="button"
-              disabled={cloudBusy}
+              disabled={cloudBusy || supabaseStatus?.configured === false}
               onClick={() => void handleRestoreCloudSession()}
               className="min-h-[44px] w-full justify-center text-xs"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${cloudBusy ? "animate-spin" : ""}`} />
-              Restore saved cloud session &amp; inspect
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${cloudBusy ? "animate-spin" : ""}`}
+              />
+              Restore saved cloud session &amp; sync
             </Btn>
-            <details className="rounded-xl border border-border/70 p-3">
-              <summary className="cursor-pointer text-xs font-semibold text-foreground">Connect this device for the first time</summary>
+            <details
+              open={supabaseStatus?.configured !== false}
+              className="rounded-xl border border-border/70 p-3"
+            >
+              <summary className="cursor-pointer text-xs font-semibold text-foreground">
+                Connect this device with email &amp; password
+              </summary>
               <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <F label="Cloud account email">
-              <input
-                type="email"
-                className="field"
-                placeholder="owner@rothvan.studio"
-                value={cloudEmail}
-                onChange={(e) => setCloudEmail(e.target.value)}
-              />
-            </F>
-            <F label="Password (6+ chars)">
-              <input
-                type="password"
-                className="field"
-                placeholder="••••••••"
-                value={cloudPassword}
-                onChange={(e) => setCloudPassword(e.target.value)}
-              />
-            </F>
-            <div className="flex items-end gap-2">
-              <Btn
-                type="button"
-                variant="gold"
-                disabled={cloudBusy || supabaseStatus?.configured === false}
-                onClick={() => void handleCloudAuth("signIn")}
-                className="min-h-[44px] flex-1 justify-center text-xs"
-              >
-                Sign In
-              </Btn>
-              <Btn
-                type="button"
-                disabled={cloudBusy || supabaseStatus?.configured === false}
-                onClick={() => void handleCloudAuth("signUp")}
-                className="min-h-[44px] flex-1 justify-center text-xs"
-              >
-                Create Account
-              </Btn>
-              </div>
+                <F label="Cloud account email">
+                  <input
+                    type="email"
+                    autoComplete="email"
+                    className="field"
+                    placeholder="owner@rothvan.studio"
+                    value={cloudEmail}
+                    onChange={(e) => setCloudEmail(e.target.value)}
+                  />
+                </F>
+                <F label="Password (6+ chars)">
+                  <input
+                    type="password"
+                    autoComplete="current-password"
+                    className="field"
+                    placeholder="••••••••"
+                    value={cloudPassword}
+                    onChange={(e) => setCloudPassword(e.target.value)}
+                  />
+                </F>
+                <div className="flex items-end gap-2">
+                  <Btn
+                    type="button"
+                    variant="gold"
+                    disabled={cloudBusy || supabaseStatus?.configured === false}
+                    onClick={() => void handleCloudAuth("signIn")}
+                    className="min-h-[44px] flex-1 justify-center text-xs"
+                  >
+                    Sign In
+                  </Btn>
+                  <Btn
+                    type="button"
+                    disabled={cloudBusy || supabaseStatus?.configured === false}
+                    onClick={() => void handleCloudAuth("signUp")}
+                    className="min-h-[44px] flex-1 justify-center text-xs"
+                  >
+                    Create Account
+                  </Btn>
+                </div>
               </div>
             </details>
           </div>
@@ -1058,7 +1316,7 @@ function Page() {
       </Glass>
 
       <Glass className={cn("mb-4 min-w-0", !showSec("alerts") && "hidden")}>
-        <div id="cloud-sync" className="mb-3 flex flex-wrap items-center justify-between gap-2 scroll-mt-20">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 scroll-mt-20">
           <div className="flex min-w-0 items-center gap-2.5">
             <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-primary/35 bg-primary/15 text-primary">
               <Bell className="h-4 w-4" />
@@ -1326,6 +1584,120 @@ function Page() {
                 />
               </label>
             </div>
+          </div>
+        </div>
+      </Glass>
+
+      <Glass
+        className={cn(
+          "mb-4 min-w-0",
+          !showSec("business") && "hidden",
+        )}
+      >
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-primary/35 bg-primary/15 text-primary">
+              {theme === "light" ? (
+                <Sun className="h-4 w-4" />
+              ) : (
+                <Moon className="h-4 w-4" />
+              )}
+            </span>
+            <div className="min-w-0">
+              <h2 className="truncate font-display text-lg font-bold">
+                Appearance &amp; Display
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                Theme, reading scale, and balance privacy for this device
+              </p>
+            </div>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="space-y-1.5 rounded-2xl border border-border/75 bg-muted/25 p-3">
+            <p className="label-mono">Color Theme</p>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => setTheme("dark")}
+                aria-pressed={theme === "dark"}
+                className={cn(
+                  "ios-tap inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors",
+                  theme === "dark"
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-border bg-card text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <Moon className="h-3.5 w-3.5" />
+                Dark
+              </button>
+              <button
+                type="button"
+                onClick={() => setTheme("light")}
+                aria-pressed={theme === "light"}
+                className={cn(
+                  "ios-tap inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors",
+                  theme === "light"
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-border bg-card text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <Sun className="h-3.5 w-3.5" />
+                Light
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-1.5 rounded-2xl border border-border/75 bg-muted/25 p-3">
+            <p className="label-mono flex items-center gap-1">
+              <Type className="h-3 w-3" />
+              Text Size
+            </p>
+            <div className="grid grid-cols-3 gap-1.5">
+              {([75, 100, 150] as TextScale[]).map((scale) => (
+                <button
+                  key={scale}
+                  type="button"
+                  onClick={() => setTextScale(scale)}
+                  aria-pressed={textScale === scale}
+                  className={cn(
+                    "ios-tap font-num inline-flex min-h-[44px] items-center justify-center rounded-xl border px-2 text-xs font-semibold transition-colors",
+                    textScale === scale
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-border bg-card text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {scale}%
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-1.5 rounded-2xl border border-border/75 bg-muted/25 p-3">
+            <p className="label-mono">Balance Privacy</p>
+            <button
+              type="button"
+              onClick={() => setPrivacyHidden(!privacyHidden)}
+              aria-pressed={privacyHidden}
+              className={cn(
+                "ios-tap inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border px-3 text-xs font-semibold transition-colors",
+                privacyHidden
+                  ? "border-accent-red/50 bg-accent-red/15 text-accent-red"
+                  : "border-border bg-card text-foreground hover:bg-surface-2",
+              )}
+            >
+              {privacyHidden ? (
+                <>
+                  <EyeOff className="h-3.5 w-3.5" />
+                  Balances Hidden
+                </>
+              ) : (
+                <>
+                  <Eye className="h-3.5 w-3.5" />
+                  Balances Visible
+                </>
+              )}
+            </button>
           </div>
         </div>
       </Glass>

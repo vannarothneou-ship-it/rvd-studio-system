@@ -182,15 +182,25 @@ function RootComponent() {
 
     let cancelled = false;
     let unsubscribe: (() => void) | undefined;
+    let unsubscribeQueue: (() => void) | undefined;
+    let unsubscribeSession: (() => void) | undefined;
+    let syncDebounceTimer: number | undefined;
+    let lastResumeSyncAt = 0;
+    let cleanupWindowEvents: (() => void) | undefined;
 
     setBootstrapState("loading");
     void import("@/lib/repository")
       .then(async ({ ledgerRepository }) => {
         if (cancelled) return;
-        const { restoreSupabaseSession, createSupabaseRepositoryAdapter } = await import("@/lib/supabase-adapter");
-        const session = await restoreSupabaseSession();
-        if (cancelled) return;
-        ledgerRepository.setSyncAdapter(session ? createSupabaseRepositoryAdapter() : null);
+        const {
+          restoreSupabaseSession,
+          createSupabaseRepositoryAdapter,
+          reconcileWithCloud,
+          subscribeSupabaseSession,
+          getSupabaseSession,
+        } = await import("@/lib/supabase-adapter");
+
+        // Initialize local Dexie database first so the UI opens instantly offline & on mobile
         const snapshot = await ledgerRepository.initialize();
         if (cancelled) return;
 
@@ -199,6 +209,74 @@ function RootComponent() {
           syncSnapshotToQueryClient(queryClient, nextSnap);
         });
         setBootstrapState("ready");
+
+        const runReconcile = () => {
+          if (cancelled || !getSupabaseSession()) return;
+          void reconcileWithCloud({
+            onPulled: (pulled) => {
+              if (!cancelled) {
+                syncSnapshotToQueryClient(queryClient, pulled);
+              }
+            },
+          });
+        };
+
+        // Keep repository sync adapter synchronized with active Supabase auth state
+        unsubscribeSession = subscribeSupabaseSession((nextSession) => {
+          ledgerRepository.setSyncAdapter(
+            nextSession ? createSupabaseRepositoryAdapter() : null,
+          );
+          if (nextSession) {
+            runReconcile();
+          }
+        });
+
+        // Debounced auto-push after local edits whenever signed in & online
+        unsubscribeQueue = ledgerRepository.subscribeSyncQueue((items) => {
+          const hasPending = items.some(
+            (i) => i.status === "pending" || i.status === "failed",
+          );
+          if (!hasPending || !getSupabaseSession()) return;
+          if (typeof navigator !== "undefined" && !navigator.onLine) return;
+          window.clearTimeout(syncDebounceTimer);
+          syncDebounceTimer = window.setTimeout(() => {
+            runReconcile();
+          }, 1500);
+        });
+
+        // Auto-sync when returning to the iPhone PWA, refocusing tab, or reconnecting
+        const triggerThrottledSync = () => {
+          const now = Date.now();
+          if (now - lastResumeSyncAt < 10_000) return;
+          lastResumeSyncAt = now;
+          runReconcile();
+        };
+        const onVisibility = () => {
+          if (document.visibilityState === "visible") {
+            triggerThrottledSync();
+          }
+        };
+        window.addEventListener("online", triggerThrottledSync);
+        window.addEventListener("focus", triggerThrottledSync);
+        window.addEventListener("pageshow", triggerThrottledSync);
+        document.addEventListener("visibilitychange", onVisibility);
+        cleanupWindowEvents = () => {
+          window.removeEventListener("online", triggerThrottledSync);
+          window.removeEventListener("focus", triggerThrottledSync);
+          window.removeEventListener("pageshow", triggerThrottledSync);
+          document.removeEventListener("visibilitychange", onVisibility);
+        };
+
+        // Restore saved HttpOnly cookie session in the background without blocking first paint
+        const session = await restoreSupabaseSession();
+        if (cancelled) return;
+        ledgerRepository.setSyncAdapter(
+          session ? createSupabaseRepositoryAdapter() : null,
+        );
+        if (session) {
+          lastResumeSyncAt = Date.now();
+          runReconcile();
+        }
       })
       .catch((error: unknown) => {
         console.error("RothVan ledger initialization failed", error);
@@ -207,8 +285,12 @@ function RootComponent() {
 
     return () => {
       cancelled = true;
+      window.clearTimeout(syncDebounceTimer);
       stopScrollRelief();
       unsubscribe?.();
+      unsubscribeQueue?.();
+      unsubscribeSession?.();
+      cleanupWindowEvents?.();
     };
   }, [bootstrapAttempt, queryClient]);
 

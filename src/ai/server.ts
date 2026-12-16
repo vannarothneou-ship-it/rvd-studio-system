@@ -43,14 +43,21 @@ function checkRateLimit(ip: string): number | null {
 }
 
 function resolveApiKey(envObj?: Record<string, unknown>): string {
-  const fromEnvObj =
-    typeof envObj?.["GEMINI_API_KEY"] === "string"
-      ? envObj["GEMINI_API_KEY"]
-      : typeof envObj?.["GOOGLE_GENERATIVE_AI_API_KEY"] === "string"
+  if (
+    envObj &&
+    ("GEMINI_API_KEY" in envObj || "GOOGLE_GENERATIVE_AI_API_KEY" in envObj)
+  ) {
+    const fromGemini =
+      typeof envObj["GEMINI_API_KEY"] === "string"
+        ? envObj["GEMINI_API_KEY"]
+        : "";
+    const fromGoogle =
+      typeof envObj["GOOGLE_GENERATIVE_AI_API_KEY"] === "string"
         ? envObj["GOOGLE_GENERATIVE_AI_API_KEY"]
         : "";
+    return (fromGemini || fromGoogle).trim();
+  }
   return (
-    fromEnvObj ||
     process.env["GEMINI_API_KEY"] ||
     process.env["GOOGLE_GENERATIVE_AI_API_KEY"] ||
     ""

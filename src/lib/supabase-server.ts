@@ -104,11 +104,35 @@ function resolveEnvValue(
   return (fromEnvObj || process.env[key] || "").trim();
 }
 
+function resolveFirstEnvValue(
+  keys: readonly string[],
+  envObj?: Record<string, unknown>,
+): string {
+  for (const key of keys) {
+    const val = resolveEnvValue(key, envObj);
+    if (val) return val;
+  }
+  return "";
+}
+
 function getSupabaseConfig(
   envObj?: Record<string, unknown>,
 ): SupabaseEnvConfig {
-  const rawUrl = resolveEnvValue("SUPABASE_URL", envObj).replace(/\/+$/, "");
-  const anonKey = resolveEnvValue("SUPABASE_ANON_KEY", envObj);
+  const rawUrl = resolveFirstEnvValue(
+    ["SUPABASE_URL", "VITE_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_URL"],
+    envObj,
+  ).replace(/\/+$/, "");
+  const anonKey = resolveFirstEnvValue(
+    [
+      "SUPABASE_ANON_KEY",
+      "SUPABASE_PUBLISHABLE_KEY",
+      "VITE_SUPABASE_ANON_KEY",
+      "VITE_SUPABASE_PUBLISHABLE_KEY",
+      "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+      "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+    ],
+    envObj,
+  );
   const serviceRoleKey = resolveEnvValue("SUPABASE_SERVICE_ROLE_KEY", envObj);
   const storageBucket =
     resolveEnvValue("SUPABASE_STORAGE_BUCKET", envObj) || "rothvan-attachments";
@@ -241,14 +265,37 @@ function readRefreshCookie(request: Request): string | null {
   return null;
 }
 
+function isHttpsRequest(request: Request): boolean {
+  const forwardedProto = (request.headers.get("x-forwarded-proto") || "")
+    .split(",")[0]
+    ?.trim()
+    .toLowerCase();
+  if (forwardedProto === "https") return true;
+  try {
+    return new URL(request.url).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function buildCookieAttributes(request: Request, maxAge: number): string {
+  const https = isHttpsRequest(request);
+  const isCrossSiteIframe =
+    request.headers.get("sec-fetch-site") === "cross-site" ||
+    request.headers.get("sec-fetch-dest") === "iframe";
+  if (https && isCrossSiteIframe) {
+    return `Path=/api/supabase; HttpOnly; SameSite=None; Secure; Partitioned; Max-Age=${maxAge}`;
+  }
+  const secure = https ? "; Secure" : "";
+  return `Path=/api/supabase; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
+}
+
 function sessionCookie(refreshToken: string, request: Request): string {
-  const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
-  return `${SESSION_COOKIE}=${encodeURIComponent(refreshToken)}; Path=/api/supabase; HttpOnly; SameSite=Lax; Max-Age=${SESSION_COOKIE_MAX_AGE}${secure}`;
+  return `${SESSION_COOKIE}=${encodeURIComponent(refreshToken)}; ${buildCookieAttributes(request, SESSION_COOKIE_MAX_AGE)}`;
 }
 
 function clearSessionCookie(request: Request): string {
-  const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
-  return `${SESSION_COOKIE}=; Path=/api/supabase; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
+  return `${SESSION_COOKIE}=; ${buildCookieAttributes(request, 0)}`;
 }
 
 async function refreshSupabaseSession(
@@ -356,6 +403,8 @@ export async function handleSupabaseRequest(
     return jsonReply({
       ok: true,
       configured,
+      hasUrl: Boolean(cfg.url),
+      hasAnonKey: Boolean(cfg.anonKey),
       storageBucket: cfg.storageBucket,
       hasServiceRole: Boolean(cfg.serviceRoleKey),
     });
@@ -455,14 +504,20 @@ export async function handleSupabaseRequest(
           401,
         );
       }
-      return jsonReply({
-        ok: true,
-        session: {
-          accessToken: body.access_token,
-          expiresIn: body.expires_in ?? 3600,
-          user: { id: body.user.id, email: body.user.email ?? reqData.email },
+      return jsonReply(
+        {
+          ok: true,
+          session: {
+            accessToken: body.access_token,
+            expiresIn: body.expires_in ?? 3600,
+            user: { id: body.user.id, email: body.user.email ?? reqData.email },
+          },
         },
-      }, 200, { "set-cookie": sessionCookie(body.refresh_token ?? "", request) });
+        200,
+        body.refresh_token
+          ? { "set-cookie": sessionCookie(body.refresh_token, request) }
+          : undefined,
+      );
     }
 
     if (reqData.action === "signUp") {

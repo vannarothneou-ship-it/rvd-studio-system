@@ -390,4 +390,111 @@ describe("supabase-server proxy", () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
+  it("accepts standard Supabase env var aliases and exposes safe hasUrl/hasAnonKey flags", async () => {
+    const res = await handleSupabaseRequest(
+      new Request("https://rvd-studio-system.vercel.app/api/supabase", {
+        method: "GET",
+      }),
+      {
+        VITE_SUPABASE_URL: "https://alias-demo.supabase.co",
+        SUPABASE_PUBLISHABLE_KEY: "sb_publishable_demo_key",
+      },
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      ok: boolean;
+      configured: boolean;
+      hasUrl: boolean;
+      hasAnonKey: boolean;
+    };
+    expect(body).toMatchObject({
+      ok: true,
+      configured: true,
+      hasUrl: true,
+      hasAnonKey: true,
+    });
+    const rawText = JSON.stringify(body);
+    expect(rawText).not.toContain("sb_publishable_demo_key");
+    expect(rawText).not.toContain("SUPABASE_ANON_KEY");
+  });
+
+  it("sets Secure cookie when behind HTTPS reverse proxy and SameSite=None; Partitioned inside HTTPS iframes", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            access_token: "fresh-token-1",
+            refresh_token: "rotated-refresh-1",
+            expires_in: 3600,
+            user: {
+              id: "550e8400-e29b-41d4-a716-446655440000",
+              email: "owner@example.com",
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            access_token: "fresh-token-2",
+            refresh_token: "rotated-refresh-2",
+            expires_in: 3600,
+            user: {
+              id: "550e8400-e29b-41d4-a716-446655440000",
+              email: "owner@example.com",
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      );
+
+    // 1. Proxied HTTPS first-party request (http:// internal URL + x-forwarded-proto: https)
+    const proxiedRes = await handleSupabaseRequest(
+      new Request("http://localhost:3000/api/supabase", {
+        method: "POST",
+        headers: {
+          "sec-fetch-site": "same-origin",
+          host: "localhost:3000",
+          "x-forwarded-proto": "https",
+          cookie: "rv_supabase_refresh=old-token",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ action: "restoreSession" }),
+      }),
+      {
+        SUPABASE_URL: "https://demo.supabase.co",
+        SUPABASE_ANON_KEY: "anon-demo-key",
+      },
+    );
+    expect(proxiedRes.status).toBe(200);
+    const proxiedCookie = proxiedRes.headers.get("set-cookie") || "";
+    expect(proxiedCookie).toContain("SameSite=Lax");
+    expect(proxiedCookie).toContain("Secure");
+
+    // 2. HTTPS cross-site iframe request (e.g. embedded preview / iOS WebView iframe)
+    const iframeRes = await handleSupabaseRequest(
+      new Request("https://preview.example.run.app/api/supabase", {
+        method: "POST",
+        headers: {
+          "sec-fetch-site": "same-origin",
+          "sec-fetch-dest": "iframe",
+          host: "preview.example.run.app",
+          cookie: "rv_supabase_refresh=old-token",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ action: "restoreSession" }),
+      }),
+      {
+        SUPABASE_URL: "https://demo.supabase.co",
+        SUPABASE_ANON_KEY: "anon-demo-key",
+      },
+    );
+    expect(iframeRes.status).toBe(200);
+    const iframeCookie = iframeRes.headers.get("set-cookie") || "";
+    expect(iframeCookie).toContain("SameSite=None");
+    expect(iframeCookie).toContain("Secure");
+    expect(iframeCookie).toContain("Partitioned");
+  });
 });
+

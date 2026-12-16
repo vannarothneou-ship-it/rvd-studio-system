@@ -155,7 +155,7 @@ export function SlidingTabs<T extends string>({
             aria-pressed={active}
             title={hideLabel ? undefined : opt.label}
             className={cn(
-              "relative inline-flex min-h-[36px] shrink-0 items-center justify-center whitespace-nowrap rounded-full font-medium tracking-[-0.01em] transition-colors duration-150 active:scale-[0.97] sm:min-h-0",
+              "relative inline-flex min-h-[40px] shrink-0 items-center justify-center whitespace-nowrap rounded-full font-medium tracking-[-0.01em] transition-colors duration-150 active:scale-[0.97] sm:min-h-0",
               stretch && "flex-1",
               hideLabel
                 ? size === "xs"
@@ -254,7 +254,7 @@ export function PageHeader({
         )}
       </div>
       {action && (
-        <div className="flex w-full shrink-0 flex-wrap items-center justify-end gap-2 sm:w-auto">
+        <div className="flex w-full shrink-0 flex-wrap items-center justify-start gap-2 sm:w-auto sm:justify-end">
           {action}
         </div>
       )}

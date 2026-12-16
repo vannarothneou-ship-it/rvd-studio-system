@@ -7,16 +7,21 @@ import {
   Download,
   FileText,
   FolderKanban,
+  Images,
   Layers3,
+  Moon,
   Pencil,
   Plus,
+  ScanLine,
   Settings,
   StickyNote,
+  Sun,
   Trash2,
   Users,
   Wallet,
   Wrench,
 } from "lucide-react";
+import { useReceiptScanner } from "@/components/rv/ReceiptScannerContext";
 import { Btn, Glass, PageHeader } from "@/components/rv/ui";
 import { StaggerItem } from "@/components/rv/MotionPrimitives";
 import { SwipeRow } from "@/components/rv/SwipeRow";
@@ -86,21 +91,27 @@ const DIRECTORY_LINKS = [
     icon: Wallet,
   },
   {
+    to: "/portfolio",
+    title: "Portfolio Studio",
+    sub: "Case studies, gallery & deck builder",
+    icon: Images,
+  },
+  {
     to: "/work",
-    title: "Work & Portfolio",
-    sub: "Tasks, mockups & case studies",
+    title: "Work Tasks",
+    sub: "Daily design queue & deliverables",
     icon: Layers3,
   },
   {
     to: "/projects",
-    title: "Projects",
-    sub: "Project boards & deliverables",
+    title: "Client Projects",
+    sub: "Project boards & schedules",
     icon: FolderKanban,
   },
   {
     to: "/settings",
-    title: "Settings & Backup",
-    sub: "JSON export/import, KHQR, KHR rate",
+    title: "Settings & Sync",
+    sub: "Dark/light mode, cloud sync & backup",
     icon: Settings,
   },
 ] as const;
@@ -110,6 +121,9 @@ function MorePage() {
   const activityLogData = useDB((d) => d.activityLog);
   const lastBackupAt = useDB((d) => d.lastBackupAt);
   const openQuickAdd = useUIStore((s) => s.openQuickAdd);
+  const theme = useUIStore((s) => s.theme);
+  const toggleTheme = useUIStore((s) => s.toggleTheme);
+  const { openScanner } = useReceiptScanner();
   const [nudgeDismissed, setNudgeDismissed] = useState(() =>
     isBackupNudgeDismissedRecently(),
   );
@@ -230,11 +244,11 @@ function MorePage() {
             Run common studio actions in one tap — scan receipts, log notes, export calendar, or back up data.
           </p>
         </div>
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
           <button
             type="button"
             onClick={() => openQuickAdd("expense")}
-            className="ios-tap flex flex-col items-start gap-1 rounded-xl border border-border/80 bg-surface-2/40 p-3 text-left transition-colors hover:border-accent-red/50 hover:bg-surface-2"
+            className="ios-tap flex min-h-[84px] flex-col items-start gap-1 rounded-xl border border-border/80 bg-surface-2/40 p-3 text-left transition-colors hover:border-accent-red/50 hover:bg-surface-2"
           >
             <Plus className="h-4 w-4 text-accent-red" />
             <span className="text-xs font-semibold text-foreground">Smart Add</span>
@@ -242,8 +256,34 @@ function MorePage() {
           </button>
           <button
             type="button"
+            onClick={() => openScanner("Personal")}
+            className="ios-tap flex min-h-[84px] flex-col items-start gap-1 rounded-xl border border-border/80 bg-surface-2/40 p-3 text-left transition-colors hover:border-accent-red/50 hover:bg-surface-2"
+          >
+            <ScanLine className="h-4 w-4 text-accent-red" />
+            <span className="text-xs font-semibold text-foreground">Scan Receipt</span>
+            <span className="text-[0.7rem] text-muted-foreground">Camera OCR to ledger</span>
+          </button>
+          <button
+            type="button"
+            onClick={toggleTheme}
+            className="ios-tap flex min-h-[84px] flex-col items-start gap-1 rounded-xl border border-border/80 bg-surface-2/40 p-3 text-left transition-colors hover:border-accent-red/50 hover:bg-surface-2"
+          >
+            {theme === "light" ? (
+              <Moon className="h-4 w-4 text-accent-red" />
+            ) : (
+              <Sun className="h-4 w-4 text-accent-red" />
+            )}
+            <span className="text-xs font-semibold text-foreground">
+              {theme === "light" ? "Dark Mode" : "Light Mode"}
+            </span>
+            <span className="text-[0.7rem] text-muted-foreground">
+              Currently {theme} theme
+            </span>
+          </button>
+          <button
+            type="button"
             onClick={() => openQuickAdd("reminder")}
-            className="ios-tap flex flex-col items-start gap-1 rounded-xl border border-border/80 bg-surface-2/40 p-3 text-left transition-colors hover:border-accent-red/50 hover:bg-surface-2"
+            className="ios-tap flex min-h-[84px] flex-col items-start gap-1 rounded-xl border border-border/80 bg-surface-2/40 p-3 text-left transition-colors hover:border-accent-red/50 hover:bg-surface-2"
           >
             <Activity className="h-4 w-4 text-accent-red" />
             <span className="text-xs font-semibold text-foreground">Add Reminder</span>
@@ -252,7 +292,7 @@ function MorePage() {
           <button
             type="button"
             onClick={() => openQuickAdd("note")}
-            className="ios-tap flex flex-col items-start gap-1 rounded-xl border border-border/80 bg-surface-2/40 p-3 text-left transition-colors hover:border-accent-red/50 hover:bg-surface-2"
+            className="ios-tap flex min-h-[84px] flex-col items-start gap-1 rounded-xl border border-border/80 bg-surface-2/40 p-3 text-left transition-colors hover:border-accent-red/50 hover:bg-surface-2"
           >
             <StickyNote className="h-4 w-4 text-accent-red" />
             <span className="text-xs font-semibold text-foreground">Scratchpad Note</span>
@@ -260,11 +300,12 @@ function MorePage() {
           </button>
           <Link
             to="/settings"
-            className="ios-tap flex flex-col items-start gap-1 rounded-xl border border-border/80 bg-surface-2/40 p-3 text-left transition-colors hover:border-accent-red/50 hover:bg-surface-2"
+            hash="cloud-sync"
+            className="ios-tap flex min-h-[84px] flex-col items-start gap-1 rounded-xl border border-border/80 bg-surface-2/40 p-3 text-left transition-colors hover:border-accent-red/50 hover:bg-surface-2"
           >
             <Download className="h-4 w-4 text-accent-red" />
-            <span className="text-xs font-semibold text-foreground">Backup &amp; Sync</span>
-            <span className="text-[0.7rem] text-muted-foreground">Export JSON or sync cloud</span>
+            <span className="text-xs font-semibold text-foreground">Cloud &amp; Backup</span>
+            <span className="text-[0.7rem] text-muted-foreground">Supabase sync &amp; JSON</span>
           </Link>
         </div>
       </Glass>

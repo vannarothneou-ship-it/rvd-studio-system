@@ -357,10 +357,11 @@ export async function scanReceiptWithGemini({
   apiKeyOverride?: string | undefined;
 }): Promise<ScannedReceiptResult> {
   const apiKey = (
-    apiKeyOverride ||
-    process.env["GEMINI_API_KEY"] ||
-    process.env["GOOGLE_GENERATIVE_AI_API_KEY"] ||
-    ""
+    apiKeyOverride !== undefined
+      ? apiKeyOverride
+      : process.env["GEMINI_API_KEY"] ||
+        process.env["GOOGLE_GENERATIVE_AI_API_KEY"] ||
+        ""
   ).trim();
 
   if (!apiKey) {
@@ -840,12 +841,18 @@ export async function handleScanReceiptRequest(
     );
   }
 
-  const envApiKey =
-    typeof envObj?.["GEMINI_API_KEY"] === "string"
+  const hasExplicitEnvKey =
+    Boolean(envObj) &&
+    ("GEMINI_API_KEY" in (envObj ?? {}) ||
+      "GOOGLE_GENERATIVE_AI_API_KEY" in (envObj ?? {}));
+  const envApiKey = hasExplicitEnvKey
+    ? typeof envObj?.["GEMINI_API_KEY"] === "string" &&
+      envObj["GEMINI_API_KEY"].trim()
       ? envObj["GEMINI_API_KEY"]
       : typeof envObj?.["GOOGLE_GENERATIVE_AI_API_KEY"] === "string"
         ? envObj["GOOGLE_GENERATIVE_AI_API_KEY"]
-        : undefined;
+        : ""
+    : undefined;
 
   try {
     const result = await scanReceiptWithGemini({

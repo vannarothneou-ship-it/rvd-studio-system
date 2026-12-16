@@ -1146,9 +1146,7 @@ a {
   touch-action: manipulation;
 }
 @media (max-width: 767px) {
-  html.rv-scrolling header,
-  html.rv-scrolling .glass-strong,
-  html.rv-scrolling [class*="backdrop-blur"] {
+  html.rv-scrolling .glass-strong {
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
     background-color: var(--popover) !important;

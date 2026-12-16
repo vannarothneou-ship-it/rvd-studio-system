@@ -75,13 +75,41 @@ function saveStoredFilters(filters: Record<string, string>) {
   }
 }
 
+function safeGetStorage(key: string): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeSetStorage(key: string, value: string) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Ignore storage quota or private-browsing errors on iOS Safari
+  }
+}
+
 function applyThemeToDom(theme: "dark" | "light") {
   if (typeof document === "undefined") return;
   const isLight = theme === "light";
   document.documentElement.classList.toggle("light", isLight);
+  document.documentElement.classList.toggle("dark", !isLight);
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
     meta.setAttribute("content", isLight ? "#f6f4ee" : "#0d0d0f");
+  }
+  const appleBar = document.querySelector(
+    'meta[name="apple-mobile-web-app-status-bar-style"]',
+  );
+  if (appleBar) {
+    appleBar.setAttribute(
+      "content",
+      isLight ? "default" : "black-translucent",
+    );
   }
 }
 
@@ -106,13 +134,13 @@ export const useUIStore = create<UIState>((set, get) => ({
 
   hydrateFromStorage: () => {
     if (typeof window === "undefined" || get().hydrated) return;
-    const rawScope = localStorage.getItem(SCOPE_KEY);
+    const rawScope = safeGetStorage(SCOPE_KEY);
     const scope: GlobalScope =
       rawScope === "Personal" || rawScope === "Studio" ? rawScope : "All";
-    const privacyHidden = localStorage.getItem(PRIVACY_KEY) === "1";
+    const privacyHidden = safeGetStorage(PRIVACY_KEY) === "1";
     const theme: "dark" | "light" =
-      localStorage.getItem(THEME_KEY) === "light" ? "light" : "dark";
-    const rawScale = Number(localStorage.getItem(TEXT_SCALE_KEY));
+      safeGetStorage(THEME_KEY) === "light" ? "light" : "dark";
+    const rawScale = Number(safeGetStorage(TEXT_SCALE_KEY));
     const textScale: TextScale =
       rawScale === 75 || rawScale === 150 ? rawScale : 100;
     const filters = loadStoredFilters();
@@ -122,9 +150,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   },
 
   setScope: (scope) => {
-    if (typeof window !== "undefined") {
-      localStorage.setItem(SCOPE_KEY, scope);
-    }
+    safeSetStorage(SCOPE_KEY, scope);
     set({ scope });
   },
 
@@ -135,9 +161,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   },
 
   setPrivacyHidden: (privacyHidden) => {
-    if (typeof window !== "undefined") {
-      localStorage.setItem(PRIVACY_KEY, privacyHidden ? "1" : "0");
-    }
+    safeSetStorage(PRIVACY_KEY, privacyHidden ? "1" : "0");
     set({ privacyHidden });
   },
 
@@ -146,9 +170,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   },
 
   setTheme: (theme) => {
-    if (typeof window !== "undefined") {
-      localStorage.setItem(THEME_KEY, theme);
-    }
+    safeSetStorage(THEME_KEY, theme);
     applyThemeToDom(theme);
     set({ theme });
   },
@@ -158,9 +180,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   },
 
   setTextScale: (textScale) => {
-    if (typeof window !== "undefined") {
-      localStorage.setItem(TEXT_SCALE_KEY, String(textScale));
-    }
+    safeSetStorage(TEXT_SCALE_KEY, String(textScale));
     applyTextScaleToDom(textScale);
     set({ textScale });
   },

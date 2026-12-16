@@ -27,9 +27,17 @@ async function writeWebResponseToNode(
   res: ServerResponse,
 ): Promise<void> {
   res.statusCode = webRes.status;
+  const setCookies =
+    typeof webRes.headers.getSetCookie === "function"
+      ? webRes.headers.getSetCookie()
+      : [];
   webRes.headers.forEach((value, key) => {
+    if (key.toLowerCase() === "set-cookie" && setCookies.length > 0) return;
     res.setHeader(key, value);
   });
+  if (setCookies.length > 0) {
+    res.setHeader("set-cookie", setCookies);
+  }
   const arrBuf = await webRes.arrayBuffer();
   res.end(Buffer.from(arrBuf));
 }
@@ -61,7 +69,12 @@ function devApiRoutesPlugin(): Plugin {
             return;
           }
 
-          const origin = `http://${req.headers.host || "localhost:3000"}`;
+          const forwardedProto = String(req.headers["x-forwarded-proto"] || "")
+            .split(",")[0]
+            ?.trim()
+            .toLowerCase();
+          const proto = forwardedProto === "https" ? "https" : "http";
+          const origin = `${proto}://${req.headers.host || "localhost:3000"}`;
           const fullUrl = new URL(rawUrl, origin).toString();
           const method = (req.method || "GET").toUpperCase();
           const hasBody = method !== "GET" && method !== "HEAD";

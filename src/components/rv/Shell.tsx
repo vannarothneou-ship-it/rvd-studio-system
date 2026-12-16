@@ -3,6 +3,8 @@ import {
   AlertTriangle,
   Briefcase,
   CalendarDays,
+  Cloud,
+  CloudOff,
   Eye,
   EyeOff,
   FileText,
@@ -13,18 +15,22 @@ import {
   LayoutGrid,
   Moon,
   Plus,
+  RefreshCw,
   ScanLine,
   Search,
   Settings,
+  SlidersHorizontal,
   Sun,
   Type,
   Users,
   Wallet,
   Wrench,
 } from "lucide-react";
+import { m } from "motion/react";
 import {
   Suspense,
   lazy,
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -41,10 +47,21 @@ import {
   useReceiptScanner,
 } from "@/components/rv/ReceiptScannerContext";
 import { BackToTop } from "@/components/rv/BackToTop";
+import { BottomSheet } from "@/components/rv/ui";
 import { scrollToTop, startSafeViewTransition } from "@/lib/scroll";
 import { retryPersistDB, usePersistStatus } from "@/lib/store";
 import { ledgerRepository } from "@/lib/repository";
-import { useUIStore, type GlobalScope } from "@/lib/ui-store";
+import {
+  getCloudSyncState,
+  getSupabaseSession,
+  subscribeCloudSyncState,
+  subscribeSupabaseSession,
+} from "@/lib/supabase-adapter";
+import {
+  useUIStore,
+  type GlobalScope,
+  type TextScale,
+} from "@/lib/ui-store";
 import { cn } from "@/lib/utils";
 
 const LazyCommandPalette = lazy(() =>
@@ -124,11 +141,14 @@ function ShellInner({ children }: { children: ReactNode }) {
   const { openScanner } = useReceiptScanner();
 
   const scope = useUIStore((s) => s.scope);
+  const setScope = useUIStore((s) => s.setScope);
   const privacyHidden = useUIStore((s) => s.privacyHidden);
   const togglePrivacyHidden = useUIStore((s) => s.togglePrivacyHidden);
   const theme = useUIStore((s) => s.theme);
+  const setTheme = useUIStore((s) => s.setTheme);
   const toggleTheme = useUIStore((s) => s.toggleTheme);
   const textScale = useUIStore((s) => s.textScale);
+  const setTextScale = useUIStore((s) => s.setTextScale);
   const cycleTextScale = useUIStore((s) => s.cycleTextScale);
   const editingLayout = useUIStore((s) => s.editingLayout);
   const toggleEditingLayout = useUIStore((s) => s.toggleEditingLayout);
@@ -140,13 +160,22 @@ function ShellInner({ children }: { children: ReactNode }) {
   const [paletteMounted, setPaletteMounted] = useState(false);
   const [quickAddMounted, setQuickAddMounted] = useState(false);
   const [notifMounted, setNotifMounted] = useState(false);
+  const [mobileControlsOpen, setMobileControlsOpen] = useState(false);
+  const [cloudSession, setCloudSession] = useState(() => getSupabaseSession());
   const persistStatus = usePersistStatus();
   const indexedDbPersistStatus = useSyncExternalStore(
     ledgerRepository.subscribePersistenceStatus,
     ledgerRepository.getPersistenceStatus,
     ledgerRepository.getPersistenceStatus,
   );
+  const cloudSyncState = useSyncExternalStore(
+    subscribeCloudSyncState,
+    getCloudSyncState,
+    getCloudSyncState,
+  );
   const light = theme === "light";
+
+  useEffect(() => subscribeSupabaseSession(setCloudSession), []);
 
   useEffect(() => {
     if (quickAddOpen) setQuickAddMounted(true);
@@ -157,10 +186,13 @@ function ShellInner({ children }: { children: ReactNode }) {
     return () => window.clearTimeout(id);
   }, []);
 
-  const togglePalette = (next?: boolean) => {
-    setPaletteMounted(true);
-    setPaletteOpen(typeof next === "boolean" ? next : !paletteOpen);
-  };
+  const togglePalette = useCallback(
+    (next?: boolean) => {
+      setPaletteMounted(true);
+      setPaletteOpen(typeof next === "boolean" ? next : !paletteOpen);
+    },
+    [paletteOpen, setPaletteOpen],
+  );
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -174,12 +206,10 @@ function ShellInner({ children }: { children: ReactNode }) {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  });
+  }, [paletteOpen, setPaletteOpen, togglePalette]);
 
-  const isProjectsWorkspace =
-    path.startsWith("/projects") ||
-    path.startsWith("/work") ||
-    path.startsWith("/portfolio");
+  const hasActiveQuickOverride =
+    privacyHidden || editingLayout || textScale !== 100 || scope !== "All";
 
   const isActive = (to: string) =>
     to === "/"
@@ -449,48 +479,62 @@ function ShellInner({ children }: { children: ReactNode }) {
             className="block rounded-xl border border-border/75 bg-card/80 px-3 py-2.5 transition-colors hover:border-border hover:bg-card"
           >
             <div className="flex items-center justify-between gap-2 text-[0.72rem]">
-              <span className="font-medium text-foreground">Ledger Sync</span>
+              <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                {cloudSession ? (
+                  <Cloud className="h-3.5 w-3.5 text-positive" />
+                ) : (
+                  <CloudOff className="h-3.5 w-3.5 text-muted-foreground" />
+                )}
+                Ledger Sync
+              </span>
               <span
                 className={cn(
-                  "font-num inline-flex items-center gap-1.5 font-medium",
-                  indexedDbPersistStatus.state === "failed"
+                  "font-num inline-flex items-center gap-1 font-medium",
+                  indexedDbPersistStatus.state === "failed" ||
+                    cloudSyncState.phase === "error"
                     ? "text-destructive"
-                    : indexedDbPersistStatus.state === "saving"
+                    : cloudSyncState.phase === "conflict" ||
+                        indexedDbPersistStatus.state === "saving" ||
+                        cloudSyncState.phase === "syncing"
                       ? "text-warning"
                       : "text-positive",
                 )}
               >
-                <span
-                  className={cn(
-                    "h-1.5 w-1.5 rounded-full",
-                    indexedDbPersistStatus.state === "failed"
-                      ? "bg-destructive"
-                      : indexedDbPersistStatus.state === "saving"
-                        ? "bg-warning"
-                        : "bg-positive",
-                  )}
-                />
                 {indexedDbPersistStatus.state === "failed"
                   ? "Attention"
-                  : indexedDbPersistStatus.state === "saving"
-                    ? "Saving"
-                    : "Ready"}
+                  : cloudSyncState.phase === "conflict"
+                    ? "Conflict"
+                    : cloudSyncState.phase === "syncing"
+                      ? "Syncing…"
+                      : indexedDbPersistStatus.state === "saving"
+                        ? "Saving"
+                        : cloudSession
+                          ? "Cloud on"
+                          : "Local"}
               </span>
             </div>
             <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-surface-2">
               <div
                 className={cn(
                   "h-full rounded-full transition-all duration-300",
-                  indexedDbPersistStatus.state === "failed"
+                  indexedDbPersistStatus.state === "failed" ||
+                    cloudSyncState.phase === "error"
                     ? "w-full bg-destructive"
-                    : indexedDbPersistStatus.state === "saving"
-                      ? "w-2/3 bg-accent-red"
-                      : "w-full bg-foreground/80",
+                    : cloudSyncState.phase === "conflict"
+                      ? "w-3/4 bg-warning"
+                      : indexedDbPersistStatus.state === "saving" ||
+                          cloudSyncState.phase === "syncing"
+                        ? "w-2/3 bg-accent-red"
+                        : cloudSession
+                          ? "w-full bg-positive"
+                          : "w-full bg-foreground/75",
                 )}
               />
             </div>
             <p className="mt-1.5 truncate text-[0.68rem] text-muted-foreground">
-              Local IndexedDB · Backup &amp; Cloud
+              {cloudSession
+                ? cloudSession.user.email || "Supabase auto-sync active"
+                : "Local IndexedDB · Connect cloud"}
             </p>
           </Link>
           <PWAInstallButton />
@@ -499,42 +543,88 @@ function ShellInner({ children }: { children: ReactNode }) {
 
       {/* Main Column */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Global Sticky Top Header — Responsive Desktop + Icon-Only Mobile */}
-        <header className="no-print sticky top-0 z-40 w-full border-b border-[var(--hairline-soft)] bg-background/95 px-2.5 pt-[max(0.25rem,env(safe-area-inset-top))] backdrop-blur-md sm:px-5 sm:py-0">
+        {/* Global Sticky Top Header — Clean 4-Action Mobile Bar (Never Clips) + Full Desktop Bar */}
+        <header className="no-print sticky top-0 z-40 w-full border-b border-[var(--hairline-soft)] bg-background/92 px-2.5 pt-[max(0.25rem,env(safe-area-inset-top))] backdrop-blur-md sm:px-5 sm:py-0">
           <div
             className={cn(
-              "mx-auto flex h-12 items-center justify-between gap-1.5 sm:h-14 sm:gap-3",
+              "mx-auto flex h-[54px] items-center justify-between gap-2 sm:h-14 sm:gap-3",
               isWideWorkspace ? "max-w-[1680px]" : "max-w-6xl",
             )}
           >
-            {/* Mobile Brand Icon + Settings Icon (Icons only on mobile) */}
-            <div className="flex shrink-0 items-center gap-1.5 sm:hidden">
+            {/* Mobile Left: Brand + Current Page Title */}
+            <div className="flex min-w-0 flex-1 items-center gap-2 sm:hidden">
               <Link
                 to="/"
                 aria-label={`RothVan — ${pageLabel}`}
-                className="ios-tap grid h-10 w-10 place-items-center rounded-full"
+                className="ios-tap flex min-w-0 items-center gap-2 rounded-full pr-1"
               >
                 <img
                   src="/apple-touch-icon.png"
                   alt="RothVan"
-                  className="h-7 w-7 shrink-0 rounded-full border border-border object-cover"
+                  className="h-[32px] w-[32px] shrink-0 rounded-full border border-border object-cover"
                 />
-              </Link>
-              <Link
-                to="/settings"
-                aria-label="Open Settings"
-                title="Settings"
-                className={cn(
-                  "ios-tap grid h-10 w-10 shrink-0 place-items-center rounded-full border border-border/70 text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground",
-                  path.startsWith("/settings") &&
-                    "border-accent-red/50 bg-accent-red/12 text-accent-red",
-                )}
-              >
-                <Settings className="h-4 w-4" />
+                <span className="truncate font-display text-[16px] font-semibold tracking-[-0.025em] text-foreground">
+                  {pageLabel}
+                </span>
               </Link>
             </div>
 
-            {/* Desktop Left Action: Smart Add */}
+            {/* Mobile Right: 4 Spacious 44px Touch Targets — Theme Toggle ALWAYS Visible */}
+            <div className="flex shrink-0 items-center gap-1 sm:hidden">
+              <button
+                type="button"
+                onClick={() => openQuickAdd("expense")}
+                aria-label="Smart Add"
+                title="Smart Add"
+                className="ios-tap grid h-[42px] w-[42px] min-[375px]:h-[44px] min-[375px]:w-[44px] place-items-center rounded-full bg-primary text-primary-foreground shadow-xs"
+              >
+                <Plus className="h-[19px] w-[19px]" />
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleTheme}
+                aria-label={
+                  light ? "Switch to dark mode" : "Switch to light mode"
+                }
+                title={light ? "Switch to dark mode" : "Switch to light mode"}
+                className="ios-tap grid h-[42px] w-[42px] min-[375px]:h-[44px] min-[375px]:w-[44px] place-items-center rounded-full border border-border/80 bg-card text-foreground transition-colors hover:bg-surface-2"
+              >
+                {light ? (
+                  <Moon className="h-[18px] w-[18px]" />
+                ) : (
+                  <Sun className="h-[18px] w-[18px]" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => togglePalette(true)}
+                aria-label="Search & command bar"
+                title="Search"
+                className="ios-tap grid h-[42px] w-[42px] min-[375px]:h-[44px] min-[375px]:w-[44px] place-items-center rounded-full border border-border/80 bg-card text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground"
+              >
+                <Search className="h-[18px] w-[18px]" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setMobileControlsOpen(true)}
+                aria-label="Quick display & studio controls"
+                aria-expanded={mobileControlsOpen}
+                title="Display, scan & studio controls"
+                className={cn(
+                  "ios-tap relative grid h-[42px] w-[42px] min-[375px]:h-[44px] min-[375px]:w-[44px] place-items-center rounded-full border transition-colors",
+                  hasActiveQuickOverride || cloudSyncState.phase === "conflict"
+                    ? "border-accent-red/60 bg-accent-red/12 text-accent-red"
+                    : "border-border/80 bg-card text-muted-foreground hover:bg-surface-2 hover:text-foreground",
+                )}
+              >
+                <SlidersHorizontal className="h-[18px] w-[18px]" />
+              </button>
+            </div>
+
+            {/* Desktop Left Actions: Smart Add + Search + Scope Switcher */}
             <div className="hidden items-center gap-2 sm:flex">
               <button
                 type="button"
@@ -558,32 +648,35 @@ function ShellInner({ children }: { children: ReactNode }) {
                   ⌘K
                 </kbd>
               </button>
+              <div
+                role="group"
+                aria-label="Workspace scope"
+                className="hidden items-center rounded-full border border-border bg-card p-0.5 lg:inline-flex"
+              >
+                {SCOPE_OPTIONS.map((opt) => {
+                  const active = scope === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setScope(opt.id)}
+                      aria-pressed={active}
+                      className={cn(
+                        "rounded-full px-2.5 py-1 text-[0.75rem] font-medium leading-none transition-colors",
+                        active
+                          ? "bg-surface-2 text-foreground shadow-xs"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            {/* Global Header Utility Icons (Icon-only on mobile, crisp controls on desktop) */}
-            <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
-              {/* Mobile Smart Add (icon-only) */}
-              <button
-                type="button"
-                onClick={() => openQuickAdd("expense")}
-                aria-label="Smart Add"
-                title="Smart Add"
-                className="ios-tap grid h-10 w-10 place-items-center rounded-full bg-primary text-primary-foreground shadow-xs sm:hidden"
-              >
-                <Plus className="h-4 w-4" />
-              </button>
-
-              {/* Mobile Search (icon-only) */}
-              <button
-                type="button"
-                onClick={() => togglePalette(true)}
-                aria-label="Search & command bar"
-                title="Search"
-                className="ios-tap grid h-10 w-10 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground sm:hidden"
-              >
-                <Search className="h-4 w-4" />
-              </button>
-
+            {/* Desktop Utility Controls */}
+            <div className="hidden shrink-0 items-center gap-1.5 sm:flex">
               {/* Text Scale Toggle (75% / 100% / 150%) */}
               <button
                 type="button"
@@ -591,14 +684,14 @@ function ShellInner({ children }: { children: ReactNode }) {
                 aria-label={`Text size ${textScale}% — click to switch`}
                 title={`Text size: ${textScale}% (75% / 100% / 150%)`}
                 className={cn(
-                  "ios-tap inline-flex h-10 min-w-10 items-center justify-center gap-1 rounded-full transition-colors sm:h-9 sm:border sm:border-border sm:bg-card sm:px-2.5",
+                  "ios-tap inline-flex h-9 min-w-9 items-center justify-center gap-1 rounded-full border border-border bg-card px-2.5 transition-colors",
                   textScale !== 100
                     ? "border-accent-red/50 bg-accent-red/12 text-accent-red"
                     : "text-muted-foreground hover:bg-surface-2 hover:text-foreground",
                 )}
               >
                 <Type className="h-4 w-4 shrink-0" />
-                <span className="font-num hidden text-[0.72rem] font-semibold sm:inline">
+                <span className="font-num text-[0.72rem] font-semibold">
                   {textScale}%
                 </span>
               </button>
@@ -613,7 +706,7 @@ function ShellInner({ children }: { children: ReactNode }) {
                 aria-pressed={editingLayout}
                 title={editingLayout ? "Done arranging" : "Edit layout"}
                 className={cn(
-                  "ios-tap grid h-10 w-10 place-items-center rounded-full transition-colors sm:h-9 sm:w-9 sm:border sm:border-border sm:bg-card",
+                  "ios-tap grid h-9 w-9 place-items-center rounded-full border border-border bg-card transition-colors",
                   editingLayout
                     ? "border-accent-red/60 bg-accent-red/15 text-accent-red"
                     : "text-muted-foreground hover:bg-surface-2 hover:text-foreground",
@@ -630,7 +723,7 @@ function ShellInner({ children }: { children: ReactNode }) {
                 aria-pressed={privacyHidden}
                 title={privacyHidden ? "Show balances" : "Hide balances"}
                 className={cn(
-                  "ios-tap grid h-10 w-10 place-items-center rounded-full transition-colors sm:h-9 sm:w-9 sm:border sm:border-border sm:bg-card",
+                  "ios-tap grid h-9 w-9 place-items-center rounded-full border border-border bg-card transition-colors",
                   privacyHidden
                     ? "border-accent-red/60 bg-accent-red/15 text-accent-red"
                     : "text-muted-foreground hover:bg-surface-2 hover:text-foreground",
@@ -649,12 +742,12 @@ function ShellInner({ children }: { children: ReactNode }) {
                 onClick={toggleTheme}
                 aria-label="Toggle theme"
                 title={light ? "Switch to dark mode" : "Switch to light mode"}
-                className="ios-tap grid h-10 w-10 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground sm:h-9 sm:w-9 sm:border sm:border-border sm:bg-card"
+                className="ios-tap grid h-9 w-9 place-items-center rounded-full border border-border bg-card text-foreground transition-colors hover:bg-surface-2"
               >
                 {light ? (
                   <Moon className="h-4 w-4" />
                 ) : (
-                  <Sun className="h-4 w-4 text-foreground" />
+                  <Sun className="h-4 w-4" />
                 )}
               </button>
 
@@ -670,7 +763,7 @@ function ShellInner({ children }: { children: ReactNode }) {
                 }
                 aria-label="Scan receipt"
                 title="Scan receipt"
-                className="ios-tap hidden h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-[0.8125rem] font-medium leading-none tracking-[-0.01em] text-foreground transition-colors hover:border-accent-red/50 hover:text-accent-red sm:inline-flex"
+                className="ios-tap inline-flex h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-[0.8125rem] font-medium leading-none tracking-[-0.01em] text-foreground transition-colors hover:border-accent-red/50 hover:text-accent-red"
               >
                 <ScanLine className="h-3.5 w-3.5 shrink-0" />
                 <span className="hidden lg:inline">Scan</span>
@@ -681,10 +774,41 @@ function ShellInner({ children }: { children: ReactNode }) {
 
         <main
           className={cn(
-            "mx-auto w-full min-w-0 flex-1 px-3 pt-2.5 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-5 sm:py-5 sm:pb-8",
+            "mx-auto w-full min-w-0 flex-1 px-3 pt-3 pb-[calc(6.25rem+env(safe-area-inset-bottom))] sm:px-5 sm:py-5 sm:pb-8",
             isWideWorkspace ? "max-w-[1680px]" : "max-w-6xl",
+            swipeDir === 1
+              ? "page-enter-next"
+              : swipeDir === -1
+                ? "page-enter-prev"
+                : "page-enter",
           )}
         >
+          {cloudSyncState.phase === "conflict" && (
+            <div
+              role="alert"
+              className="no-print mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/45 bg-warning/10 px-4 py-3 text-xs text-foreground"
+            >
+              <div className="flex min-w-0 items-start gap-2.5">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+                <div className="min-w-0">
+                  <p className="font-semibold text-foreground">
+                    Cloud sync needs your choice
+                  </p>
+                  <p className="mt-0.5 text-muted-foreground">
+                    Another device updated your studio data while this device had
+                    offline edits.
+                  </p>
+                </div>
+              </div>
+              <Link
+                to="/settings"
+                hash="cloud-sync"
+                className="inline-flex min-h-[38px] shrink-0 items-center rounded-full bg-primary px-3.5 font-medium text-primary-foreground hover:bg-[var(--primary-hover,var(--primary))]"
+              >
+                Resolve in Settings
+              </Link>
+            </div>
+          )}
           {persistStatus.lastError && (
             <div
               role="alert"
@@ -747,7 +871,10 @@ function ShellInner({ children }: { children: ReactNode }) {
             </div>
           )}
           {indexedDbPersistStatus.state === "saving" && (
-            <p className="no-print mb-3 text-[11px] text-muted-foreground" role="status">
+            <p
+              className="no-print mb-3 text-[11px] text-muted-foreground"
+              role="status"
+            >
               Saving local database…
             </p>
           )}
@@ -755,12 +882,12 @@ function ShellInner({ children }: { children: ReactNode }) {
         </main>
       </div>
 
-      {/* Mobile 5-Tab Bottom Bar */}
+      {/* Mobile 5-Tab Bottom Bar with Crisp Labels & Spring Active Indicator */}
       <nav
         aria-label="Mobile navigation"
-        className="no-print pointer-events-none fixed inset-x-0 bottom-0 z-40 px-2 pt-1 pb-[max(0.55rem,env(safe-area-inset-bottom))] min-[375px]:px-3 sm:hidden"
+        className="no-print pointer-events-none fixed inset-x-0 bottom-0 z-40 px-2 pt-1 pb-[max(0.45rem,env(safe-area-inset-bottom))] min-[375px]:px-3 sm:hidden"
       >
-        <div className="pointer-events-auto mx-auto grid max-w-md grid-cols-5 items-center gap-0.5 rounded-[22px] border border-[var(--glass-border)] bg-[var(--glass-strong)] px-1 py-1 shadow-[0_14px_34px_-12px_oklch(0_0_0/65%),inset_0_0.5px_0_oklch(1_0_0/12%)] backdrop-blur-2xl backdrop-saturate-150 min-[375px]:gap-1 min-[375px]:px-1.5">
+        <div className="pointer-events-auto mx-auto grid max-w-md grid-cols-5 items-center gap-0.5 rounded-[22px] border border-[var(--glass-border)] bg-[var(--glass-strong)] px-1.5 py-1 shadow-[0_14px_34px_-12px_oklch(0_0_0/55%),inset_0_0.5px_0_oklch(1_0_0/12%)] backdrop-blur-2xl backdrop-saturate-150">
           {MOBILE_TABS.map((tab) => {
             const Icon = tab.icon;
             const on =
@@ -775,33 +902,235 @@ function ShellInner({ children }: { children: ReactNode }) {
                 to={tab.to}
                 aria-label={tab.label}
                 aria-current={on ? "page" : undefined}
-                title={tab.label}
                 onClick={handleBottomTabClick(tab.to)}
                 className={cn(
-                  "ios-tap relative flex min-h-[48px] shrink-0 items-center justify-center rounded-2xl transition-colors",
+                  "ios-tap relative flex min-h-[50px] shrink-0 flex-col items-center justify-center gap-1 rounded-[16px] px-1 py-1.5 transition-colors",
                   on
-                    ? "bg-surface-2 text-foreground shadow-[inset_0_0.5px_0_oklch(1_0_0/10%)]"
+                    ? "text-foreground"
                     : "text-muted-foreground hover:text-foreground",
                 )}
               >
+                {on && (
+                  <m.span
+                    layoutId="mobile-nav-active-pill"
+                    transition={{ type: "spring", stiffness: 520, damping: 38 }}
+                    aria-hidden="true"
+                    className="absolute inset-0 rounded-[16px] border border-border/75 bg-surface-2 shadow-[inset_0_0.5px_0_oklch(1_0_0/10%)]"
+                  />
+                )}
                 <Icon
                   className={cn(
-                    "h-5 w-5 shrink-0 transition-transform duration-150",
-                    on && "scale-105 text-accent-red",
+                    "relative z-10 h-[20px] w-[20px] shrink-0 transition-transform duration-150",
+                    on && "scale-[1.04] text-accent-red",
                   )}
                   strokeWidth={on ? 2.25 : 1.75}
                 />
-                {on ? (
-                  <span
-                    aria-hidden="true"
-                    className="absolute bottom-1 h-1 w-1 rounded-full bg-accent-red"
-                  />
-                ) : null}
+                <span
+                  className={cn(
+                    "relative z-10 max-w-full truncate text-[10px] leading-none tracking-[-0.01em]",
+                    on ? "font-semibold text-foreground" : "font-medium",
+                  )}
+                >
+                  {tab.label}
+                </span>
               </Link>
             );
           })}
         </div>
       </nav>
+
+      {/* Mobile Quick Display & Studio Controls Sheet */}
+      <BottomSheet
+        open={mobileControlsOpen}
+        onClose={() => setMobileControlsOpen(false)}
+        title="Display & Quick Controls"
+        subtitle="RothVan Studio"
+      >
+        <div className="space-y-4">
+          {/* Dark / Light Mode */}
+          <div className="space-y-1.5">
+            <p className="label-mono">Appearance</p>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setTheme("dark")}
+                aria-pressed={!light}
+                className={cn(
+                  "ios-tap inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl border px-3 text-sm font-semibold transition-colors",
+                  !light
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-border bg-card text-foreground hover:bg-surface-2",
+                )}
+              >
+                <Moon className="h-4 w-4" />
+                Dark mode
+              </button>
+              <button
+                type="button"
+                onClick={() => setTheme("light")}
+                aria-pressed={light}
+                className={cn(
+                  "ios-tap inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl border px-3 text-sm font-semibold transition-colors",
+                  light
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-border bg-card text-foreground hover:bg-surface-2",
+                )}
+              >
+                <Sun className="h-4 w-4" />
+                Light mode
+              </button>
+            </div>
+          </div>
+
+          {/* Text Scale */}
+          <div className="space-y-1.5">
+            <p className="label-mono">Text Size</p>
+            <div className="grid grid-cols-3 gap-2">
+              {([75, 100, 150] as TextScale[]).map((scale) => (
+                <button
+                  key={scale}
+                  type="button"
+                  onClick={() => setTextScale(scale)}
+                  aria-pressed={textScale === scale}
+                  className={cn(
+                    "ios-tap font-num inline-flex min-h-[44px] items-center justify-center rounded-xl border text-sm font-semibold transition-colors",
+                    textScale === scale
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-border bg-card text-foreground hover:bg-surface-2",
+                  )}
+                >
+                  {scale}%
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Workspace Scope */}
+          <div className="space-y-1.5">
+            <p className="label-mono">Workspace Focus</p>
+            <div className="grid grid-cols-3 gap-2">
+              {SCOPE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setScope(opt.id)}
+                  aria-pressed={scope === opt.id}
+                  className={cn(
+                    "ios-tap inline-flex min-h-[44px] items-center justify-center rounded-xl border text-sm font-semibold transition-colors",
+                    scope === opt.id
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-border bg-card text-foreground hover:bg-surface-2",
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Studio Tools */}
+          <div className="space-y-1.5">
+            <p className="label-mono">Tools</p>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileControlsOpen(false);
+                  openScanner(
+                    scope === "Studio" || (scope === "All" && isStudioRoute)
+                      ? "Studio"
+                      : "Personal",
+                  );
+                }}
+                className="ios-tap flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 text-sm font-semibold text-foreground hover:bg-surface-2"
+              >
+                <ScanLine className="h-4 w-4 text-accent-red" />
+                Scan Receipt
+              </button>
+
+              <button
+                type="button"
+                onClick={togglePrivacyHidden}
+                aria-pressed={privacyHidden}
+                className={cn(
+                  "ios-tap flex min-h-[48px] items-center justify-center gap-2 rounded-xl border px-3 text-sm font-semibold transition-colors",
+                  privacyHidden
+                    ? "border-accent-red/50 bg-accent-red/12 text-accent-red"
+                    : "border-border bg-card text-foreground hover:bg-surface-2",
+                )}
+              >
+                {privacyHidden ? (
+                  <EyeOff className="h-4 w-4" />
+                ) : (
+                  <Eye className="h-4 w-4" />
+                )}
+                {privacyHidden ? "Hidden" : "Privacy"}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  toggleEditingLayout();
+                  setMobileControlsOpen(false);
+                }}
+                aria-pressed={editingLayout}
+                className={cn(
+                  "ios-tap flex min-h-[48px] items-center justify-center gap-2 rounded-xl border px-3 text-sm font-semibold transition-colors",
+                  editingLayout
+                    ? "border-accent-red/50 bg-accent-red/12 text-accent-red"
+                    : "border-border bg-card text-foreground hover:bg-surface-2",
+                )}
+              >
+                <LayoutGrid className="h-4 w-4" />
+                {editingLayout ? "Done Layout" : "Edit Layout"}
+              </button>
+
+              <Link
+                to="/settings"
+                onClick={() => setMobileControlsOpen(false)}
+                className="ios-tap flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 text-sm font-semibold text-foreground hover:bg-surface-2"
+              >
+                <Settings className="h-4 w-4 text-muted-foreground" />
+                Settings
+              </Link>
+            </div>
+          </div>
+
+          {/* Cloud Sync Quick Status */}
+          <Link
+            to="/settings"
+            hash="cloud-sync"
+            onClick={() => setMobileControlsOpen(false)}
+            className="ios-tap flex min-h-[54px] items-center justify-between gap-3 rounded-2xl border border-border bg-muted/35 px-3.5 py-2.5"
+          >
+            <div className="flex min-w-0 items-center gap-2.5">
+              {cloudSession ? (
+                <Cloud className="h-4 w-4 shrink-0 text-positive" />
+              ) : (
+                <CloudOff className="h-4 w-4 shrink-0 text-muted-foreground" />
+              )}
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold text-foreground">
+                  {cloudSession ? "Cloud Sync Active" : "Cloud Sync & Backup"}
+                </p>
+                <p className="truncate text-xs text-muted-foreground">
+                  {cloudSyncState.phase === "conflict"
+                    ? "Tap to resolve sync conflict"
+                    : cloudSession
+                      ? cloudSession.user.email || "Auto-syncing across devices"
+                      : "Sign in to sync across iPhone & desktop"}
+                </p>
+              </div>
+            </div>
+            <RefreshCw
+              className={cn(
+                "h-4 w-4 shrink-0 text-muted-foreground",
+                cloudSyncState.phase === "syncing" && "animate-spin text-accent-red",
+              )}
+            />
+          </Link>
+        </div>
+      </BottomSheet>
 
       {quickAddMounted && (
         <Suspense fallback={null}>
