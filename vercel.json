@@ -1,10 +1,4 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "framework": "tanstack-start",
-  "git": {
-    "deploymentEnabled": {
-      "main": false,
-      "feature/portfolio-r2-library-foundation": false
-    }
-  }
+  "framework": "tanstack-start"
 }

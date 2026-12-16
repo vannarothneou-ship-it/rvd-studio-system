@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { agreementPages } from "@/components/rv/AgreementDoc";
 import { moveBentoItem, packBentoItems } from "@/components/rv/BentoGrid";
 import {
@@ -403,6 +403,9 @@ describe("commercial document workflow", () => {
 
 describe("connected studio lifecycle automation", () => {
   it("automates Lead -> Active, Service -> Quotation -> Agreement -> Invoice -> Delivery -> Paid -> Closed", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-22T12:00:00Z"));
+    try {
     let db = getDB();
     const svc = db.services[0]!;
     const leadClient = db.clients.find((c) => c.status === "Lead")!;
@@ -501,6 +504,9 @@ describe("connected studio lifecycle automation", () => {
     expect(db.projects.find((p) => p.id === savedQuote.projectId)?.status).toBe(
       "Delivered",
     );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("parses service timelines cleanly", () => {

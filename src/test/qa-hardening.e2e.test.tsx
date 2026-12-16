@@ -277,6 +277,9 @@ describe("Phase 8 QA Hardening — Top 10 End-to-End Flows", () => {
   });
 
   it("4 & 5) Convert quotation -> invoice and record partial + full payment with Undo rollback", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-29T12:00:00Z"));
+    try {
     const client: Client = {
       id: "cli-qa",
       code: "C-101",
@@ -373,6 +376,9 @@ describe("Phase 8 QA Hardening — Top 10 End-to-End Flows", () => {
     db = deletePayment(db, p2Id);
     expect(invoiceView(inv, db).balance).toBe(540);
     expect(invoiceView(inv, db).status).toBe("Partial");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("6) Switch scope strictly isolates Personal and Studio totals in UI state & finance engine", () => {
