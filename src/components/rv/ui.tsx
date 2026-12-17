@@ -563,7 +563,7 @@ export function BottomSheet({
               </div>
               <div
                 onPointerDown={(e) => e.stopPropagation()}
-                className="flex-1 overflow-y-auto px-4 py-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:px-5"
+                className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-4 py-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:px-5"
               >
                 {children}
               </div>

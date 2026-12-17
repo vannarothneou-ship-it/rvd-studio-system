@@ -567,7 +567,7 @@ export function QuickAddSheet() {
       title="Quick Add"
       subtitle={`Scope · ${globalScope}`}
     >
-      <div className="space-y-4">
+      <div className="min-w-0 max-w-full space-y-4">
         <div className="space-y-2 rounded-2xl border border-border bg-muted/35 p-2.5 transition-colors focus-within:border-primary/45 focus-within:bg-card/80">
           <div className="flex items-center gap-2">
             <Sparkles className="h-4 w-4 shrink-0 text-primary" />
@@ -609,6 +609,7 @@ export function QuickAddSheet() {
 
         <SlidingTabs
           layoutGroup="quick-add-sheet-tabs"
+          className="no-scrollbar max-w-full overflow-x-auto"
           options={TAB_OPTIONS}
           value={tab}
           onChange={(nextTab) => {
@@ -778,8 +779,8 @@ export function QuickAddSheet() {
                 onChange={(e) => setDesc(e.target.value)}
                 className="field h-11 text-base sm:text-sm"
               />
-              <div className="grid grid-cols-2 gap-2.5">
-                <label className="block space-y-1">
+              <div className="grid min-w-0 grid-cols-2 gap-2.5">
+                <label className="block min-w-0 space-y-1">
                   <span className="label-mono block text-[0.65rem]">
                     Method
                   </span>
