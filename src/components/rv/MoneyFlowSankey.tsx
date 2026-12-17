@@ -153,7 +153,7 @@ function buildSankeyGeometry(
     rowCount * rowStep + (compact ? 20 : 34),
   );
   const usableH = height - topY * 2;
-  const barW = compact ? 10 : 12;
+  const barW = compact ? 7 : 8;
 
   const srcX = compact ? 86 : 112;
   const bucketX = showSources ? Math.round(width * 0.44) : compact ? 86 : 112;
@@ -290,14 +290,28 @@ function buildSankeyGeometry(
 function KeptDonutRing({
   pct,
   hasIncome,
+  buckets,
 }: {
   pct: number;
   hasIncome: boolean;
+  buckets: MoneyFlowData["buckets"];
 }) {
   const r = 28;
   const c = 2 * Math.PI * r;
   const clamped = Math.max(0, Math.min(100, pct));
   const dash = (clamped / 100) * c;
+
+  const segments = useMemo(() => {
+    if (hasIncome || buckets.length === 0) return [];
+    const total = buckets.reduce((sum, b) => sum + Math.max(0, b.amount), 0) || 1;
+    let offset = 0;
+    return buckets.map((b) => {
+      const len = (Math.max(0, b.amount) / total) * c;
+      const seg = { id: b.id, color: b.color, len, offset };
+      offset += len;
+      return seg;
+    });
+  }, [hasIncome, buckets, c]);
 
   return (
     <div className="relative grid h-[72px] w-[72px] shrink-0 place-items-center">
@@ -308,31 +322,42 @@ function KeptDonutRing({
           r={r}
           fill="none"
           stroke="var(--border)"
-          strokeWidth="6.5"
+          strokeWidth="6"
         />
-        <circle
-          cx="36"
-          cy="36"
-          r={r}
-          fill="none"
-          stroke={
-            hasIncome
-              ? clamped >= 15
-                ? "var(--chart-3)"
-                : "var(--chart-1)"
-              : "var(--chart-1)"
-          }
-          strokeWidth="6.5"
-          strokeLinecap="round"
-          strokeDasharray={`${dash} ${c}`}
-          className="transition-all duration-500"
-        />
+        {hasIncome ? (
+          <circle
+            cx="36"
+            cy="36"
+            r={r}
+            fill="none"
+            stroke={clamped >= 15 ? "#30D158" : "#FF453A"}
+            strokeWidth="6"
+            strokeLinecap="round"
+            strokeDasharray={`${dash} ${c}`}
+            className="transition-all duration-500"
+          />
+        ) : (
+          segments.map((seg) => (
+            <circle
+              key={seg.id}
+              cx="36"
+              cy="36"
+              r={r}
+              fill="none"
+              stroke={seg.color}
+              strokeWidth="6"
+              strokeDasharray={`${Math.max(0, seg.len - 2)} ${c}`}
+              strokeDashoffset={-seg.offset}
+              className="transition-all duration-500"
+            />
+          ))
+        )}
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center text-center leading-none">
         <span className="font-num text-sm font-bold text-foreground">
           {hasIncome ? `${clamped}%` : "Out"}
         </span>
-        <span className="mt-0.5 text-[0.6rem] text-muted-foreground">
+        <span className="mt-0.5 font-sans text-[0.6rem] text-muted-foreground">
           {hasIncome ? "kept" : "flow"}
         </span>
       </div>
@@ -566,7 +591,8 @@ export function MoneyFlowSankeyCard({
                 <div className="md:hidden">
                   <svg
                     viewBox={`0 0 ${mobileGeo.width} ${mobileGeo.height}`}
-                    className="flow-chart-in h-auto w-full select-none"
+                    style={{ fontFamily: "var(--font-sans)" }}
+                    className="flow-chart-in h-auto w-full select-none font-sans"
                     role="img"
                     aria-label="Money flow river chart"
                   >
@@ -577,7 +603,7 @@ export function MoneyFlowSankeyCard({
                           key={r.id}
                           d={r.d}
                           fill={r.color}
-                          fillOpacity={hoveredId ? (hi ? 0.65 : 0.09) : 0.36}
+                          fillOpacity={hoveredId ? (hi ? 0.78 : 0.1) : 0.42}
                           className="flow-ribbon-in transition-opacity duration-200"
                           onClick={() =>
                             setHoveredId((cur) =>
@@ -605,7 +631,7 @@ export function MoneyFlowSankeyCard({
                             y={n.y}
                             width={n.w}
                             height={n.h}
-                            rx={4.5}
+                            rx={3.5}
                             fill={n.color}
                           />
                           <text
@@ -655,7 +681,7 @@ export function MoneyFlowSankeyCard({
                             y={n.y}
                             width={n.w}
                             height={n.h}
-                            rx={4.5}
+                            rx={3.5}
                             fill={n.color}
                           />
                           <text
@@ -673,7 +699,7 @@ export function MoneyFlowSankeyCard({
                               className="font-num"
                               fontWeight={600}
                             >
-                              {fmt(n.amount, true)}
+                              {fmt(n.amount)}
                             </tspan>
                           </text>
                         </g>
@@ -686,7 +712,8 @@ export function MoneyFlowSankeyCard({
                 <div className="hidden md:block">
                   <svg
                     viewBox={`0 0 ${desktopGeo.width} ${desktopGeo.height}`}
-                    className="flow-chart-in h-auto w-full select-none"
+                    style={{ fontFamily: "var(--font-sans)" }}
+                    className="flow-chart-in h-auto w-full select-none font-sans"
                     role="img"
                     aria-label="Interactive money flow Sankey diagram"
                   >
@@ -887,7 +914,11 @@ export function MoneyFlowSankeyCard({
           {/* Right / Bottom Decluttered Summary Column */}
           <div className="space-y-4 border-t border-border pt-4 lg:col-span-3 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0">
             <div className="flex items-center gap-3">
-              <KeptDonutRing pct={flow.keptPct} hasIncome={flow.hasIncome} />
+              <KeptDonutRing
+                pct={flow.keptPct}
+                hasIncome={flow.hasIncome}
+                buckets={flow.buckets}
+              />
               <div className="min-w-0">
                 <p className="label-mono">
                   {flow.hasIncome ? "Leftover" : "Total out"}
@@ -983,8 +1014,15 @@ export function MoneyFlowSankeyCard({
                             {shortFlowLabel(cat.category)}
                           </span>
                         </span>
-                        <span className="font-num shrink-0 font-semibold text-foreground">
-                          {fmt(cat.amount, true)}
+                        <span className="font-num flex shrink-0 items-center gap-1.5">
+                          <span className="font-semibold text-foreground">
+                            {fmt(cat.amount)}
+                          </span>
+                          <span className="w-7 text-right text-[0.68rem] text-muted-foreground">
+                            {flow.totalSpend > 0
+                              ? `${Math.round((cat.amount / flow.totalSpend) * 100)}%`
+                              : "0%"}
+                          </span>
                         </span>
                       </button>
                     );
