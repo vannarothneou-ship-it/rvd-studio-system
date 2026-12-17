@@ -114,6 +114,14 @@ function serviceIcon(s: Service): LucideIcon {
 }
 
 function Services() {
+  return <ServicesWorkspace />;
+}
+
+export function ServicesWorkspace({
+  embedded = false,
+}: {
+  embedded?: boolean;
+}) {
   const services = useDB((d) => d.services);
   const ownerName = useDB((d) => d.settings.ownerName);
   const projects = useDB((d) => d.projects);
@@ -473,59 +481,72 @@ function Services() {
     ],
   );
 
+  const serviceHeaderActions = (
+    <div className="flex flex-wrap items-center gap-2">
+      <Btn
+        type="button"
+        onClick={togglePrivacyHidden}
+        aria-label={
+          privacyHidden ? "Show service rates" : "Hide service rates"
+        }
+        title={privacyHidden ? "Show rates" : "Hide rates"}
+      >
+        {privacyHidden ? (
+          <Eye className="h-4 w-4 text-primary" />
+        ) : (
+          <EyeOff className="h-4 w-4" />
+        )}
+        <span>{privacyHidden ? "Show rates" : "Hide rates"}</span>
+      </Btn>
+      {!embedded && (
+        <EditLayoutButton
+          editing={editingLayout}
+          onToggle={() => setEditingLayout((e) => !e)}
+        />
+      )}
+      <Btn
+        variant="gold"
+        onClick={() =>
+          openEditor({
+            id: uid(),
+            code: nextCode(
+              "SV-",
+              services.map((s) => s.code),
+            ),
+            pillar: pillar === "All" ? (PILLARS[0] ?? "") : pillar,
+            name: "",
+            unit: "Fixed fee",
+            rate: 0,
+            scope: "",
+            timeline: "",
+            overage: 0,
+            tags: pillar === "All" ? [] : [pillar],
+          })
+        }
+      >
+        <Plus className="h-4 w-4" />
+        New service
+      </Btn>
+    </div>
+  );
+
   return (
     <>
-      <PageHeader
-        title="Services"
-        subtitle="Service catalog, deliverables, and standard pricing tiers"
-        owner={ownerName}
-        action={
-          <div className="flex flex-wrap items-center gap-2">
-            <Btn
-              type="button"
-              onClick={togglePrivacyHidden}
-              aria-label={
-                privacyHidden ? "Show service rates" : "Hide service rates"
-              }
-              title={privacyHidden ? "Show rates" : "Hide rates"}
-            >
-              {privacyHidden ? (
-                <Eye className="h-4 w-4 text-primary" />
-              ) : (
-                <EyeOff className="h-4 w-4" />
-              )}
-              <span>{privacyHidden ? "Show rates" : "Hide rates"}</span>
-            </Btn>
-            <EditLayoutButton
-              editing={editingLayout}
-              onToggle={() => setEditingLayout((e) => !e)}
-            />
-            <Btn
-              variant="gold"
-              onClick={() =>
-                openEditor({
-                  id: uid(),
-                  code: nextCode(
-                    "SV-",
-                    services.map((s) => s.code),
-                  ),
-                  pillar: pillar === "All" ? (PILLARS[0] ?? "") : pillar,
-                  name: "",
-                  unit: "Fixed fee",
-                  rate: 0,
-                  scope: "",
-                  timeline: "",
-                  overage: 0,
-                  tags: pillar === "All" ? [] : [pillar],
-                })
-              }
-            >
-              <Plus className="h-4 w-4" />
-              New service
-            </Btn>
-          </div>
-        }
-      />
+      {embedded ? (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-muted-foreground">
+            Service catalog, deliverables, and standard pricing tiers
+          </p>
+          {serviceHeaderActions}
+        </div>
+      ) : (
+        <PageHeader
+          title="Services"
+          subtitle="Service catalog, deliverables, and standard pricing tiers"
+          owner={ownerName}
+          action={serviceHeaderActions}
+        />
+      )}
 
       <EditableBentoGrid
         pageKey="services"

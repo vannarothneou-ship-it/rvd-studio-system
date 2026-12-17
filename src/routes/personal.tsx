@@ -1,5 +1,5 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { lazy, Suspense, useCallback, useMemo, useState } from "react";
+import { createFileRoute, Link, useLocation } from "@tanstack/react-router";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import {
   Activity,
   ArrowDownLeft,
@@ -217,11 +217,26 @@ const BOOL_FLAGS: readonly ("0" | "1")[] = ["0", "1"];
 
 function PersonalPage() {
   const db = useDB((d) => d);
+  const location = useLocation();
   const r = safeKhrRate(db.settings.khrRate);
   const globalScope = useUIStore((s) => s.scope);
   const setGlobalScope = useUIStore((s) => s.setScope);
   const privacyHidden = useUIStore((s) => s.privacyHidden);
   const togglePrivacyHidden = useUIStore((s) => s.togglePrivacyHidden);
+
+  useEffect(() => {
+    const rawSearch =
+      typeof location.searchStr === "string"
+        ? location.searchStr
+        : typeof window !== "undefined"
+          ? window.location.search
+          : "";
+    const params = new URLSearchParams(rawSearch);
+    const s = params.get("scope")?.toLowerCase();
+    if (s === "studio") setGlobalScope("Studio");
+    else if (s === "personal") setGlobalScope("Personal");
+    else if (s === "all" || s === "combined") setGlobalScope("All");
+  }, [location.searchStr, setGlobalScope]);
 
   const moneyScope: FinanceScope =
     globalScope === "Personal"

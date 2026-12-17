@@ -1,8 +1,8 @@
 import { Link } from "@tanstack/react-router";
-import { BriefcaseBusiness, FolderKanban } from "lucide-react";
+import { Activity, BriefcaseBusiness, FolderKanban } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-type WorkspaceSection = "client-projects" | "work-tasks";
+type WorkspaceSection = "client-projects" | "work-tasks" | "health";
 
 const links = [
   {
@@ -20,13 +20,21 @@ const links = [
     search: { view: "tasks" as const },
     icon: BriefcaseBusiness,
   },
+  {
+    id: "health" as const,
+    label: "Delivery Health",
+    description: "14-week output & SLA velocity",
+    to: "/projects" as const,
+    search: { view: "health" as const },
+    icon: Activity,
+  },
 ];
 
 export function ProjectsWorkspaceNav({ active }: { active: WorkspaceSection }) {
   return (
     <nav
       aria-label="Projects workspace"
-      className="mb-5 grid grid-cols-1 gap-2 rounded-2xl border border-border/80 bg-card/55 p-2 sm:grid-cols-2"
+      className="mb-5 grid grid-cols-1 gap-2 rounded-2xl border border-border/80 bg-card/55 p-2 sm:grid-cols-3"
     >
       {links.map((item) => {
         const Icon = item.icon;
@@ -65,6 +73,19 @@ export function ProjectsWorkspaceNav({ active }: { active: WorkspaceSection }) {
               key={item.id}
               to="/projects"
               search={{ view: "tasks" }}
+              aria-current={selected ? "page" : undefined}
+              className={linkClass}
+            >
+              {content}
+            </Link>
+          );
+        }
+        if (item.id === "health") {
+          return (
+            <Link
+              key={item.id}
+              to="/projects"
+              search={{ view: "health" }}
               aria-current={selected ? "page" : undefined}
               className={linkClass}
             >

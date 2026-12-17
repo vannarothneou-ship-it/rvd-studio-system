@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
   AlertTriangle,
@@ -11,8 +11,9 @@ import {
   Download,
   Eye,
   EyeOff,
+  FileText,
   FolderKanban,
-  Grid2x2,
+  Images,
   Info,
   LogOut,
   Monitor,
@@ -142,11 +143,15 @@ const sfields: Field<Service>[] = [
   { k: "scope", label: "Scope (one per line)", type: "textarea" },
 ];
 
+const LazyMoreToolsWorkspace = lazy(() =>
+  import("@/routes/more").then((m) => ({ default: m.MoreToolsWorkspace })),
+);
+
 function Page() {
   const db = useDB((d) => d);
   const s = db.settings;
   const [settingsTab, setSettingsTab] = useState<
-    "business" | "backup" | "alerts" | "terms" | "all"
+    "business" | "backup" | "alerts" | "terms" | "tools" | "all"
   >("business");
   const showSec = (key: "business" | "backup" | "alerts" | "terms") =>
     settingsTab === "all" || settingsTab === key;
@@ -793,6 +798,7 @@ function Page() {
               { id: "backup", label: "Cloud & Backup" },
               { id: "alerts", label: "Alerts" },
               { id: "terms", label: "Terms" },
+              { id: "tools", label: "Tools & Log" },
               { id: "all", label: "All" },
             ]}
           />
@@ -800,12 +806,12 @@ function Page() {
       />
 
       {/* Mobile-only workspace navigation moved from bottom bar */}
-      <div className="mb-4 grid grid-cols-3 gap-2 sm:hidden">
+      <div className="mb-4 grid grid-cols-2 gap-2 sm:hidden">
         <Link
           to="/calendar"
-          className="ios-tap flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-border/70 bg-card/80 px-2 py-3 text-center transition-colors hover:border-primary/40 hover:bg-muted/40"
+          className="ios-tap flex items-center gap-2.5 rounded-2xl border border-border/70 bg-card/80 px-3 py-2.5 transition-colors hover:border-primary/40 hover:bg-muted/40"
         >
-          <span className="grid h-9 w-9 place-items-center rounded-xl border border-border/60 bg-muted/40 text-foreground">
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-border/60 bg-muted/40 text-foreground">
             <CalendarDays className="h-4 w-4" />
           </span>
           <span className="text-xs font-semibold text-foreground">
@@ -814,9 +820,9 @@ function Page() {
         </Link>
         <Link
           to="/projects"
-          className="ios-tap flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-border/70 bg-card/80 px-2 py-3 text-center transition-colors hover:border-primary/40 hover:bg-muted/40"
+          className="ios-tap flex items-center gap-2.5 rounded-2xl border border-border/70 bg-card/80 px-3 py-2.5 transition-colors hover:border-primary/40 hover:bg-muted/40"
         >
-          <span className="grid h-9 w-9 place-items-center rounded-xl border border-border/60 bg-muted/40 text-foreground">
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-border/60 bg-muted/40 text-foreground">
             <FolderKanban className="h-4 w-4" />
           </span>
           <span className="text-xs font-semibold text-foreground">
@@ -824,17 +830,42 @@ function Page() {
           </span>
         </Link>
         <Link
-          to="/more"
-          className="ios-tap flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-border/70 bg-card/80 px-2 py-3 text-center transition-colors hover:border-primary/40 hover:bg-muted/40"
+          to="/invoices"
+          className="ios-tap flex items-center gap-2.5 rounded-2xl border border-border/70 bg-card/80 px-3 py-2.5 transition-colors hover:border-primary/40 hover:bg-muted/40"
         >
-          <span className="grid h-9 w-9 place-items-center rounded-xl border border-border/60 bg-muted/40 text-foreground">
-            <Grid2x2 className="h-4 w-4" />
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-border/60 bg-muted/40 text-foreground">
+            <FileText className="h-4 w-4" />
           </span>
           <span className="text-xs font-semibold text-foreground">
-            More Tools
+            Billing
+          </span>
+        </Link>
+        <Link
+          to="/portfolio"
+          className="ios-tap flex items-center gap-2.5 rounded-2xl border border-border/70 bg-card/80 px-3 py-2.5 transition-colors hover:border-primary/40 hover:bg-muted/40"
+        >
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-border/60 bg-muted/40 text-foreground">
+            <Images className="h-4 w-4" />
+          </span>
+          <span className="text-xs font-semibold text-foreground">
+            Portfolio
           </span>
         </Link>
       </div>
+
+      {(settingsTab === "tools" || settingsTab === "all") && (
+        <div className="mb-4">
+          <Suspense
+            fallback={
+              <div className="py-8 text-center text-xs text-muted-foreground">
+                Loading studio tools &amp; activity log…
+              </div>
+            }
+          >
+            <LazyMoreToolsWorkspace embedded />
+          </Suspense>
+        </div>
+      )}
 
       <R2CloudSyncCard hidden={!showSec("backup")} />
 

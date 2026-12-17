@@ -93,23 +93,18 @@ const SIDEBAR_GROUPS = [
       { to: "/calendar", label: "Calendar", icon: CalendarDays },
       { to: "/personal", label: "Money", icon: Wallet },
       { to: "/projects", label: "Projects", icon: FolderKanban },
-      { to: "/portfolio", label: "Portfolio", icon: Images },
     ],
   },
   {
     label: "Studio",
     items: [
-      { to: "/studio", label: "Overview", icon: Briefcase },
-      { to: "/invoices", label: "Invoices & Quotes", icon: FileText },
-      { to: "/finance", label: "Studio Money", icon: Wallet },
-      { to: "/clients", label: "Clients", icon: Users },
-      { to: "/services", label: "Services", icon: Wrench },
+      { to: "/invoices", label: "Billing", icon: FileText },
+      { to: "/portfolio", label: "Portfolio", icon: Images },
     ],
   },
 ] as const;
 
 const SIDEBAR_FOOTER_ITEMS = [
-  { to: "/more", label: "More tools", icon: Grid2x2 },
   { to: "/settings", label: "Settings", icon: Settings },
 ] as const;
 
@@ -218,7 +213,17 @@ function ShellInner({ children }: { children: ReactNode }) {
       ? path === "/"
       : to === "/projects"
         ? path.startsWith("/projects") || path.startsWith("/work")
-        : path.startsWith(to);
+        : to === "/personal"
+          ? path.startsWith("/personal") ||
+            path.startsWith("/finance") ||
+            path.startsWith("/studio")
+          : to === "/invoices"
+            ? path.startsWith("/invoices") ||
+              path.startsWith("/clients") ||
+              path.startsWith("/services")
+            : to === "/settings"
+              ? path.startsWith("/settings") || path.startsWith("/more")
+              : path.startsWith(to);
 
   const isStudioRoute =
     path.startsWith("/studio") ||

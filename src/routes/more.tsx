@@ -117,6 +117,10 @@ const DIRECTORY_LINKS = [
 ] as const;
 
 function MorePage() {
+  return <MoreToolsWorkspace />;
+}
+
+export function MoreToolsWorkspace({ embedded = false }: { embedded?: boolean }) {
   const notesData = useDB((d) => d.notes);
   const activityLogData = useDB((d) => d.activityLog);
   const lastBackupAt = useDB((d) => d.lastBackupAt);
@@ -220,20 +224,22 @@ function MorePage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader
-        title="More Tools"
-        subtitle="Quick studio utilities, directory, scratchpad notes, and activity log"
-        action={
-          <Btn
-            type="button"
-            variant="gold"
-            onClick={() => openQuickAdd("note")}
-          >
-            <Plus className="h-4 w-4" />
-            <span>Quick Note</span>
-          </Btn>
-        }
-      />
+      {!embedded && (
+        <PageHeader
+          title="More Tools"
+          subtitle="Quick studio utilities, directory, scratchpad notes, and activity log"
+          action={
+            <Btn
+              type="button"
+              variant="gold"
+              onClick={() => openQuickAdd("note")}
+            >
+              <Plus className="h-4 w-4" />
+              <span>Quick Note</span>
+            </Btn>
+          }
+        />
+      )}
 
       {/* Quick Studio Utilities — actionable 1-click tools with clear purpose */}
       <Glass>

@@ -138,10 +138,17 @@ import {
 } from "@/lib/store";
 import { useRememberedFilter, useUIStore } from "@/lib/ui-store";
 import { cn } from "@/lib/utils";
+import { StudioDeliveryHealthCard } from "@/components/rv/StudioDeliveryHealthCard";
 
 export const Route = createFileRoute("/projects")({
-  validateSearch: (search: Record<string, unknown>): { view?: "tasks" } => ({
-    ...(search["view"] === "tasks" ? { view: "tasks" as const } : {}),
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { view?: "tasks" | "health" } => ({
+    ...(search["view"] === "tasks"
+      ? { view: "tasks" as const }
+      : search["view"] === "health"
+        ? { view: "health" as const }
+        : {}),
   }),
   head: () => ({
     meta: [
@@ -1796,6 +1803,20 @@ function Page() {
   );
 
   if (search.view === "tasks") return <WorkWorkspace embedded />;
+
+  if (search.view === "health") {
+    return (
+      <>
+        <PageHeader
+          title="Projects"
+          subtitle="Delivery velocity, SLA adherence, and 14-week output cadence"
+          owner={db.settings.ownerName}
+        />
+        <ProjectsWorkspaceNav active="health" />
+        <StudioDeliveryHealthCard db={db} />
+      </>
+    );
+  }
 
   return (
     <>

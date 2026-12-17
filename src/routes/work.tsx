@@ -2597,7 +2597,7 @@ function LegacyWorkRedirect() {
   }) as Record<string, unknown>;
   const view = search["view"];
   if (view === "summary" || view === "gallery") {
-    return <Navigate to="/portfolio" search={{ view }} replace />;
+    return <Navigate to="/portfolio" search={{ view: "gallery" }} replace />;
   }
   return <Navigate to="/projects" search={{ view: "tasks" }} replace />;
 }

@@ -103,6 +103,10 @@ const fields: Field<Client>[] = [
 ];
 
 function Page() {
+  return <ClientsWorkspace />;
+}
+
+export function ClientsWorkspace({ embedded = false }: { embedded?: boolean }) {
   const db = useDB((d) => d);
   const privacyHidden = useUIStore((s) => s.privacyHidden);
   const [q, setQ] = useState("");
@@ -528,23 +532,37 @@ function Page() {
 
   return (
     <>
-      <PageHeader
-        title="Clients"
-        subtitle="Client directory, billing history, and active relationships"
-        owner={db.settings.ownerName}
-        action={
+      {embedded ? (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-muted-foreground">
+            Client directory, billing history, and active relationships
+          </p>
           <div className="flex flex-wrap items-center gap-2">
-            <EditLayoutButton
-              editing={editingLayout}
-              onToggle={() => setEditingLayout((e) => !e)}
-            />
             <Btn variant="gold" onClick={() => setEdit(blank())}>
               <Plus className="h-4 w-4" />
               New client
             </Btn>
           </div>
-        }
-      />
+        </div>
+      ) : (
+        <PageHeader
+          title="Clients"
+          subtitle="Client directory, billing history, and active relationships"
+          owner={db.settings.ownerName}
+          action={
+            <div className="flex flex-wrap items-center gap-2">
+              <EditLayoutButton
+                editing={editingLayout}
+                onToggle={() => setEditingLayout((e) => !e)}
+              />
+              <Btn variant="gold" onClick={() => setEdit(blank())}>
+                <Plus className="h-4 w-4" />
+                New client
+              </Btn>
+            </div>
+          }
+        />
+      )}
 
       <EditableBentoGrid
         pageKey="clients"

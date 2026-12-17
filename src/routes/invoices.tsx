@@ -3,10 +3,19 @@ import {
   createFileRoute,
   Link,
   Outlet,
+  useLocation,
   useNavigate,
   useRouterState,
 } from "@tanstack/react-router";
-import { useCallback, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { BillingFlowFunnel } from "@/components/rv/BillingFlowFunnel";
+
+const LazyClientsWorkspace = lazy(() =>
+  import("@/routes/clients").then((m) => ({ default: m.ClientsWorkspace })),
+);
+const LazyServicesWorkspace = lazy(() =>
+  import("@/routes/services").then((m) => ({ default: m.ServicesWorkspace })),
+);
 import { toast } from "sonner";
 import { UNDO_DURATION_MS, showUndoToast } from "@/lib/undo";
 import {
@@ -90,6 +99,22 @@ const INV_VIEW_MODES: readonly ("list" | "board")[] = ["list", "board"];
 
 function Invoices() {
   const path = useRouterState({ select: (r) => r.location.pathname });
+  const location = useLocation();
+  const [billingTab, setBillingTab] = useState<
+    "documents" | "clients" | "services"
+  >("documents");
+  useEffect(() => {
+    const rawSearch =
+      typeof location.searchStr === "string"
+        ? location.searchStr
+        : typeof window !== "undefined"
+          ? window.location.search
+          : "";
+    const t = new URLSearchParams(rawSearch).get("tab")?.toLowerCase();
+    if (t === "clients" || t === "services" || t === "documents") {
+      setBillingTab(t);
+    }
+  }, [location.searchStr]);
   const nav = useNavigate();
   const db = useDB((d) => d);
   const privacyHidden = useUIStore((s) => s.privacyHidden);
@@ -767,59 +792,102 @@ function Invoices() {
   return (
     <>
       <PageHeader
-        title="Invoices & documents"
-        subtitle="Quotations, agreements, invoices, and delivery notes"
+        title="Billing"
+        subtitle="Clients, services, quotations, agreements, and invoices"
         owner={db.settings.ownerName}
         action={
           <div className="flex flex-wrap items-center gap-2">
-            <EditLayoutButton
-              editing={editingLayout}
-              onToggle={() => setEditingLayout((e) => !e)}
+            <SlidingTabs
+              size="sm"
+              layoutGroup="billing-hub-tabs"
+              value={billingTab}
+              onChange={setBillingTab}
+              options={[
+                { id: "documents", label: "Documents" },
+                { id: "clients", label: `Clients (${db.clients.length})` },
+                { id: "services", label: `Services (${db.services.length})` },
+              ]}
             />
-            <Link
-              to="/invoices/$id"
-              params={{ id: "new" }}
-              search={{
-                kind:
-                  kind === "All documents"
-                    ? "Invoice"
-                    : (kind as (typeof DOCUMENT_TYPES)[number]),
-              }}
-            >
-              <Btn variant="gold">
-                <Plus className="h-4 w-4" />
-                New {kind === "All documents" ? "invoice" : kind.toLowerCase()}
-              </Btn>
-            </Link>
+            {billingTab === "documents" && (
+              <>
+                <EditLayoutButton
+                  editing={editingLayout}
+                  onToggle={() => setEditingLayout((e) => !e)}
+                />
+                <Link
+                  to="/invoices/$id"
+                  params={{ id: "new" }}
+                  search={{
+                    kind:
+                      kind === "All documents"
+                        ? "Invoice"
+                        : (kind as (typeof DOCUMENT_TYPES)[number]),
+                  }}
+                >
+                  <Btn variant="gold">
+                    <Plus className="h-4 w-4" />
+                    New {kind === "All documents" ? "invoice" : kind.toLowerCase()}
+                  </Btn>
+                </Link>
+              </>
+            )}
           </div>
         }
       />
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <SlidingTabs
-          layoutGroup="invoices-kind-tabs"
-          value={kind}
-          onChange={(next) => {
-            setKind(next);
-            setF("All");
-            setShowAll(false);
-          }}
-          options={["All documents", ...DOCUMENT_TYPES].map((k) => ({
-            id: k,
-            label: k,
-          }))}
-        />
-        <span className="font-num text-xs text-muted-foreground">
-          {rows.length} {rows.length === 1 ? "document" : "documents"}
-        </span>
-      </div>
 
-      <EditableBentoGrid
-        pageKey="invoices"
-        widgets={widgets}
-        editing={editingLayout}
-        onToggleEditing={() => setEditingLayout((e) => !e)}
-        onDoneEditing={() => setEditingLayout(false)}
-      />
+      {billingTab === "clients" ? (
+        <Suspense
+          fallback={
+            <div className="py-12 text-center text-xs text-muted-foreground">
+              Loading clients…
+            </div>
+          }
+        >
+          <LazyClientsWorkspace embedded />
+        </Suspense>
+      ) : billingTab === "services" ? (
+        <Suspense
+          fallback={
+            <div className="py-12 text-center text-xs text-muted-foreground">
+              Loading services…
+            </div>
+          }
+        >
+          <LazyServicesWorkspace embedded />
+        </Suspense>
+      ) : (
+        <>
+          <div className="mb-4">
+            <BillingFlowFunnel db={db} />
+          </div>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <SlidingTabs
+              layoutGroup="invoices-kind-tabs"
+              value={kind}
+              onChange={(next) => {
+                setKind(next);
+                setF("All");
+                setShowAll(false);
+              }}
+              options={["All documents", ...DOCUMENT_TYPES].map((k) => ({
+                id: k,
+                label: k,
+              }))}
+            />
+            <span className="font-num text-xs text-muted-foreground">
+              {rows.length} {rows.length === 1 ? "document" : "documents"}
+            </span>
+          </div>
+
+          <EditableBentoGrid
+            pageKey="invoices"
+            widgets={widgets}
+            editing={editingLayout}
+            onToggleEditing={() => setEditingLayout((e) => !e)}
+            onDoneEditing={() => setEditingLayout(false)}
+          />
+        </>
+      )}
     </>
   );
 }
