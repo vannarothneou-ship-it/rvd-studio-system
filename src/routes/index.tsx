@@ -947,13 +947,7 @@ function CommandDashboard() {
             render: () => (
               <div className="grid grid-cols-1 items-stretch gap-4 md:grid-cols-2 lg:grid-cols-12">
                 {/* Studio Card */}
-                <Glass
-                  className={
-                    globalScope === "Personal"
-                      ? "hidden"
-                      : `flex flex-col justify-between gap-4 border border-white/10 ${globalScope === "Studio" ? "lg:col-span-12" : "lg:col-span-7"}`
-                  }
-                >
+                <Glass className="flex flex-col justify-between gap-4 border border-border/70 lg:col-span-6">
                   <div className="flex flex-col gap-3.5">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-2.5">
@@ -968,14 +962,14 @@ function CommandDashboard() {
                         </div>
                       </div>
                       <Link
-                        to="/studio"
+                        to="/finance"
                         className="ios-tap inline-flex min-h-[36px] shrink-0 items-center gap-1 text-xs font-semibold text-accent-blue hover:underline"
                       >
                         Open <ArrowRight className="h-3.5 w-3.5" />
                       </Link>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-3 border-t border-white/10 pt-3.5">
+                    <div className="grid grid-cols-2 gap-3 border-t border-border/70 pt-3.5">
                       <Stat
                         icon={ArrowDownLeft}
                         label="In"
@@ -1036,13 +1030,7 @@ function CommandDashboard() {
                   </div>
                 </Glass>
                 {/* Personal Money Card */}
-                <Glass
-                  className={
-                    globalScope === "Studio"
-                      ? "hidden"
-                      : `flex flex-col justify-between gap-4 border border-white/10 ${globalScope === "Personal" ? "lg:col-span-12" : "lg:col-span-5"}`
-                  }
-                >
+                <Glass className="flex flex-col justify-between gap-4 border border-border/70 lg:col-span-6">
                   <div className="flex flex-col gap-3.5">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-2.5">
@@ -1136,7 +1124,7 @@ function CommandDashboard() {
 
                 {/* Work & Portfolio Card */}
                 <Glass
-                  className="flex flex-col justify-between gap-4 border border-white/10 md:col-span-2 lg:col-span-12"
+                  className="flex flex-col justify-between gap-4 border border-border/70 md:col-span-2 lg:col-span-12"
                   delay={60}
                 >
                   <div className="flex flex-col gap-3.5 lg:flex-row lg:items-center lg:gap-8">
