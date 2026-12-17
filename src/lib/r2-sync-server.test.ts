@@ -157,4 +157,118 @@ describe("handleR2SyncRequest", () => {
     expect(pulled.exists).toBe(true);
     expect(pulled.snapshot.clients).toHaveLength(1);
   });
+
+  it("supports native Cloudflare Workers R2 binding (STUDIO_SYNC_BUCKET) with zero S3 keys", async () => {
+    const store = new Map<string, string>();
+    const envWithBinding = {
+      OWNER_API_TOKEN: "binding-secret",
+      STUDIO_SYNC_BUCKET: {
+        async get(key: string) {
+          const val = store.get(key);
+          return val === undefined ? null : { text: async () => val };
+        },
+        async put(key: string, value: string) {
+          store.set(key, value);
+        },
+      },
+    };
+
+    const statusRes = await handleR2SyncRequest(
+      new Request(`${APP}/api/cloud-sync`, { method: "GET" }),
+      envWithBinding,
+    );
+    const status = (await statusRes.json()) as {
+      configured: boolean;
+      hasOwnerToken: boolean;
+    };
+    expect(status.configured).toBe(true);
+    expect(status.hasOwnerToken).toBe(true);
+
+    const authHeaders = {
+      origin: APP,
+      "content-type": "application/json",
+      authorization: "Bearer binding-secret",
+    };
+
+    const pushRes = await handleR2SyncRequest(
+      new Request(`${APP}/api/cloud-sync`, {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({
+          action: "push",
+          schemaVersion: 5,
+          expectedUpdatedAt: null,
+          snapshot: { clients: [{ id: "c1" }, { id: "c2" }] },
+        }),
+      }),
+      envWithBinding,
+    );
+    expect(pushRes.status).toBe(200);
+
+    const pullRes = await handleR2SyncRequest(
+      new Request(`${APP}/api/cloud-sync`, {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({ action: "pull" }),
+      }),
+      envWithBinding,
+    );
+    const pulled = (await pullRes.json()) as {
+      exists: boolean;
+      snapshot: { clients: { id: string }[] };
+    };
+    expect(pulled.exists).toBe(true);
+    expect(pulled.snapshot.clients).toHaveLength(2);
+  });
+
+  it("supports native Cloudflare Workers KV binding (STUDIO_SYNC_KV)", async () => {
+    const store = new Map<string, string>();
+    const envWithKv = {
+      OWNER_API_TOKEN: "kv-secret",
+      STUDIO_SYNC_KV: {
+        async get(key: string) {
+          return store.get(key) ?? null;
+        },
+        async put(key: string, value: string) {
+          store.set(key, value);
+        },
+      },
+    };
+
+    const authHeaders = {
+      origin: APP,
+      "content-type": "application/json",
+      authorization: "Bearer kv-secret",
+    };
+
+    const pushRes = await handleR2SyncRequest(
+      new Request(`${APP}/api/cloud-sync`, {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({
+          action: "push",
+          schemaVersion: 5,
+          expectedUpdatedAt: null,
+          snapshot: { clients: [{ id: "kv1" }] },
+        }),
+      }),
+      envWithKv,
+    );
+    expect(pushRes.status).toBe(200);
+
+    const pullRes = await handleR2SyncRequest(
+      new Request(`${APP}/api/cloud-sync`, {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({ action: "pull" }),
+      }),
+      envWithKv,
+    );
+    const pulled = (await pullRes.json()) as {
+      exists: boolean;
+      snapshot: { clients: { id: string }[] };
+    };
+    expect(pulled.exists).toBe(true);
+    expect(pulled.snapshot.clients[0]?.id).toBe("kv1");
+  });
 });

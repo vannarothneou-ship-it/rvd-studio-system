@@ -72,43 +72,52 @@ function isH3SwallowedErrorBody(body: string): boolean {
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
+      const runtimeEnv =
+        env && typeof env === "object"
+          ? env
+          : ((
+              request as {
+                runtime?: { cloudflare?: { env?: unknown } };
+              }
+            ).runtime?.cloudflare?.env ??
+            (globalThis as { __env__?: unknown }).__env__);
       const url = new URL(request.url);
       if (url.pathname === "/api/ai") {
-        return await handleAiRequest(request, env);
+        return await handleAiRequest(request, runtimeEnv);
       }
       if (url.pathname === "/api/scan-receipt") {
-        return await handleScanReceiptRequest(request, env);
+        return await handleScanReceiptRequest(request, runtimeEnv);
       }
       if (url.pathname === "/api/calendar.ics") {
         return handleCalendarIcsRequest(request);
       }
       if (url.pathname === "/api/telegram-notify") {
-        return await handleTelegramNotifyRequest(request, env);
+        return await handleTelegramNotifyRequest(request, runtimeEnv);
       }
       if (url.pathname === "/api/web-push") {
-        return await handleWebPushRequest(request, env);
+        return await handleWebPushRequest(request, runtimeEnv);
       }
       if (url.pathname === "/api/portfolio-storage") {
-        return await handleR2Request(request, env);
+        return await handleR2Request(request, runtimeEnv);
       }
       if (url.pathname === "/api/cloud-sync") {
-        return await handleR2SyncRequest(request, env);
+        return await handleR2SyncRequest(request, runtimeEnv);
       }
       if (url.pathname === "/api/portfolio-metadata") {
-        return await handlePortfolioMetadataRequest(request, env);
+        return await handlePortfolioMetadataRequest(request, runtimeEnv);
       }
       if (url.pathname === "/api/portfolio-documents") {
-        return await handlePortfolioDocumentsRequest(request, env);
+        return await handlePortfolioDocumentsRequest(request, runtimeEnv);
       }
       if (url.pathname === "/api/supabase") {
-        return await handleSupabaseRequest(request, env);
+        return await handleSupabaseRequest(request, runtimeEnv);
       }
       if (url.pathname === "/api/bakong") {
-        return await handleBakongRequest(request, env);
+        return await handleBakongRequest(request, runtimeEnv);
       }
 
       const handler = await getServerEntry();
-      const response = await handler.fetch(request, env, ctx);
+      const response = await handler.fetch(request, runtimeEnv, ctx);
       return await normalizeCatastrophicSsrResponse(response);
     } catch (error) {
       console.error(error);

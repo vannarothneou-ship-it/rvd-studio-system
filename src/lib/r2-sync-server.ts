@@ -30,6 +30,20 @@ const requestSchema = z.discriminatedUnion("action", [
 
 type Env = Record<string, unknown> | undefined;
 
+interface WorkersR2Bucket {
+  get(key: string): Promise<{ text(): Promise<string> } | null>;
+  put(
+    key: string,
+    value: string,
+    options?: { httpMetadata?: { contentType?: string } },
+  ): Promise<unknown>;
+}
+
+interface WorkersKVNamespace {
+  get(key: string, type?: "text"): Promise<string | null>;
+  put(key: string, value: string): Promise<void>;
+}
+
 interface R2SyncConfig {
   accountId: string;
   accessKeyId: string;
@@ -37,6 +51,85 @@ interface R2SyncConfig {
   bucket: string;
   endpoint: string;
   objectKey: string;
+}
+
+type R2SyncBackend =
+  | {
+      kind: "kv";
+      kv: WorkersKVNamespace;
+      bucket: string;
+      objectKey: string;
+    }
+  | {
+      kind: "binding";
+      binding: WorkersR2Bucket;
+      bucket: string;
+      objectKey: string;
+    }
+  | {
+      kind: "s3";
+      cfg: R2SyncConfig;
+      bucket: string;
+      objectKey: string;
+    };
+
+function getWorkersKVBinding(env?: Env): WorkersKVNamespace | null {
+  if (!env) return null;
+  const candidate = env["STUDIO_SYNC_KV"];
+  if (
+    candidate &&
+    typeof candidate === "object" &&
+    typeof (candidate as Partial<WorkersKVNamespace>).get === "function" &&
+    typeof (candidate as Partial<WorkersKVNamespace>).put === "function"
+  ) {
+    return candidate as WorkersKVNamespace;
+  }
+  return null;
+}
+
+function getWorkersR2Binding(env?: Env): WorkersR2Bucket | null {
+  if (!env) return null;
+  const candidate = env["STUDIO_SYNC_BUCKET"] ?? env["R2_BUCKET"];
+  if (
+    candidate &&
+    typeof candidate === "object" &&
+    typeof (candidate as Partial<WorkersR2Bucket>).get === "function" &&
+    typeof (candidate as Partial<WorkersR2Bucket>).put === "function"
+  ) {
+    return candidate as WorkersR2Bucket;
+  }
+  return null;
+}
+
+function getR2SyncBackend(env?: Env): R2SyncBackend | null {
+  const objectKey =
+    readEnv(env, "R2_SYNC_OBJECT_KEY").replace(/^\/+/, "") || DEFAULT_SYNC_KEY;
+  const kv = getWorkersKVBinding(env);
+  if (kv) {
+    return {
+      kind: "kv",
+      kv,
+      bucket: "Cloudflare KV (STUDIO_SYNC_KV)",
+      objectKey,
+    };
+  }
+  const binding = getWorkersR2Binding(env);
+  if (binding) {
+    return {
+      kind: "binding",
+      binding,
+      bucket: readEnv(env, "R2_BUCKET_NAME") || "rothvan-studio",
+      objectKey,
+    };
+  }
+  const cfg = getR2SyncConfig(env);
+  if (!cfg) return null;
+  return {
+    kind: "s3",
+    cfg,
+    bucket: cfg.bucket,
+    objectKey: cfg.objectKey,
+  };
 }
 
 interface StoredCloudEnvelope {
@@ -225,19 +318,9 @@ function summarizeSnapshotCounts(
   return counts;
 }
 
-async function readEnvelopeFromR2(
-  cfg: R2SyncConfig,
-): Promise<StoredCloudEnvelope | null> {
-  const url = await presignR2Url(cfg, "GET");
-  const res = await fetch(url, {
-    method: "GET",
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (res.status === 404) return null;
-  if (!res.ok) {
-    throw new Error(`R2 read failed (HTTP ${res.status})`);
-  }
-  const parsed = (await res.json()) as Partial<StoredCloudEnvelope> | null;
+function parseEnvelopePayload(
+  parsed: Partial<StoredCloudEnvelope> | null,
+): StoredCloudEnvelope | null {
   if (
     !parsed ||
     typeof parsed !== "object" ||
@@ -257,16 +340,66 @@ async function readEnvelopeFromR2(
   };
 }
 
+async function readEnvelopeFromR2(
+  backend: R2SyncBackend,
+): Promise<StoredCloudEnvelope | null> {
+  if (backend.kind === "kv") {
+    const raw = await backend.kv.get(backend.objectKey, "text");
+    if (!raw) return null;
+    try {
+      return parseEnvelopePayload(
+        JSON.parse(raw) as Partial<StoredCloudEnvelope> | null,
+      );
+    } catch {
+      return null;
+    }
+  }
+  if (backend.kind === "binding") {
+    const obj = await backend.binding.get(backend.objectKey);
+    if (!obj) return null;
+    const raw = await obj.text();
+    try {
+      return parseEnvelopePayload(
+        JSON.parse(raw) as Partial<StoredCloudEnvelope> | null,
+      );
+    } catch {
+      return null;
+    }
+  }
+  const url = await presignR2Url(backend.cfg, "GET");
+  const res = await fetch(url, {
+    method: "GET",
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) {
+    throw new Error(`R2 read failed (HTTP ${res.status})`);
+  }
+  const parsed = (await res.json()) as Partial<StoredCloudEnvelope> | null;
+  return parseEnvelopePayload(parsed);
+}
+
 async function writeEnvelopeToR2(
-  cfg: R2SyncConfig,
+  backend: R2SyncBackend,
   envelope: StoredCloudEnvelope,
 ): Promise<void> {
   const contentType = "application/json";
-  const url = await presignR2Url(cfg, "PUT", contentType);
+  const serialized = JSON.stringify(envelope);
+  if (backend.kind === "kv") {
+    await backend.kv.put(backend.objectKey, serialized);
+    return;
+  }
+  if (backend.kind === "binding") {
+    await backend.binding.put(backend.objectKey, serialized, {
+      httpMetadata: { contentType },
+    });
+    return;
+  }
+  const url = await presignR2Url(backend.cfg, "PUT", contentType);
   const res = await fetch(url, {
     method: "PUT",
     headers: { "content-type": contentType },
-    body: JSON.stringify(envelope),
+    body: serialized,
     signal: AbortSignal.timeout(12_000),
   });
   if (!res.ok) {
@@ -285,7 +418,7 @@ export async function handleR2SyncRequest(
     return jsonReply({ ok: false, error: "Forbidden origin" }, 403);
   }
 
-  const cfg = getR2SyncConfig(envObj);
+  const backend = getR2SyncBackend(envObj);
   const hasOwnerToken = Boolean(
     readEnv(envObj, "OWNER_API_TOKEN") || readEnv(envObj, "SCAN_API_TOKEN"),
   );
@@ -293,10 +426,10 @@ export async function handleR2SyncRequest(
   if (request.method === "GET") {
     return jsonReply({
       ok: true,
-      configured: Boolean(cfg),
+      configured: Boolean(backend),
       hasOwnerToken,
-      bucket: cfg?.bucket ?? "",
-      objectKey: cfg?.objectKey ?? DEFAULT_SYNC_KEY,
+      bucket: backend?.bucket ?? "",
+      objectKey: backend?.objectKey ?? DEFAULT_SYNC_KEY,
     });
   }
 
@@ -318,12 +451,12 @@ export async function handleR2SyncRequest(
     );
   }
 
-  if (!cfg) {
+  if (!backend) {
     return jsonReply(
       {
         ok: false,
         error:
-          "Cloudflare R2 is not configured on this server. Set R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, and R2_BUCKET_NAME.",
+          "Cloudflare R2 is not configured on this server. Bind STUDIO_SYNC_BUCKET or set R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, and R2_BUCKET_NAME.",
       },
       503,
     );
@@ -382,7 +515,7 @@ export async function handleR2SyncRequest(
 
   try {
     if (payload.action === "inspect") {
-      const existing = await readEnvelopeFromR2(cfg);
+      const existing = await readEnvelopeFromR2(backend);
       if (!existing) {
         return jsonReply({
           ok: true,
@@ -402,7 +535,7 @@ export async function handleR2SyncRequest(
     }
 
     if (payload.action === "pull") {
-      const existing = await readEnvelopeFromR2(cfg);
+      const existing = await readEnvelopeFromR2(backend);
       if (!existing) {
         return jsonReply({
           ok: true,
@@ -423,7 +556,7 @@ export async function handleR2SyncRequest(
 
     // action === "push"
     if (!payload.force && payload.expectedUpdatedAt !== undefined) {
-      const current = await readEnvelopeFromR2(cfg);
+      const current = await readEnvelopeFromR2(backend);
       if (current && current.updatedAt !== payload.expectedUpdatedAt) {
         return jsonReply(
           {
@@ -444,7 +577,7 @@ export async function handleR2SyncRequest(
       updatedAt,
       snapshot: payload.snapshot,
     };
-    await writeEnvelopeToR2(cfg, envelope);
+    await writeEnvelopeToR2(backend, envelope);
 
     return jsonReply({
       ok: true,
