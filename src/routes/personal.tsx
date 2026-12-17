@@ -1978,28 +1978,6 @@ function PersonalPage() {
         <div className="space-y-4">
           <WorkspaceBalanceCard workspace="personal" />
 
-          <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <p className="hidden text-xs text-muted-foreground sm:block">
-              Dedicated personal wallet — completely separated from Studio
-              accounts
-            </p>
-            <SlidingTabs
-              size="xs"
-              tone="invert"
-              layoutGroup="pers-top-range"
-              className="no-scrollbar max-w-full overflow-x-auto sm:w-auto"
-              value={personalRange}
-              onChange={(next) => {
-                setPersonalRange(next);
-                setVisibleCount(RECENT_ROWS);
-              }}
-              options={PERSONAL_RANGES.map((o) => ({
-                id: o.id,
-                label: o.label,
-              }))}
-            />
-          </div>
-
           <Suspense fallback={<SkeletonCard lines={4} className="h-[340px]" />}>
             <LazyCentralAiBrief
               db={db}
