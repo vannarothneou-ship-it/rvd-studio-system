@@ -35,6 +35,7 @@ import {
 import { cn } from "@/lib/utils";
 import { EditModal, nextCode, upsert, type Field } from "@/components/rv/Crud";
 import { KHQRCard } from "@/components/rv/KHQRCard";
+import { R2CloudSyncCard } from "@/components/rv/R2CloudSyncCard";
 import {
   formatBytes,
   getStorageHealth,
@@ -790,6 +791,8 @@ function Page() {
           />
         }
       />
+
+      <R2CloudSyncCard hidden={!showSec("backup")} />
 
       <Glass
         className={cn(

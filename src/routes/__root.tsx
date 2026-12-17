@@ -199,6 +199,10 @@ function RootComponent() {
           subscribeSupabaseSession,
           getSupabaseSession,
         } = await import("@/lib/supabase-adapter");
+        const {
+          isR2SyncEnabled,
+          createR2RepositoryAdapter,
+        } = await import("@/lib/r2-sync-adapter");
 
         // Initialize local Dexie database first so the UI opens instantly offline & on mobile
         const snapshot = await ledgerRepository.initialize();
@@ -221,22 +225,31 @@ function RootComponent() {
           });
         };
 
-        // Keep repository sync adapter synchronized with active Supabase auth state
-        unsubscribeSession = subscribeSupabaseSession((nextSession) => {
+        // Keep repository sync adapter synchronized with active Supabase session or Cloudflare R2 direct sync
+        const syncActiveAdapter = (hasSupa: boolean) => {
           ledgerRepository.setSyncAdapter(
-            nextSession ? createSupabaseRepositoryAdapter() : null,
+            hasSupa
+              ? createSupabaseRepositoryAdapter()
+              : isR2SyncEnabled()
+                ? createR2RepositoryAdapter()
+                : null,
           );
+        };
+        syncActiveAdapter(Boolean(getSupabaseSession()));
+
+        unsubscribeSession = subscribeSupabaseSession((nextSession) => {
+          syncActiveAdapter(Boolean(nextSession));
           if (nextSession) {
             runReconcile();
           }
         });
 
-        // Debounced auto-push after local edits whenever signed in & online
+        // Debounced auto-push after local edits whenever Supabase or Cloudflare R2 sync is active
         unsubscribeQueue = ledgerRepository.subscribeSyncQueue((items) => {
           const hasPending = items.some(
             (i) => i.status === "pending" || i.status === "failed",
           );
-          if (!hasPending || !getSupabaseSession()) return;
+          if (!hasPending || !(getSupabaseSession() || isR2SyncEnabled())) return;
           if (typeof navigator !== "undefined" && !navigator.onLine) return;
           window.clearTimeout(syncDebounceTimer);
           syncDebounceTimer = window.setTimeout(() => {

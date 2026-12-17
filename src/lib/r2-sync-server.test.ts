@@ -1,0 +1,160 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  handleR2SyncRequest,
+  resetR2SyncRateLimitsForTest,
+} from "./r2-sync-server";
+
+const APP = "https://studio.rothvan.design";
+const BASE_ENV = {
+  R2_ACCOUNT_ID: "acc123",
+  R2_ACCESS_KEY_ID: "key123",
+  R2_SECRET_ACCESS_KEY: "secret123",
+  R2_BUCKET_NAME: "rothvan-bucket",
+  OWNER_API_TOKEN: "super-secret-passcode",
+};
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  resetR2SyncRateLimitsForTest();
+});
+
+describe("handleR2SyncRequest", () => {
+  it("reports configuration status on GET", async () => {
+    const res = await handleR2SyncRequest(
+      new Request(`${APP}/api/cloud-sync`, { method: "GET" }),
+      BASE_ENV,
+    );
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as {
+      ok: boolean;
+      configured: boolean;
+      hasOwnerToken: boolean;
+      bucket: string;
+    };
+    expect(data.ok).toBe(true);
+    expect(data.configured).toBe(true);
+    expect(data.hasOwnerToken).toBe(true);
+    expect(data.bucket).toBe("rothvan-bucket");
+  });
+
+  it("rejects unauthorized POST requests with 401", async () => {
+    const res = await handleR2SyncRequest(
+      new Request(`${APP}/api/cloud-sync`, {
+        method: "POST",
+        headers: {
+          origin: APP,
+          "content-type": "application/json",
+          authorization: "Bearer wrong-passcode",
+        },
+        body: JSON.stringify({ action: "inspect" }),
+      }),
+      BASE_ENV,
+    );
+    expect(res.status).toBe(401);
+  });
+
+  it("refuses sync with 503 if OWNER_API_TOKEN is not configured", async () => {
+    const { OWNER_API_TOKEN: _omit, ...envNoToken } = BASE_ENV;
+    const res = await handleR2SyncRequest(
+      new Request(`${APP}/api/cloud-sync`, {
+        method: "POST",
+        headers: { origin: APP, "content-type": "application/json" },
+        body: JSON.stringify({ action: "inspect" }),
+      }),
+      envNoToken,
+    );
+    expect(res.status).toBe(503);
+  });
+
+  it("supports push, inspect, pull, and 409 conflict protection", async () => {
+    let storedBody: string | null = null;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        if (init?.method === "PUT") {
+          storedBody = String(init.body ?? "");
+          return new Response("", { status: 200 });
+        }
+        if (!storedBody) {
+          return new Response("Not Found", { status: 404 });
+        }
+        return new Response(storedBody, {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }),
+    );
+
+    const authHeaders = {
+      origin: APP,
+      "content-type": "application/json",
+      authorization: `Bearer ${BASE_ENV.OWNER_API_TOKEN}`,
+    };
+
+    // 1. Push initial snapshot
+    const pushRes = await handleR2SyncRequest(
+      new Request(`${APP}/api/cloud-sync`, {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({
+          action: "push",
+          schemaVersion: 5,
+          expectedUpdatedAt: null,
+          snapshot: { clients: [{ id: "c1" }], projects: [] },
+        }),
+      }),
+      BASE_ENV,
+    );
+    expect(pushRes.status).toBe(200);
+    const pushed = (await pushRes.json()) as { ok: boolean; updatedAt: string };
+    expect(pushed.ok).toBe(true);
+
+    // 2. Inspect returns counts
+    const inspectRes = await handleR2SyncRequest(
+      new Request(`${APP}/api/cloud-sync`, {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({ action: "inspect" }),
+      }),
+      BASE_ENV,
+    );
+    const inspected = (await inspectRes.json()) as {
+      exists: boolean;
+      counts: { clients: number };
+    };
+    expect(inspected.exists).toBe(true);
+    expect(inspected.counts.clients).toBe(1);
+
+    // 3. Stale expectedUpdatedAt returns 409 conflict
+    const conflictRes = await handleR2SyncRequest(
+      new Request(`${APP}/api/cloud-sync`, {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({
+          action: "push",
+          schemaVersion: 5,
+          expectedUpdatedAt: "2020-01-01T00:00:00.000Z",
+          snapshot: { clients: [] },
+        }),
+      }),
+      BASE_ENV,
+    );
+    expect(conflictRes.status).toBe(409);
+
+    // 4. Pull returns full snapshot
+    const pullRes = await handleR2SyncRequest(
+      new Request(`${APP}/api/cloud-sync`, {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({ action: "pull" }),
+      }),
+      BASE_ENV,
+    );
+    const pulled = (await pullRes.json()) as {
+      exists: boolean;
+      snapshot: { clients: { id: string }[] };
+    };
+    expect(pulled.exists).toBe(true);
+    expect(pulled.snapshot.clients).toHaveLength(1);
+  });
+});

@@ -8,6 +8,7 @@ import { handleCalendarIcsRequest } from "./lib/ics-endpoint";
 import { handleScanReceiptRequest } from "./lib/receipt-scanner";
 import { handleSupabaseRequest } from "./lib/supabase-server";
 import { handleR2Request } from "./lib/r2-server";
+import { handleR2SyncRequest } from "./lib/r2-sync-server";
 import { handlePortfolioMetadataRequest } from "./lib/portfolio-metadata-server";
 import { handlePortfolioDocumentsRequest } from "./lib/portfolio-documents-server";
 import { handleTelegramNotifyRequest } from "./lib/telegram-notify";
@@ -89,6 +90,9 @@ export default {
       }
       if (url.pathname === "/api/portfolio-storage") {
         return await handleR2Request(request, env);
+      }
+      if (url.pathname === "/api/cloud-sync") {
+        return await handleR2SyncRequest(request, env);
       }
       if (url.pathname === "/api/portfolio-metadata") {
         return await handlePortfolioMetadataRequest(request, env);
