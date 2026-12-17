@@ -93,14 +93,12 @@ describe("Shell mobile navigation & theme controls", () => {
     expect(useUIStore.getState().theme).toBe("dark");
     expect(document.documentElement.classList.contains("dark")).toBe(true);
 
-    // Mobile bottom nav includes all 5 clear tab labels
+    // Mobile bottom nav includes 3 clear tab labels (Today, Money, Settings)
     const mobileNav = screen.getByRole("navigation", {
       name: /Mobile navigation/i,
     });
     expect(mobileNav.textContent).toContain("Today");
-    expect(mobileNav.textContent).toContain("Calendar");
     expect(mobileNav.textContent).toContain("Money");
-    expect(mobileNav.textContent).toContain("Projects");
-    expect(mobileNav.textContent).toContain("More");
+    expect(mobileNav.textContent).toContain("Settings");
   });
 });

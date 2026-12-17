@@ -115,10 +115,8 @@ const SIDEBAR_FOOTER_ITEMS = [
 
 const MOBILE_TABS = [
   { to: "/", label: "Today", icon: Home },
-  { to: "/calendar", label: "Calendar", icon: CalendarDays },
   { to: "/personal", label: "Money", icon: Wallet },
-  { to: "/projects", label: "Projects", icon: FolderKanban },
-  { to: "/more", label: "More", icon: Grid2x2 },
+  { to: "/settings", label: "Settings", icon: Settings },
 ] as const;
 
 const SCOPE_OPTIONS: { id: GlobalScope; label: string }[] = [
@@ -272,18 +270,17 @@ function ShellInner({ children }: { children: ReactNode }) {
       }
     };
 
-  const swipeTabs = [
-    "/",
-    "/calendar",
-    "/personal",
-    "/projects",
-    "/more",
-  ] as const;
-  const activeTabIndex = path.startsWith("/portfolio")
-    ? swipeTabs.indexOf("/projects")
-    : swipeTabs.findIndex((t) =>
-        t === "/" ? path === "/" : path.startsWith(t),
-      );
+  const swipeTabs = ["/", "/personal", "/settings"] as const;
+  const activeTabIndex =
+    path.startsWith("/calendar") ||
+    path.startsWith("/projects") ||
+    path.startsWith("/work") ||
+    path.startsWith("/portfolio") ||
+    path.startsWith("/more")
+      ? swipeTabs.indexOf("/settings")
+      : swipeTabs.findIndex((t) =>
+          t === "/" ? path === "/" : path.startsWith(t),
+        );
 
   const prevTabIndexRef = useRef<number>(activeTabIndex);
   const [swipeDir, setSwipeDir] = useState<-1 | 0 | 1>(0);
@@ -974,19 +971,22 @@ function ShellInner({ children }: { children: ReactNode }) {
         </div>
       </SlideDrawer>
 
-      {/* Mobile 5-Tab Bottom Bar */}
+      {/* Mobile 3-Tab Bottom Bar */}
       <nav
         aria-label="Mobile navigation"
         className="no-print pointer-events-none fixed inset-x-0 bottom-0 z-40 px-2 pt-1 pb-[max(0.45rem,env(safe-area-inset-bottom))] min-[375px]:px-3 sm:hidden"
       >
-        <div className="glass-strong pointer-events-auto mx-auto grid max-w-md grid-cols-5 items-center gap-0.5 rounded-2xl px-1.5 py-1 shadow-[var(--shadow-overlay)]">
+        <div className="glass-strong pointer-events-auto mx-auto grid max-w-sm grid-cols-3 items-center gap-1 rounded-2xl px-1.5 py-1 shadow-[var(--shadow-overlay)]">
           {MOBILE_TABS.map((tab) => {
             const Icon = tab.icon;
             const on =
-              tab.to === "/projects"
-                ? path.startsWith("/projects") ||
+              tab.to === "/settings"
+                ? path.startsWith("/settings") ||
+                  path.startsWith("/calendar") ||
+                  path.startsWith("/projects") ||
                   path.startsWith("/work") ||
-                  path.startsWith("/portfolio")
+                  path.startsWith("/portfolio") ||
+                  path.startsWith("/more")
                 : isActive(tab.to);
             return (
               <Link

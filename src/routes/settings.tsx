@@ -1,15 +1,18 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
   AlertTriangle,
   Bell,
+  CalendarDays,
   Cloud,
   CloudOff,
   Database,
   Download,
   Eye,
   EyeOff,
+  FolderKanban,
+  Grid2x2,
   Info,
   LogOut,
   Monitor,
@@ -795,6 +798,43 @@ function Page() {
           />
         }
       />
+
+      {/* Mobile-only workspace navigation moved from bottom bar */}
+      <div className="mb-4 grid grid-cols-3 gap-2 sm:hidden">
+        <Link
+          to="/calendar"
+          className="ios-tap flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-border/70 bg-card/80 px-2 py-3 text-center transition-colors hover:border-primary/40 hover:bg-muted/40"
+        >
+          <span className="grid h-9 w-9 place-items-center rounded-xl border border-border/60 bg-muted/40 text-foreground">
+            <CalendarDays className="h-4 w-4" />
+          </span>
+          <span className="text-xs font-semibold text-foreground">
+            Calendar
+          </span>
+        </Link>
+        <Link
+          to="/projects"
+          className="ios-tap flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-border/70 bg-card/80 px-2 py-3 text-center transition-colors hover:border-primary/40 hover:bg-muted/40"
+        >
+          <span className="grid h-9 w-9 place-items-center rounded-xl border border-border/60 bg-muted/40 text-foreground">
+            <FolderKanban className="h-4 w-4" />
+          </span>
+          <span className="text-xs font-semibold text-foreground">
+            Projects
+          </span>
+        </Link>
+        <Link
+          to="/more"
+          className="ios-tap flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-border/70 bg-card/80 px-2 py-3 text-center transition-colors hover:border-primary/40 hover:bg-muted/40"
+        >
+          <span className="grid h-9 w-9 place-items-center rounded-xl border border-border/60 bg-muted/40 text-foreground">
+            <Grid2x2 className="h-4 w-4" />
+          </span>
+          <span className="text-xs font-semibold text-foreground">
+            More Tools
+          </span>
+        </Link>
+      </div>
 
       <R2CloudSyncCard hidden={!showSec("backup")} />
 
