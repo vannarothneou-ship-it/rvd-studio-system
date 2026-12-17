@@ -685,12 +685,15 @@ export class RothVanRepository {
     const validated = migrateAndValidateDB(migratedPayload);
     const backupMediaCount = Object.keys(mediaBlobs).length;
 
-    // Restore blobs first. If browser storage is unavailable or the media
-    // transaction fails, do not replace the current ledger snapshot.
-    const restoredMedia =
-      backupMediaCount > 0 ? await restoreMediaBlobs(mediaBlobs) : 0;
-    if (restoredMedia !== backupMediaCount) {
-      throw new Error("Could not restore all backup attachments");
+    // Restore blobs first (best-effort so a browser media quota issue never
+    // blocks restoring the user's core financial/project ledger).
+    let restoredMedia = 0;
+    if (backupMediaCount > 0) {
+      try {
+        restoredMedia = await restoreMediaBlobs(mediaBlobs);
+      } catch {
+        restoredMedia = 0;
+      }
     }
 
     // Commit the validated ledger before applying optional UI preferences.

@@ -703,10 +703,14 @@ function Page() {
         );
       }
     } catch (error) {
+      const detail =
+        error instanceof Error && error.message
+          ? error.message
+          : "That file isn't a valid RothVan backup.";
       toast.error(
-        error instanceof Error && error.message === "Incomplete backup file"
+        detail === "Incomplete backup file"
           ? "This backup is missing required RothVan records."
-          : "That file isn't a valid RothVan backup.",
+          : detail,
       );
     }
   };
