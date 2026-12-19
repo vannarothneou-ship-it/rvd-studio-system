@@ -330,7 +330,7 @@ function KeptDonutRing({
             cy="36"
             r={r}
             fill="none"
-            stroke={clamped >= 15 ? "#30D158" : "#FF453A"}
+            stroke={clamped >= 15 ? "var(--positive)" : "var(--destructive)"}
             strokeWidth="6"
             strokeLinecap="round"
             strokeDasharray={`${dash} ${c}`}
@@ -691,8 +691,8 @@ export function MoneyFlowSankeyCard({
                             fontSize={11.5}
                             fontWeight={500}
                           >
-                            {n.label.length > 11
-                              ? `${n.label.slice(0, 10)}…`
+                            {n.label.length > 13
+                              ? `${n.label.slice(0, 12)}…`
                               : n.label}{" "}
                             <tspan
                               fill="var(--muted-foreground)"
@@ -1031,6 +1031,32 @@ export function MoneyFlowSankeyCard({
               </div>
             )}
           </div>
+          <table className="sr-only">
+            <caption>Money flow summary</caption>
+            <thead>
+              <tr>
+                <th scope="col">Group</th>
+                <th scope="col">Category</th>
+                <th scope="col">Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              {flow.buckets.map((bucket) => (
+                <tr key={`bucket-${bucket.id}`}>
+                  <td>Bucket</td>
+                  <td>{bucket.label}</td>
+                  <td>{fmt(bucket.amount)}</td>
+                </tr>
+              ))}
+              {flow.topCategories.slice(0, 6).map((cat) => (
+                <tr key={`cat-${cat.key}`}>
+                  <td>Top Spending</td>
+                  <td>{shortFlowLabel(cat.category)}</td>
+                  <td>{fmt(cat.amount)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
     </Glass>

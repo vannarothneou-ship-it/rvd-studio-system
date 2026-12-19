@@ -186,7 +186,7 @@ export function WorkspaceBalanceCard({
             <span className="inline-flex items-center gap-2">
               <span
                 aria-hidden="true"
-                className="h-2 w-2 rounded-full bg-accent-red"
+                className="h-2 w-2 rounded-full bg-primary"
               />
               <Layers className="h-3.5 w-3.5 text-white/90" />
               <span className="font-semibold tracking-[-0.01em] text-white">

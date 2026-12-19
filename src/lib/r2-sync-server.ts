@@ -333,9 +333,9 @@ function parseEnvelopePayload(
     schemaVersion:
       typeof parsed.schemaVersion === "number" ? parsed.schemaVersion : 5,
     updatedAt:
-      typeof parsed.updatedAt === "string"
+      typeof parsed.updatedAt === "string" && parsed.updatedAt.trim()
         ? parsed.updatedAt
-        : new Date().toISOString(),
+        : "1970-01-01T00:00:00.000Z",
     snapshot: parsed.snapshot,
   };
 }
@@ -428,6 +428,7 @@ export async function handleR2SyncRequest(
       ok: true,
       configured: Boolean(backend),
       hasOwnerToken,
+      backendKind: backend?.kind ?? null,
       bucket: backend?.bucket ?? "",
       objectKey: backend?.objectKey ?? DEFAULT_SYNC_KEY,
     });
@@ -456,7 +457,7 @@ export async function handleR2SyncRequest(
       {
         ok: false,
         error:
-          "Cloudflare R2 is not configured on this server. Bind STUDIO_SYNC_BUCKET or set R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, and R2_BUCKET_NAME.",
+          "Cloudflare sync is not configured on this server. Bind STUDIO_SYNC_KV or STUDIO_SYNC_BUCKET, or set R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, and R2_BUCKET_NAME.",
       },
       503,
     );

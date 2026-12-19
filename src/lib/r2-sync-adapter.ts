@@ -1,13 +1,15 @@
-import { ownerHeaders } from "@/lib/api-auth";
+import { getOwnerToken, ownerHeaders } from "@/lib/api-auth";
 import { ledgerRepository, type RepositorySyncAdapter } from "@/lib/repository";
-import { savePreRestoreSnapshot, type DB } from "@/lib/store";
+import { getDB, savePreRestoreSnapshot, type DB } from "@/lib/store";
 
 const R2_SYNC_ENABLED_KEY = "rv-r2-sync-enabled-v1";
 const R2_SYNC_REV_KEY = "rv-r2-sync-rev-v1";
+const R2_SYNC_LAST_SYNC_KEY = "rv-r2-sync-last-sync-v1";
 
 export interface R2SyncServerStatus {
   configured: boolean;
   hasOwnerToken: boolean;
+  backendKind: "kv" | "binding" | "s3" | null;
   bucket: string;
   objectKey: string;
 }
@@ -24,6 +26,7 @@ export type R2SyncPhase =
   | "syncing"
   | "synced"
   | "conflict"
+  | "offline"
   | "error";
 
 export interface R2SyncState {
@@ -33,16 +36,56 @@ export interface R2SyncState {
   lastError: string | null;
 }
 
+export interface R2ReconcileResult {
+  action:
+    | "noop"
+    | "pulled"
+    | "pushed"
+    | "conflict"
+    | "offline"
+    | "unauthenticated"
+    | "disabled"
+    | "error";
+  syncedAt: string | null;
+  cloudStatus?: R2CloudSnapshotStatus;
+  error?: string;
+}
+
+function readStorage(key: string): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStorage(key: string, value: string | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (value) window.localStorage.setItem(key, value);
+    else window.localStorage.removeItem(key);
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
 let state: R2SyncState = {
   phase: "idle",
-  lastSyncedAt: null,
-  cloudUpdatedAt: null,
+  lastSyncedAt: readStorage(R2_SYNC_LAST_SYNC_KEY),
+  cloudUpdatedAt: readStorage(R2_SYNC_REV_KEY),
   lastError: null,
 };
+
 const listeners = new Set<() => void>();
+const enabledListeners = new Set<(enabled: boolean) => void>();
+let inFlightReconcile: Promise<R2ReconcileResult> | null = null;
 
 function updateState(patch: Partial<R2SyncState>) {
   state = { ...state, ...patch };
+  if (patch.lastSyncedAt !== undefined) {
+    writeStorage(R2_SYNC_LAST_SYNC_KEY, state.lastSyncedAt);
+  }
   listeners.forEach((fn) => fn());
 }
 
@@ -55,44 +98,29 @@ export function subscribeR2SyncState(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
+export function subscribeR2SyncEnabled(
+  listener: (enabled: boolean) => void,
+): () => void {
+  enabledListeners.add(listener);
+  return () => enabledListeners.delete(listener);
+}
+
 export function isR2SyncEnabled(): boolean {
-  if (typeof window === "undefined") return false;
-  try {
-    return window.localStorage.getItem(R2_SYNC_ENABLED_KEY) === "1";
-  } catch {
-    return false;
-  }
+  return readStorage(R2_SYNC_ENABLED_KEY) === "1";
 }
 
 export function setR2SyncEnabled(enabled: boolean): void {
-  if (typeof window !== "undefined") {
-    try {
-      if (enabled) window.localStorage.setItem(R2_SYNC_ENABLED_KEY, "1");
-      else window.localStorage.removeItem(R2_SYNC_ENABLED_KEY);
-    } catch {
-      /* ignore storage errors */
-    }
-  }
+  writeStorage(R2_SYNC_ENABLED_KEY, enabled ? "1" : null);
   ledgerRepository.setSyncAdapter(enabled ? createR2RepositoryAdapter() : null);
+  enabledListeners.forEach((fn) => fn(enabled));
 }
 
 function getStoredCloudRev(): string | null {
-  if (typeof window === "undefined") return null;
-  try {
-    return window.localStorage.getItem(R2_SYNC_REV_KEY);
-  } catch {
-    return null;
-  }
+  return readStorage(R2_SYNC_REV_KEY);
 }
 
 function setStoredCloudRev(updatedAt: string | null): void {
-  if (typeof window === "undefined") return;
-  try {
-    if (updatedAt) window.localStorage.setItem(R2_SYNC_REV_KEY, updatedAt);
-    else window.localStorage.removeItem(R2_SYNC_REV_KEY);
-  } catch {
-    /* ignore */
-  }
+  writeStorage(R2_SYNC_REV_KEY, updatedAt);
 }
 
 export async function fetchR2SyncServerStatus(): Promise<R2SyncServerStatus> {
@@ -104,6 +132,7 @@ export async function fetchR2SyncServerStatus(): Promise<R2SyncServerStatus> {
     return {
       configured: false,
       hasOwnerToken: false,
+      backendKind: null,
       bucket: "",
       objectKey: "",
     };
@@ -111,6 +140,12 @@ export async function fetchR2SyncServerStatus(): Promise<R2SyncServerStatus> {
   return {
     configured: Boolean(data.configured),
     hasOwnerToken: Boolean(data.hasOwnerToken),
+    backendKind:
+      data.backendKind === "kv" ||
+      data.backendKind === "binding" ||
+      data.backendKind === "s3"
+        ? data.backendKind
+        : null,
     bucket: data.bucket ?? "",
     objectKey: data.objectKey ?? "",
   };
@@ -128,7 +163,7 @@ export async function inspectR2CloudSnapshot(): Promise<R2CloudSnapshotStatus> {
   if (!res.ok || !data?.ok) {
     throw new Error(data?.error ?? `Cloud check failed (HTTP ${res.status})`);
   }
-  updateState({ cloudUpdatedAt: data.updatedAt, lastError: null });
+  updateState({ cloudUpdatedAt: data.updatedAt ?? null, lastError: null });
   return {
     exists: Boolean(data.exists),
     schemaVersion: data.schemaVersion ?? null,
@@ -139,10 +174,14 @@ export async function inspectR2CloudSnapshot(): Promise<R2CloudSnapshotStatus> {
 
 export async function pushSnapshotToR2(
   snapshot: DB,
-  options?: { force?: boolean },
+  options?: { force?: boolean; expectedUpdatedAt?: string | null },
 ): Promise<{ syncedAt: string }> {
   updateState({ phase: "syncing", lastError: null });
-  const expectedUpdatedAt = options?.force ? undefined : getStoredCloudRev();
+  const expectedUpdatedAt = options?.force
+    ? undefined
+    : options?.expectedUpdatedAt !== undefined
+      ? options.expectedUpdatedAt
+      : getStoredCloudRev();
   const res = await fetch("/api/cloud-sync", {
     method: "POST",
     headers: ownerHeaders({ "content-type": "application/json" }),
@@ -167,7 +206,9 @@ export async function pushSnapshotToR2(
     updateState({
       phase: "conflict",
       cloudUpdatedAt: data.cloudUpdatedAt ?? null,
-      lastError: data.error ?? "Cloud conflict detected.",
+      lastError:
+        data.error ??
+        "Cloud snapshot changed on another device. Pull latest or overwrite cloud.",
     });
     throw new Error(data.error ?? "Another device pushed newer data.");
   }
@@ -218,7 +259,7 @@ export async function pullSnapshotFromR2(): Promise<{
     return { snapshot: null, updatedAt: null };
   }
 
-  const updatedAt = data.updatedAt ?? new Date().toISOString();
+  const updatedAt = data.updatedAt ?? "1970-01-01T00:00:00.000Z";
   setStoredCloudRev(updatedAt);
   updateState({
     phase: "synced",
@@ -238,6 +279,9 @@ export async function pullR2AndReplaceLocal(): Promise<{
   ledgerRepository.setSyncAdapter(createR2RepositoryAdapter());
   try {
     const pulled = await ledgerRepository.pullFromCloud();
+    if (pulled) {
+      await ledgerRepository.clearSyncedQueueItems();
+    }
     return {
       updatedAt: getR2SyncState().cloudUpdatedAt,
       restored: Boolean(pulled),
@@ -249,6 +293,137 @@ export async function pullR2AndReplaceLocal(): Promise<{
   }
 }
 
+export async function forcePushSnapshotToR2(): Promise<{ syncedAt: string }> {
+  const res = await pushSnapshotToR2(getDB(), { force: true });
+  await ledgerRepository.clearSyncedQueueItems();
+  return res;
+}
+
+export async function forcePullSnapshotFromR2(): Promise<{
+  updatedAt: string | null;
+  restored: boolean;
+}> {
+  return pullR2AndReplaceLocal();
+}
+
+export async function reconcileWithR2(options?: {
+  onPulled?: (db: DB) => void;
+}): Promise<R2ReconcileResult> {
+  if (inFlightReconcile) return inFlightReconcile;
+  inFlightReconcile = (async (): Promise<R2ReconcileResult> => {
+    if (!isR2SyncEnabled()) {
+      return { action: "disabled", syncedAt: null };
+    }
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      updateState({ phase: "offline", lastError: null });
+      return { action: "offline", syncedAt: null };
+    }
+    if (!getOwnerToken().trim()) {
+      updateState({
+        phase: "error",
+        lastError: "Enter your Studio Sync Passcode to enable Cloudflare auto-sync.",
+      });
+      return {
+        action: "unauthenticated",
+        syncedAt: null,
+        error: "Missing Studio Sync Passcode.",
+      };
+    }
+
+    if (ledgerRepository.getSyncAdapter()?.id !== "cloudflare-r2") {
+      ledgerRepository.setSyncAdapter(createR2RepositoryAdapter());
+    }
+
+    updateState({ phase: "syncing", lastError: null });
+
+    try {
+      const cloud = await inspectR2CloudSnapshot();
+      const pendingCount = await ledgerRepository.getPendingSyncCount();
+      const storedRev = getStoredCloudRev();
+
+      if (!cloud.exists) {
+        setStoredCloudRev(null);
+        const { syncedAt } = await pushSnapshotToR2(getDB(), {
+          expectedUpdatedAt: null,
+        });
+        await ledgerRepository.clearSyncedQueueItems();
+        return { action: "pushed", syncedAt, cloudStatus: cloud };
+      }
+
+      if (pendingCount === 0) {
+        if (cloud.updatedAt && cloud.updatedAt !== storedRev) {
+          savePreRestoreSnapshot();
+          const pulled = await ledgerRepository.pullFromCloud();
+          if (pulled) {
+            options?.onPulled?.(pulled);
+            setStoredCloudRev(cloud.updatedAt);
+            const nowIso = new Date().toISOString();
+            updateState({
+              phase: "synced",
+              lastSyncedAt: nowIso,
+              cloudUpdatedAt: cloud.updatedAt,
+              lastError: null,
+            });
+            return { action: "pulled", syncedAt: nowIso, cloudStatus: cloud };
+          }
+        }
+        updateState({
+          phase: "synced",
+          lastSyncedAt: state.lastSyncedAt ?? cloud.updatedAt,
+          cloudUpdatedAt: cloud.updatedAt,
+          lastError: null,
+        });
+        return { action: "noop", syncedAt: cloud.updatedAt, cloudStatus: cloud };
+      }
+
+      if (storedRev && cloud.updatedAt === storedRev) {
+        const res = await ledgerRepository.flushSyncQueue();
+        if (res.error) {
+          const isConflict =
+            getR2SyncState().phase === "conflict" ||
+            res.error.toLowerCase().includes("conflict") ||
+            res.error.toLowerCase().includes("another device");
+          updateState({
+            phase: isConflict ? "conflict" : "error",
+            lastError: res.error,
+          });
+          return {
+            action: isConflict ? "conflict" : "error",
+            syncedAt: null,
+            cloudStatus: cloud,
+            error: res.error,
+          };
+        }
+        await ledgerRepository.clearSyncedQueueItems();
+        const syncedAt = res.syncedAt ?? new Date().toISOString();
+        updateState({
+          phase: "synced",
+          lastSyncedAt: syncedAt,
+          cloudUpdatedAt: syncedAt,
+          lastError: null,
+        });
+        return { action: "pushed", syncedAt, cloudStatus: cloud };
+      }
+
+      updateState({
+        phase: "conflict",
+        cloudUpdatedAt: cloud.updatedAt,
+        lastError:
+          "Cloudflare has a different snapshot than this device. Choose Use Cloud Data (Pull) or Keep This Device (Push).",
+      });
+      return { action: "conflict", syncedAt: null, cloudStatus: cloud };
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : "Cloudflare auto-sync failed.";
+      updateState({ phase: "error", lastError: msg });
+      return { action: "error", syncedAt: null, error: msg };
+    }
+  })().finally(() => {
+    inFlightReconcile = null;
+  });
+  return inFlightReconcile;
+}
+
 export function createR2RepositoryAdapter(): RepositorySyncAdapter {
   return {
     id: "cloudflare-r2",
@@ -258,4 +433,14 @@ export function createR2RepositoryAdapter(): RepositorySyncAdapter {
       return snapshot;
     },
   };
+}
+
+export function __resetR2SyncStateForTest() {
+  state = {
+    phase: "idle",
+    lastSyncedAt: readStorage(R2_SYNC_LAST_SYNC_KEY),
+    cloudUpdatedAt: readStorage(R2_SYNC_REV_KEY),
+    lastError: null,
+  };
+  inFlightReconcile = null;
 }

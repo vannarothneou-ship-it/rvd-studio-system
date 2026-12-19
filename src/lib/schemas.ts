@@ -494,9 +494,14 @@ export const syncQueueEntitySchema = z.enum([
   "snapshot",
   "client",
   "project",
+  "service",
   "task",
   "document",
   "payment",
+  "expense",
+  "personalIncome",
+  "studioIncome",
+  "transfer",
   "transaction",
   "account",
   "category",
@@ -507,6 +512,7 @@ export const syncQueueEntitySchema = z.enum([
   "attachment",
   "note",
   "event",
+  "caseStudy",
   "settings",
 ]);
 

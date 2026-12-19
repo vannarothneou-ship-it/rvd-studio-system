@@ -1361,16 +1361,16 @@ export function FinanceAnalyticsPanel({
                   type="button"
                   onClick={() => setShowAllRecurring((prev) => !prev)}
                   aria-expanded={showAllRecurring}
-                  className="ios-tap inline-flex min-h-[32px] items-center gap-1 rounded-full border border-border bg-card px-2.5 text-[0.7rem] font-medium text-muted-foreground transition-colors hover:border-accent-red/45 hover:text-foreground"
+                  className="ios-tap inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-[0.7rem] font-medium text-muted-foreground transition-colors hover:border-primary/45 hover:text-foreground"
                 >
                   {showAllRecurring ? (
                     <>
-                      <ChevronUp className="h-3.5 w-3.5 text-accent-red" />
+                      <ChevronUp className="h-3.5 w-3.5 text-primary" />
                       <span>Show 6</span>
                     </>
                   ) : (
                     <>
-                      <ChevronDown className="h-3.5 w-3.5 text-accent-red" />
+                      <ChevronDown className="h-3.5 w-3.5 text-primary" />
                       <span>Show all ({recurring.items.length})</span>
                     </>
                   )}

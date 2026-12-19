@@ -286,7 +286,7 @@ export function TodayFocusCard({
           <h2 className="font-display text-base font-semibold leading-tight tracking-[-0.02em] text-foreground">
             Needs attention
           </h2>
-          <span className="font-num rounded-full bg-accent-red/12 px-2 py-0.5 text-[0.7rem] font-semibold text-accent-red">
+          <span className="font-num rounded-lg bg-primary/12 px-2 py-0.5 text-[0.7rem] font-semibold text-primary">
             {filtered.length}
           </span>
         </div>
@@ -294,7 +294,7 @@ export function TodayFocusCard({
           <button
             type="button"
             onClick={() => setExpanded((e) => !e)}
-            className="ios-tap rounded-full border border-border bg-surface-2/60 px-3 py-1 text-xs font-medium text-foreground transition-colors hover:border-accent-red/45 hover:text-accent-red"
+            className="ios-tap rounded-lg border border-border bg-surface-2/60 px-3 py-1 text-xs font-medium text-foreground transition-colors hover:border-primary/45 hover:text-primary"
           >
             {expanded ? "Show top 5" : `Show all (${filtered.length})`}
           </button>

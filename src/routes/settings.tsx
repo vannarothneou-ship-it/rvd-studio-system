@@ -1,19 +1,15 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
   AlertTriangle,
   Bell,
-  CalendarDays,
   Cloud,
   CloudOff,
   Database,
   Download,
   Eye,
   EyeOff,
-  FileText,
-  FolderKanban,
-  Images,
   Info,
   LogOut,
   Monitor,
@@ -64,6 +60,10 @@ import {
   isBackupNudgeDismissedRecently,
   ledgerRepository,
 } from "@/lib/repository";
+import {
+  createR2RepositoryAdapter,
+  isR2SyncEnabled,
+} from "@/lib/r2-sync-adapter";
 import {
   createSupabaseRepositoryAdapter,
   fetchSupabaseServerStatus,
@@ -225,7 +225,11 @@ function Page() {
     const unsubSession = subscribeSupabaseSession((nextSession) => {
       setSupabaseSessionState(nextSession);
       ledgerRepository.setSyncAdapter(
-        nextSession ? createSupabaseRepositoryAdapter() : null,
+        nextSession
+          ? createSupabaseRepositoryAdapter()
+          : isR2SyncEnabled()
+            ? createR2RepositoryAdapter()
+            : null,
       );
     });
     const unsubQueue = ledgerRepository.subscribeSyncQueue((items) => {
@@ -805,54 +809,6 @@ function Page() {
         }
       />
 
-      {/* Mobile-only workspace navigation moved from bottom bar */}
-      <div className="mb-4 grid grid-cols-2 gap-2 sm:hidden">
-        <Link
-          to="/calendar"
-          className="ios-tap flex items-center gap-2.5 rounded-2xl border border-border/70 bg-card/80 px-3 py-2.5 transition-colors hover:border-primary/40 hover:bg-muted/40"
-        >
-          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-border/60 bg-muted/40 text-foreground">
-            <CalendarDays className="h-4 w-4" />
-          </span>
-          <span className="text-xs font-semibold text-foreground">
-            Calendar
-          </span>
-        </Link>
-        <Link
-          to="/projects"
-          className="ios-tap flex items-center gap-2.5 rounded-2xl border border-border/70 bg-card/80 px-3 py-2.5 transition-colors hover:border-primary/40 hover:bg-muted/40"
-        >
-          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-border/60 bg-muted/40 text-foreground">
-            <FolderKanban className="h-4 w-4" />
-          </span>
-          <span className="text-xs font-semibold text-foreground">
-            Projects
-          </span>
-        </Link>
-        <Link
-          to="/invoices"
-          className="ios-tap flex items-center gap-2.5 rounded-2xl border border-border/70 bg-card/80 px-3 py-2.5 transition-colors hover:border-primary/40 hover:bg-muted/40"
-        >
-          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-border/60 bg-muted/40 text-foreground">
-            <FileText className="h-4 w-4" />
-          </span>
-          <span className="text-xs font-semibold text-foreground">
-            Billing
-          </span>
-        </Link>
-        <Link
-          to="/portfolio"
-          className="ios-tap flex items-center gap-2.5 rounded-2xl border border-border/70 bg-card/80 px-3 py-2.5 transition-colors hover:border-primary/40 hover:bg-muted/40"
-        >
-          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-border/60 bg-muted/40 text-foreground">
-            <Images className="h-4 w-4" />
-          </span>
-          <span className="text-xs font-semibold text-foreground">
-            Portfolio
-          </span>
-        </Link>
-      </div>
-
       {(settingsTab === "tools" || settingsTab === "all") && (
         <div className="mb-4">
           <Suspense
@@ -1085,7 +1041,7 @@ function Page() {
 
       <Glass className={cn("mb-4 min-w-0", !showSec("backup") && "hidden")}>
         <div
-          id="cloud-sync"
+          id="supabase-sync"
           className="mb-3 flex flex-wrap items-center justify-between gap-2 scroll-mt-20"
         >
           <div className="flex min-w-0 items-center gap-2.5">
@@ -1232,7 +1188,12 @@ function Page() {
                 <Btn
                   type="button"
                   disabled={cloudBusy}
-                  onClick={() => void signOutSupabase()}
+                  onClick={() =>
+                    void signOutSupabase().then(() => {
+                      setCloudSnapshotStatus(null);
+                      toast.info("Signed out of Supabase cloud session");
+                    })
+                  }
                   className="min-h-[44px] px-3 text-xs"
                 >
                   <LogOut className="h-3.5 w-3.5" />

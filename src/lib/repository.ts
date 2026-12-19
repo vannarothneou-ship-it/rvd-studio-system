@@ -58,92 +58,197 @@ export {
   type BackupStatus,
 };
 
+function findChangedId(
+  prevList: readonly { id?: string }[],
+  nextList: readonly { id?: string }[],
+): string | undefined {
+  if (nextList.length > prevList.length) {
+    const prevIds = new Set(prevList.map((item) => item.id).filter(Boolean));
+    return nextList.find((item) => item.id && !prevIds.has(item.id))?.id;
+  }
+  if (nextList.length < prevList.length) {
+    const nextIds = new Set(nextList.map((item) => item.id).filter(Boolean));
+    return prevList.find((item) => item.id && !nextIds.has(item.id))?.id;
+  }
+  for (let i = 0; i < nextList.length; i += 1) {
+    if (nextList[i] !== prevList[i]) {
+      return nextList[i]?.id ?? prevList[i]?.id;
+    }
+  }
+  return undefined;
+}
+
 function summarizeDiffAction(prev: DB, next: DB): ActivityLogRecord | null {
   const ts = new Date().toISOString();
   const make = (
     action: ActivityLogRecord["action"],
     entity: string,
     summary: string,
+    entityId?: string,
   ): ActivityLogRecord =>
     activityLogSchema.parse({
       id: `act-${uid()}`,
       timestamp: ts,
       action,
       entity,
+      ...(entityId ? { entityId } : {}),
       summary,
     });
 
-  if (next.expenses.length !== prev.expenses.length) {
-    return next.expenses.length > prev.expenses.length
-      ? make(
-          "create",
-          "expense",
-          `Added expense (${next.expenses.length} total)`,
-        )
-      : make(
-          "delete",
-          "expense",
-          `Removed expense (${next.expenses.length} total)`,
-        );
+  const collections: Array<{
+    key: keyof DB;
+    entity: SyncQueueEntity;
+    createMsg: (n: number) => string;
+    deleteMsg: (n: number) => string;
+    updateMsg: string;
+  }> = [
+    {
+      key: "expenses",
+      entity: "expense",
+      createMsg: (n) => `Added expense (${n} total)`,
+      deleteMsg: (n) => `Removed expense (${n} total)`,
+      updateMsg: "Updated expense",
+    },
+    {
+      key: "personalIncome",
+      entity: "personalIncome",
+      createMsg: () => "Logged personal income",
+      deleteMsg: () => "Removed personal income",
+      updateMsg: "Updated personal income",
+    },
+    {
+      key: "studioIncome",
+      entity: "studioIncome",
+      createMsg: () => "Logged studio income",
+      deleteMsg: () => "Removed studio income",
+      updateMsg: "Updated studio income",
+    },
+    {
+      key: "transfers",
+      entity: "transfer",
+      createMsg: () => "Recorded account transfer",
+      deleteMsg: () => "Removed account transfer",
+      updateMsg: "Updated account transfer",
+    },
+    {
+      key: "payments",
+      entity: "payment",
+      createMsg: () => "Recorded invoice payment",
+      deleteMsg: () => "Removed invoice payment",
+      updateMsg: "Updated invoice payment",
+    },
+    {
+      key: "invoices",
+      entity: "document",
+      createMsg: () => "Created commercial document",
+      deleteMsg: () => "Deleted commercial document",
+      updateMsg: "Updated commercial document",
+    },
+    {
+      key: "workTasks",
+      entity: "task",
+      createMsg: () => "Added work task",
+      deleteMsg: () => "Deleted work task",
+      updateMsg: "Updated work task",
+    },
+    {
+      key: "notes",
+      entity: "note",
+      createMsg: () => "Saved quick note",
+      deleteMsg: () => "Deleted note",
+      updateMsg: "Updated note",
+    },
+    {
+      key: "reminders",
+      entity: "reminder",
+      createMsg: () => "Created reminder",
+      deleteMsg: () => "Deleted reminder",
+      updateMsg: "Updated reminder",
+    },
+    {
+      key: "events",
+      entity: "event",
+      createMsg: () => "Added calendar event",
+      deleteMsg: () => "Deleted calendar event",
+      updateMsg: "Updated calendar event",
+    },
+    {
+      key: "clients",
+      entity: "client",
+      createMsg: () => "Added client",
+      deleteMsg: () => "Deleted client",
+      updateMsg: "Updated client",
+    },
+    {
+      key: "projects",
+      entity: "project",
+      createMsg: () => "Created project",
+      deleteMsg: () => "Deleted project",
+      updateMsg: "Updated project",
+    },
+    {
+      key: "services",
+      entity: "service",
+      createMsg: () => "Added service",
+      deleteMsg: () => "Deleted service",
+      updateMsg: "Updated service",
+    },
+    {
+      key: "goals",
+      entity: "goal",
+      createMsg: () => "Added goal",
+      deleteMsg: () => "Deleted goal",
+      updateMsg: "Updated goal",
+    },
+    {
+      key: "recurringEntries",
+      entity: "recurring",
+      createMsg: () => "Added recurring entry",
+      deleteMsg: () => "Deleted recurring entry",
+      updateMsg: "Updated recurring entry",
+    },
+  ];
+
+  for (const col of collections) {
+    const prevList = (prev[col.key] as readonly { id?: string }[] | undefined) ?? [];
+    const nextList = (next[col.key] as readonly { id?: string }[] | undefined) ?? [];
+    if (nextList.length !== prevList.length) {
+      const entityId = findChangedId(prevList, nextList);
+      return nextList.length > prevList.length
+        ? make("create", col.entity, col.createMsg(nextList.length), entityId)
+        : make("delete", col.entity, col.deleteMsg(nextList.length), entityId);
+    }
   }
-  if (
-    (next.personalIncome?.length ?? 0) !== (prev.personalIncome?.length ?? 0)
-  ) {
-    return (next.personalIncome?.length ?? 0) >
-      (prev.personalIncome?.length ?? 0)
-      ? make("create", "personalIncome", "Logged personal income")
-      : make("delete", "personalIncome", "Removed personal income");
+
+  for (const col of collections) {
+    if (next[col.key] === prev[col.key]) continue;
+    const prevList = (prev[col.key] as readonly { id?: string }[] | undefined) ?? [];
+    const nextList = (next[col.key] as readonly { id?: string }[] | undefined) ?? [];
+    const changedId = findChangedId(prevList, nextList);
+    if (changedId !== undefined) {
+      return make("update", col.entity, col.updateMsg, changedId);
+    }
   }
-  if ((next.studioIncome?.length ?? 0) !== (prev.studioIncome?.length ?? 0)) {
-    return (next.studioIncome?.length ?? 0) > (prev.studioIncome?.length ?? 0)
-      ? make("create", "studioIncome", "Logged studio income")
-      : make("delete", "studioIncome", "Removed studio income");
+
+  if (next.caseStudies !== prev.caseStudies) {
+    const prevMap = prev.caseStudies ?? {};
+    const nextMap = next.caseStudies ?? {};
+    const changedKey =
+      Object.keys(nextMap).find((k) => nextMap[k] !== prevMap[k]) ??
+      Object.keys(prevMap).find((k) => !(k in nextMap));
+    if (changedKey || Object.keys(prevMap).length !== Object.keys(nextMap).length) {
+      return make("update", "caseStudy", "Updated case study", changedKey);
+    }
   }
-  if ((next.transfers?.length ?? 0) !== (prev.transfers?.length ?? 0)) {
-    return (next.transfers?.length ?? 0) > (prev.transfers?.length ?? 0)
-      ? make("create", "transfer", "Recorded account transfer")
-      : make("delete", "transfer", "Removed account transfer");
+
+  if (next.categoryLimits !== prev.categoryLimits) {
+    return make("update", "category", "Updated category limits", "limits");
   }
-  if (next.payments.length !== prev.payments.length) {
-    return next.payments.length > prev.payments.length
-      ? make("create", "payment", "Recorded invoice payment")
-      : make("delete", "payment", "Removed invoice payment");
+
+  if (next.settings !== prev.settings) {
+    return make("update", "settings", "Updated studio settings", "default");
   }
-  if (next.invoices.length !== prev.invoices.length) {
-    return next.invoices.length > prev.invoices.length
-      ? make("create", "document", "Created commercial document")
-      : make("delete", "document", "Deleted commercial document");
-  }
-  if ((next.workTasks?.length ?? 0) !== (prev.workTasks?.length ?? 0)) {
-    return (next.workTasks?.length ?? 0) > (prev.workTasks?.length ?? 0)
-      ? make("create", "task", "Added work task")
-      : make("delete", "task", "Deleted work task");
-  }
-  if ((next.notes?.length ?? 0) !== (prev.notes?.length ?? 0)) {
-    return (next.notes?.length ?? 0) > (prev.notes?.length ?? 0)
-      ? make("create", "note", "Saved quick note")
-      : make("delete", "note", "Deleted note");
-  }
-  if ((next.reminders?.length ?? 0) !== (prev.reminders?.length ?? 0)) {
-    return (next.reminders?.length ?? 0) > (prev.reminders?.length ?? 0)
-      ? make("create", "reminder", "Created reminder")
-      : make("delete", "reminder", "Deleted reminder");
-  }
-  if ((next.events?.length ?? 0) !== (prev.events?.length ?? 0)) {
-    return (next.events?.length ?? 0) > (prev.events?.length ?? 0)
-      ? make("create", "event", "Added calendar event")
-      : make("delete", "event", "Deleted calendar event");
-  }
-  if (next.clients.length !== prev.clients.length) {
-    return next.clients.length > prev.clients.length
-      ? make("create", "client", "Added client")
-      : make("delete", "client", "Deleted client");
-  }
-  if (next.projects.length !== prev.projects.length) {
-    return next.projects.length > prev.projects.length
-      ? make("create", "project", "Created project")
-      : make("delete", "project", "Deleted project");
-  }
+
   return null;
 }
 
@@ -359,11 +464,27 @@ export class RothVanRepository {
         }
 
         if (this.isSyncQueueActive()) {
-          await this.enqueueSyncMutation({
-            entity: (logEntry?.entity as SyncQueueEntity) || "snapshot",
-            entityId: logEntry?.entityId || "latest",
-            operation: logEntry?.action === "delete" ? "delete" : "upsert",
-          });
+          const parsedEntity = (logEntry?.entity as SyncQueueEntity) || "snapshot";
+          const operation: SyncQueueOperation =
+            logEntry?.action === "delete" ? "delete" : "upsert";
+          try {
+            await this.enqueueSyncMutation({
+              entity: parsedEntity,
+              entityId: logEntry?.entityId || "latest",
+              operation,
+            });
+          } catch (queueErr) {
+            console.warn(
+              "RothVan sync queue entity fallback:",
+              parsedEntity,
+              queueErr,
+            );
+            await this.enqueueSyncMutation({
+              entity: "snapshot",
+              entityId: "latest",
+              operation,
+            });
+          }
         }
         this.emit(snapshot);
         if (this.syncAdapter && logEntry) {
@@ -471,7 +592,9 @@ export class RothVanRepository {
       await this.initialize();
       await this.persistQueue;
       const current = await readDbSnapshotFromDexie(this.dexieDb);
-      return this.persistSnapshot(updater(current), activity);
+      const next = updater(current);
+      const resolvedActivity = activity ?? summarizeDiffAction(current, next) ?? undefined;
+      return this.persistSnapshot(next, resolvedActivity);
     });
   }
 

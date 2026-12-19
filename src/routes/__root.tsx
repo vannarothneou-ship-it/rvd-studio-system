@@ -184,7 +184,9 @@ function RootComponent() {
     let unsubscribe: (() => void) | undefined;
     let unsubscribeQueue: (() => void) | undefined;
     let unsubscribeSession: (() => void) | undefined;
+    let unsubscribeR2Enabled: (() => void) | undefined;
     let syncDebounceTimer: number | undefined;
+    let pollIntervalTimer: number | undefined;
     let lastResumeSyncAt = 0;
     let cleanupWindowEvents: (() => void) | undefined;
 
@@ -202,9 +204,10 @@ function RootComponent() {
         const {
           isR2SyncEnabled,
           createR2RepositoryAdapter,
+          reconcileWithR2,
+          subscribeR2SyncEnabled,
         } = await import("@/lib/r2-sync-adapter");
 
-        // Initialize local Dexie database first so the UI opens instantly offline & on mobile
         const snapshot = await ledgerRepository.initialize();
         if (cancelled) return;
 
@@ -214,18 +217,33 @@ function RootComponent() {
         });
         setBootstrapState("ready");
 
+        const isAnyCloudActive = () =>
+          Boolean(getSupabaseSession() || isR2SyncEnabled());
+
         const runReconcile = () => {
-          if (cancelled || !getSupabaseSession()) return;
-          void reconcileWithCloud({
-            onPulled: (pulled) => {
-              if (!cancelled) {
-                syncSnapshotToQueryClient(queryClient, pulled);
-              }
-            },
-          });
+          if (cancelled) return;
+          if (typeof navigator !== "undefined" && !navigator.onLine) return;
+          if (getSupabaseSession()) {
+            void reconcileWithCloud({
+              onPulled: (pulled) => {
+                if (!cancelled) {
+                  syncSnapshotToQueryClient(queryClient, pulled);
+                }
+              },
+            });
+            return;
+          }
+          if (isR2SyncEnabled()) {
+            void reconcileWithR2({
+              onPulled: (pulled) => {
+                if (!cancelled) {
+                  syncSnapshotToQueryClient(queryClient, pulled);
+                }
+              },
+            });
+          }
         };
 
-        // Keep repository sync adapter synchronized with active Supabase session or Cloudflare R2 direct sync
         const syncActiveAdapter = (hasSupa: boolean) => {
           ledgerRepository.setSyncAdapter(
             hasSupa
@@ -239,17 +257,24 @@ function RootComponent() {
 
         unsubscribeSession = subscribeSupabaseSession((nextSession) => {
           syncActiveAdapter(Boolean(nextSession));
-          if (nextSession) {
+          if (nextSession || isR2SyncEnabled()) {
             runReconcile();
           }
         });
 
-        // Debounced auto-push after local edits whenever Supabase or Cloudflare R2 sync is active
+        unsubscribeR2Enabled = subscribeR2SyncEnabled((enabled) => {
+          syncActiveAdapter(Boolean(getSupabaseSession()));
+          if (enabled) {
+            lastResumeSyncAt = Date.now();
+            runReconcile();
+          }
+        });
+
         unsubscribeQueue = ledgerRepository.subscribeSyncQueue((items) => {
           const hasPending = items.some(
             (i) => i.status === "pending" || i.status === "failed",
           );
-          if (!hasPending || !(getSupabaseSession() || isR2SyncEnabled())) return;
+          if (!hasPending || !isAnyCloudActive()) return;
           if (typeof navigator !== "undefined" && !navigator.onLine) return;
           window.clearTimeout(syncDebounceTimer);
           syncDebounceTimer = window.setTimeout(() => {
@@ -257,7 +282,6 @@ function RootComponent() {
           }, 1500);
         });
 
-        // Auto-sync when returning to the iPhone PWA, refocusing tab, or reconnecting
         const triggerThrottledSync = () => {
           const now = Date.now();
           if (now - lastResumeSyncAt < 10_000) return;
@@ -280,12 +304,24 @@ function RootComponent() {
           document.removeEventListener("visibilitychange", onVisibility);
         };
 
-        // Restore saved HttpOnly cookie session in the background without blocking first paint
+        pollIntervalTimer = window.setInterval(() => {
+          if (
+            document.visibilityState === "visible" &&
+            (typeof navigator === "undefined" || navigator.onLine) &&
+            isAnyCloudActive()
+          ) {
+            runReconcile();
+          }
+        }, 30_000);
+
+        if (isR2SyncEnabled() && !getSupabaseSession()) {
+          lastResumeSyncAt = Date.now();
+          runReconcile();
+        }
+
         const session = await restoreSupabaseSession();
         if (cancelled) return;
-        ledgerRepository.setSyncAdapter(
-          session ? createSupabaseRepositoryAdapter() : null,
-        );
+        syncActiveAdapter(Boolean(session));
         if (session) {
           lastResumeSyncAt = Date.now();
           runReconcile();
@@ -299,10 +335,12 @@ function RootComponent() {
     return () => {
       cancelled = true;
       window.clearTimeout(syncDebounceTimer);
+      window.clearInterval(pollIntervalTimer);
       stopScrollRelief();
       unsubscribe?.();
       unsubscribeQueue?.();
       unsubscribeSession?.();
+      unsubscribeR2Enabled?.();
       cleanupWindowEvents?.();
     };
   }, [bootstrapAttempt, queryClient]);
@@ -341,7 +379,7 @@ function AppFrame({
   if (!hydrated || bootstrapState === "loading")
     return (
       <div
-        className="mx-auto min-h-[100dvh] max-w-6xl px-4 py-6"
+        className="mx-auto min-h-[100dvh] max-w-[1280px] px-4 py-6"
         aria-busy="true"
         aria-label="Loading RothVan Studio"
       >

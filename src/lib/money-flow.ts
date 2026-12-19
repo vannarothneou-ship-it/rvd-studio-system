@@ -145,32 +145,32 @@ export const BUCKET_META: Record<
 > = {
   needs: {
     label: "Needs",
-    color: "#0A84FF",
-    stroke: "#007AFF",
+    color: "var(--primary)",
+    stroke: "var(--primary)",
   },
   wants: {
     label: "Wants",
-    color: "#FF9F0A",
-    stroke: "#FF9500",
+    color: "var(--warning)",
+    stroke: "var(--warning)",
   },
   studio: {
     label: "Studio",
-    color: "#FF453A",
-    stroke: "#FF3B30",
+    color: "#6366F1",
+    stroke: "#4F46E5",
   },
   future: {
     label: "Future",
-    color: "#30D158",
-    stroke: "#34C759",
+    color: "var(--positive)",
+    stroke: "var(--positive)",
   },
 };
 
 const SOURCE_COLORS = [
-  "#FF453A",
-  "#0A84FF",
-  "#FF9F0A",
-  "#30D158",
-  "#8E8E93",
+  "#6366F1",
+  "var(--primary)",
+  "var(--warning)",
+  "var(--positive)",
+  "var(--muted-foreground)",
 ];
 
 const NEEDS_CATEGORIES = new Set([

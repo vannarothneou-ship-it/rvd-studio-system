@@ -54,6 +54,12 @@ import { scrollToTop, startSafeViewTransition } from "@/lib/scroll";
 import { retryPersistDB, usePersistStatus } from "@/lib/store";
 import { ledgerRepository } from "@/lib/repository";
 import {
+  getR2SyncState,
+  isR2SyncEnabled,
+  subscribeR2SyncEnabled,
+  subscribeR2SyncState,
+} from "@/lib/r2-sync-adapter";
+import {
   getCloudSyncState,
   getSupabaseSession,
   subscribeCloudSyncState,
@@ -111,7 +117,9 @@ const SIDEBAR_FOOTER_ITEMS = [
 const MOBILE_TABS = [
   { to: "/", label: "Today", icon: Home },
   { to: "/personal", label: "Money", icon: Wallet },
-  { to: "/settings", label: "Settings", icon: Settings },
+  { to: "/projects", label: "Projects", icon: FolderKanban },
+  { to: "/calendar", label: "Calendar", icon: CalendarDays },
+  { to: "/more", label: "More", icon: Grid2x2 },
 ] as const;
 
 const SCOPE_OPTIONS: { id: GlobalScope; label: string }[] = [
@@ -159,6 +167,7 @@ function ShellInner({ children }: { children: ReactNode }) {
   const [mobileControlsOpen, setMobileControlsOpen] = useState(false);
   const [tabletNavOpen, setTabletNavOpen] = useState(false);
   const [cloudSession, setCloudSession] = useState(() => getSupabaseSession());
+  const [r2Enabled, setR2Enabled] = useState(() => isR2SyncEnabled());
   const persistStatus = usePersistStatus();
   const indexedDbPersistStatus = useSyncExternalStore(
     ledgerRepository.subscribePersistenceStatus,
@@ -170,9 +179,31 @@ function ShellInner({ children }: { children: ReactNode }) {
     getCloudSyncState,
     getCloudSyncState,
   );
+  const r2SyncState = useSyncExternalStore(
+    subscribeR2SyncState,
+    getR2SyncState,
+    getR2SyncState,
+  );
   const light = resolveThemeMode(theme) === "light";
 
   useEffect(() => subscribeSupabaseSession(setCloudSession), []);
+  useEffect(() => subscribeR2SyncEnabled(setR2Enabled), []);
+
+  const activeCloudBackend: "supabase" | "cloudflare" | null = cloudSession
+    ? "supabase"
+    : r2Enabled
+      ? "cloudflare"
+      : null;
+  const activeSyncState =
+    activeCloudBackend === "cloudflare" ? r2SyncState : cloudSyncState;
+  const activeCloudLabel =
+    activeCloudBackend === "cloudflare"
+      ? r2SyncState.lastSyncedAt
+        ? `Cloudflare · ${new Date(r2SyncState.lastSyncedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+        : "Cloudflare auto-sync active"
+      : activeCloudBackend === "supabase"
+        ? cloudSession?.user.email || "Supabase auto-sync active"
+        : "Local IndexedDB · Connect cloud";
 
   useEffect(() => {
     if (quickAddOpen) setQuickAddMounted(true);
@@ -275,17 +306,21 @@ function ShellInner({ children }: { children: ReactNode }) {
       }
     };
 
-  const swipeTabs = ["/", "/personal", "/settings"] as const;
+  const swipeTabs = ["/", "/personal", "/projects", "/calendar", "/more"] as const;
   const activeTabIndex =
-    path.startsWith("/calendar") ||
-    path.startsWith("/projects") ||
-    path.startsWith("/work") ||
-    path.startsWith("/portfolio") ||
-    path.startsWith("/more")
-      ? swipeTabs.indexOf("/settings")
-      : swipeTabs.findIndex((t) =>
-          t === "/" ? path === "/" : path.startsWith(t),
-        );
+    path.startsWith("/settings") ||
+    path.startsWith("/invoices") ||
+    path.startsWith("/clients") ||
+    path.startsWith("/services") ||
+    path.startsWith("/portfolio")
+      ? swipeTabs.indexOf("/more")
+      : path.startsWith("/work")
+        ? swipeTabs.indexOf("/projects")
+        : path.startsWith("/finance") || path.startsWith("/studio")
+          ? swipeTabs.indexOf("/personal")
+          : swipeTabs.findIndex((t) =>
+              t === "/" ? path === "/" : path.startsWith(t),
+            );
 
   const prevTabIndexRef = useRef<number>(activeTabIndex);
   const [swipeDir, setSwipeDir] = useState<-1 | 0 | 1>(0);
@@ -485,12 +520,13 @@ function ShellInner({ children }: { children: ReactNode }) {
           </ul>
           <Link
             to="/settings"
-            title={cloudSession ? "Cloud sync active" : "Local storage"}
+            hash="cloud-sync"
+            title={activeCloudBackend ? "Cloud sync active" : "Local storage"}
             className="hidden rounded-xl border border-border bg-card px-3 py-2.5 transition-colors hover:bg-surface-sunken lg:block"
           >
             <div className="flex items-center justify-between gap-2 text-[0.74rem]">
               <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
-                {cloudSession ? (
+                {activeCloudBackend ? (
                   <Cloud className="h-3.5 w-3.5 text-positive" />
                 ) : (
                   <CloudOff className="h-3.5 w-3.5 text-muted-foreground" />
@@ -501,26 +537,33 @@ function ShellInner({ children }: { children: ReactNode }) {
                 className={cn(
                   "font-num inline-flex items-center gap-1 font-medium",
                   indexedDbPersistStatus.state === "failed" ||
-                    cloudSyncState.phase === "error"
+                    activeSyncState.phase === "error"
                     ? "text-destructive"
-                    : cloudSyncState.phase === "conflict" ||
+                    : activeSyncState.phase === "conflict" ||
+                        activeSyncState.phase === "offline" ||
                         indexedDbPersistStatus.state === "saving" ||
-                        cloudSyncState.phase === "syncing"
+                        activeSyncState.phase === "syncing"
                       ? "text-warning"
-                      : "text-positive",
+                      : activeCloudBackend
+                        ? "text-positive"
+                        : "text-muted-foreground",
                 )}
               >
                 {indexedDbPersistStatus.state === "failed"
                   ? "Attention"
-                  : cloudSyncState.phase === "conflict"
+                  : activeSyncState.phase === "conflict"
                     ? "Conflict"
-                    : cloudSyncState.phase === "syncing"
-                      ? "Syncing…"
-                      : indexedDbPersistStatus.state === "saving"
-                        ? "Saving"
-                        : cloudSession
-                          ? "Cloud on"
-                          : "Local"}
+                    : activeSyncState.phase === "offline"
+                      ? "Offline"
+                      : activeSyncState.phase === "error"
+                        ? "Error"
+                        : activeSyncState.phase === "syncing"
+                          ? "Syncing…"
+                          : indexedDbPersistStatus.state === "saving"
+                            ? "Saving"
+                            : activeCloudBackend
+                              ? "Cloud on"
+                              : "Local"}
               </span>
             </div>
             <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-surface-sunken">
@@ -528,23 +571,22 @@ function ShellInner({ children }: { children: ReactNode }) {
                 className={cn(
                   "h-full rounded-full transition-all duration-200",
                   indexedDbPersistStatus.state === "failed" ||
-                    cloudSyncState.phase === "error"
+                    activeSyncState.phase === "error"
                     ? "w-full bg-destructive"
-                    : cloudSyncState.phase === "conflict"
+                    : activeSyncState.phase === "conflict" ||
+                        activeSyncState.phase === "offline"
                       ? "w-3/4 bg-warning"
                       : indexedDbPersistStatus.state === "saving" ||
-                          cloudSyncState.phase === "syncing"
+                          activeSyncState.phase === "syncing"
                         ? "w-2/3 bg-primary"
-                        : cloudSession
+                        : activeCloudBackend
                           ? "w-full bg-positive"
                           : "w-full bg-muted-foreground/50",
                 )}
               />
             </div>
             <p className="mt-1.5 truncate text-[0.7rem] text-muted-foreground">
-              {cloudSession
-                ? cloudSession.user.email || "Supabase auto-sync active"
-                : "Local IndexedDB · Connect cloud"}
+              {activeCloudLabel}
             </p>
           </Link>
           <div className="hidden lg:block">
@@ -976,22 +1018,22 @@ function ShellInner({ children }: { children: ReactNode }) {
         </div>
       </SlideDrawer>
 
-      {/* Mobile 3-Tab Bottom Bar */}
+      {/* Mobile 5-Tab Bottom Bar */}
       <nav
         aria-label="Mobile navigation"
         className="no-print pointer-events-none fixed inset-x-0 bottom-0 z-40 px-2 pt-1 pb-[max(0.45rem,env(safe-area-inset-bottom))] min-[375px]:px-3 sm:hidden"
       >
-        <div className="glass-strong pointer-events-auto mx-auto grid max-w-sm grid-cols-3 items-center gap-1 rounded-2xl px-1.5 py-1 shadow-[var(--shadow-overlay)]">
+        <div className="glass-strong pointer-events-auto mx-auto grid max-w-md grid-cols-5 items-center gap-0.5 rounded-2xl px-1.5 py-1 shadow-[var(--shadow-overlay)]">
           {MOBILE_TABS.map((tab) => {
             const Icon = tab.icon;
             const on =
-              tab.to === "/settings"
-                ? path.startsWith("/settings") ||
-                  path.startsWith("/calendar") ||
-                  path.startsWith("/projects") ||
-                  path.startsWith("/work") ||
-                  path.startsWith("/portfolio") ||
-                  path.startsWith("/more")
+              tab.to === "/more"
+                ? path.startsWith("/more") ||
+                  path.startsWith("/settings") ||
+                  path.startsWith("/invoices") ||
+                  path.startsWith("/clients") ||
+                  path.startsWith("/services") ||
+                  path.startsWith("/portfolio")
                 : isActive(tab.to);
             return (
               <Link
@@ -1215,28 +1257,44 @@ function ShellInner({ children }: { children: ReactNode }) {
             className="ios-tap flex min-h-[54px] items-center justify-between gap-3 rounded-xl border border-border bg-surface-sunken px-3.5 py-2.5"
           >
             <div className="flex min-w-0 items-center gap-2.5">
-              {cloudSession ? (
-                <Cloud className="h-4 w-4 shrink-0 text-positive" />
+              {activeCloudBackend ? (
+                <Cloud
+                  className={cn(
+                    "h-4 w-4 shrink-0",
+                    activeSyncState.phase === "conflict" ||
+                      activeSyncState.phase === "offline"
+                      ? "text-warning"
+                      : activeSyncState.phase === "error"
+                        ? "text-destructive"
+                        : "text-positive",
+                  )}
+                />
               ) : (
                 <CloudOff className="h-4 w-4 shrink-0 text-muted-foreground" />
               )}
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold text-foreground">
-                  {cloudSession ? "Cloud Sync Active" : "Cloud Sync & Backup"}
+                  {activeCloudBackend
+                    ? activeCloudBackend === "cloudflare"
+                      ? "Cloudflare Auto-Sync Active"
+                      : "Cloud Sync Active"
+                    : "Cloud Sync & Backup"}
                 </p>
                 <p className="truncate text-xs text-muted-foreground">
-                  {cloudSyncState.phase === "conflict"
+                  {activeSyncState.phase === "conflict"
                     ? "Tap to resolve sync conflict"
-                    : cloudSession
-                      ? cloudSession.user.email || "Auto-syncing across devices"
-                      : "Sign in to sync across iPhone & desktop"}
+                    : activeSyncState.phase === "offline"
+                      ? "Offline — changes queued locally"
+                      : activeSyncState.phase === "error"
+                        ? "Tap to check sync error"
+                        : activeCloudLabel}
                 </p>
               </div>
             </div>
             <RefreshCw
               className={cn(
                 "h-4 w-4 shrink-0 text-muted-foreground",
-                cloudSyncState.phase === "syncing" && "animate-spin text-primary",
+                activeSyncState.phase === "syncing" && "animate-spin text-primary",
               )}
             />
           </Link>

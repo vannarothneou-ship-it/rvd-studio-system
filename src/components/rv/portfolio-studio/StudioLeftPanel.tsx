@@ -219,11 +219,11 @@ export function StudioLeftPanel({
             className={cn(
               "grid cursor-pointer place-items-center gap-1.5 rounded-2xl border-2 border-dashed px-3 py-5 text-center transition-colors",
               dragOver
-                ? "border-accent-red bg-accent-red/10 text-foreground"
-                : "border-border bg-surface-2/40 text-muted-foreground hover:border-accent-red/60 hover:text-foreground",
+                ? "border-primary bg-primary/10 text-foreground"
+                : "border-border bg-surface-2/40 text-muted-foreground hover:border-primary/60 hover:text-foreground",
             )}
           >
-            <Upload className="h-5 w-5 text-accent-red" />
+            <Upload className="h-5 w-5 text-primary" />
             <span className="text-xs font-semibold text-foreground">
               Drop design files or paste Ctrl+V
             </span>
@@ -241,7 +241,7 @@ export function StudioLeftPanel({
                 onClick={onAutoBuildFromAssets}
                 disabled={library.length === 0}
                 title="Automatically generate client portfolio slides from your uploaded files"
-                className="ios-tap inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl bg-accent-red px-3 text-xs font-semibold text-white shadow-xs transition-opacity hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-45"
+                className="ios-tap inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-xs transition-opacity hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <Wand2 className="h-3.5 w-3.5" />
                 <span>
@@ -259,9 +259,9 @@ export function StudioLeftPanel({
                 onClick={onPullStudioMedia}
                 disabled={isPullingStudioMedia}
                 title="Import artworks from Studio Projects & Work Tasks"
-                className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-border bg-surface-2 px-2.5 text-[0.7rem] font-medium text-foreground transition-colors hover:border-accent-red/45 disabled:opacity-50"
+                className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-border bg-surface-2 px-2.5 text-[0.7rem] font-medium text-foreground transition-colors hover:border-primary/45 disabled:opacity-50"
               >
-                <FolderSync className="h-3.5 w-3.5 text-accent-red" />
+                <FolderSync className="h-3.5 w-3.5 text-primary" />
                 <span>{isPullingStudioMedia ? "Importing…" : "Import Studio"}</span>
               </button>
             </div>
@@ -364,7 +364,7 @@ export function StudioLeftPanel({
                             KB
                           </span>
                         </span>
-                        <span className="shrink-0 text-[0.68rem] font-semibold text-accent-red">
+                        <span className="shrink-0 text-[0.68rem] font-semibold text-primary">
                           Add
                         </span>
                       </button>

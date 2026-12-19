@@ -43,6 +43,26 @@ export interface CloudSyncState {
 }
 
 const CLOUD_REV_STORAGE_PREFIX = "rv-cloud-rev-v1:";
+const CLOUD_LAST_SYNC_KEY = "rv-cloud-last-sync-v1";
+
+function readPersistedLastSync(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(CLOUD_LAST_SYNC_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writePersistedLastSync(ts: string | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (ts) window.localStorage.setItem(CLOUD_LAST_SYNC_KEY, ts);
+    else window.localStorage.removeItem(CLOUD_LAST_SYNC_KEY);
+  } catch {
+    /* ignore */
+  }
+}
 
 /**
  * Memory-only session store: JWT tokens never touch localStorage or sessionStorage.
@@ -52,7 +72,7 @@ const sessionListeners = new Set<(session: SupabaseSession | null) => void>();
 
 let syncState: CloudSyncState = {
   phase: "idle",
-  lastSyncedAt: null,
+  lastSyncedAt: readPersistedLastSync(),
   cloudUpdatedAt: null,
   lastError: null,
 };
@@ -66,6 +86,9 @@ function notifySession() {
 
 function setCloudSyncState(patch: Partial<CloudSyncState>) {
   syncState = { ...syncState, ...patch };
+  if (patch.lastSyncedAt !== undefined) {
+    writePersistedLastSync(syncState.lastSyncedAt);
+  }
   syncStateListeners.forEach((listener) => listener());
 }
 

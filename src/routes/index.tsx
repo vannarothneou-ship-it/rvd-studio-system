@@ -962,8 +962,9 @@ function CommandDashboard() {
                         </div>
                       </div>
                       <Link
-                        to="/finance"
-                        className="ios-tap inline-flex min-h-[36px] shrink-0 items-center gap-1 text-xs font-semibold text-accent-blue hover:underline"
+                        to="/personal"
+                        onClick={() => useUIStore.getState().setScope("Studio")}
+                        className="ios-tap inline-flex min-h-[36px] shrink-0 items-center gap-1 text-xs font-semibold text-primary hover:underline"
                       >
                         Open <ArrowRight className="h-3.5 w-3.5" />
                       </Link>

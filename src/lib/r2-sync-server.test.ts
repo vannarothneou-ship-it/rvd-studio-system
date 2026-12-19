@@ -271,4 +271,63 @@ describe("handleR2SyncRequest", () => {
     expect(pulled.exists).toBe(true);
     expect(pulled.snapshot.clients[0]?.id).toBe("kv1");
   });
+
+  it("reports backendKind 'kv' and uses deterministic updatedAt when missing in stored envelope", async () => {
+    const store = new Map<string, string>([
+      [
+        "rothvan-sync/ledger-snapshot.json",
+        JSON.stringify({ schemaVersion: 5, snapshot: { clients: [] } }),
+      ],
+    ]);
+    const envWithKv = {
+      OWNER_API_TOKEN: "kv-secret",
+      STUDIO_SYNC_KV: {
+        async get(key: string) {
+          return store.get(key) ?? null;
+        },
+        async put(key: string, value: string) {
+          store.set(key, value);
+        },
+      },
+    };
+
+    const statusRes = await handleR2SyncRequest(
+      new Request(`${APP}/api/cloud-sync`, { method: "GET" }),
+      envWithKv,
+    );
+    const status = (await statusRes.json()) as {
+      backendKind: string | null;
+    };
+    expect(status.backendKind).toBe("kv");
+
+    const authHeaders = {
+      origin: APP,
+      "content-type": "application/json",
+      authorization: "Bearer kv-secret",
+    };
+
+    const r1 = (await (
+      await handleR2SyncRequest(
+        new Request(`${APP}/api/cloud-sync`, {
+          method: "POST",
+          headers: authHeaders,
+          body: JSON.stringify({ action: "inspect" }),
+        }),
+        envWithKv,
+      )
+    ).json()) as { updatedAt: string };
+    const r2 = (await (
+      await handleR2SyncRequest(
+        new Request(`${APP}/api/cloud-sync`, {
+          method: "POST",
+          headers: authHeaders,
+          body: JSON.stringify({ action: "inspect" }),
+        }),
+        envWithKv,
+      )
+    ).json()) as { updatedAt: string };
+
+    expect(r1.updatedAt).toBe("1970-01-01T00:00:00.000Z");
+    expect(r2.updatedAt).toBe(r1.updatedAt);
+  });
 });

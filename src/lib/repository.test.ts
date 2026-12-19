@@ -456,4 +456,50 @@ describe("RothVanRepository over Dexie", () => {
     const pulled = await repo.pullFromCloud();
     expect(pulled?.notes?.some((n) => n.id === "note-remote-1")).toBe(true);
   });
+
+  it("enqueues expenses and in-place updates in syncQueue without skipping subscribers", async () => {
+    await repo.initialize();
+    repo.setSyncQueueActive(true);
+
+    const emitted: number[] = [];
+    const unsub = repo.subscribe((snap) => emitted.push(snap.expenses.length));
+
+    await repo.updateSnapshot((d) => ({
+      ...d,
+      expenses: [
+        ...d.expenses,
+        {
+          id: "exp-sync-1",
+          date: "2026-12-19",
+          projectId: "",
+          category: "Food",
+          vendor: "Cafe",
+          description: "Coffee",
+          amount: 4.5,
+          currency: "USD",
+          receipt: "",
+          account: "Personal",
+        },
+      ],
+    }));
+
+    let queue = await repo.getSyncQueue("pending");
+    expect(queue.some((q) => q.entity === "expense" && q.entityId === "exp-sync-1")).toBe(true);
+    expect(emitted.length).toBeGreaterThanOrEqual(1);
+
+    // Clear queue so we prove the in-place edit (same array length) enqueues a fresh sync mutation
+    await dexieDb.syncQueue.clear();
+    const emitCountBefore = emitted.length;
+    await repo.updateSnapshot((d) => ({
+      ...d,
+      expenses: d.expenses.map((e) =>
+        e.id === "exp-sync-1" ? { ...e, amount: 5.25 } : e,
+      ),
+    }));
+    queue = await repo.getSyncQueue("pending");
+    expect(queue.some((q) => q.entity === "expense" && q.entityId === "exp-sync-1")).toBe(true);
+    expect(emitted.length).toBeGreaterThan(emitCountBefore);
+
+    unsub();
+  });
 });
