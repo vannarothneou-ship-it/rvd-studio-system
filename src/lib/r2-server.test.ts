@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { handleR2Request } from "./r2-server";
+import { handleR2Request, resetR2RateLimitsForTest } from "./r2-server";
 
 const userId = "550e8400-e29b-41d4-a716-446655440000";
 const env = {
@@ -26,7 +26,10 @@ function request(body?: unknown, authorization = "Bearer valid-user-token") {
 }
 
 describe("portfolio R2 server", () => {
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    resetR2RateLimitsForTest();
+  });
 
   it("reports an unconfigured provider without exposing credentials", async () => {
     const response = await handleR2Request(request(), {});
@@ -396,5 +399,51 @@ describe("portfolio R2 server", () => {
       objectKey: `${userId}/assets/../../other-user/private.png`,
     }), env);
     expect(response.status).toBe(403);
+  });
+
+  it("rejects oversized POST payloads even when Content-Length is omitted", async () => {
+    const oversizedPayload = JSON.stringify({
+      action: "signRead",
+      objectKey: `${userId}/assets/${"x".repeat(20_000)}`,
+    });
+    const response = await handleR2Request(
+      new Request("https://rvd-studio-system.vercel.app/api/portfolio-storage", {
+        method: "POST",
+        headers: {
+          host: "rvd-studio-system.vercel.app",
+          origin: "https://rvd-studio-system.vercel.app",
+          "content-type": "application/json",
+          authorization: "Bearer valid-user-token",
+        },
+        body: oversizedPayload,
+      }),
+      env,
+    );
+    expect(response.status).toBe(413);
+  });
+
+  it("enforces bounded per-IP rate limiting with Retry-After header", async () => {
+    const ip = "203.0.113.42";
+    let lastStatus = 200;
+    let retryAfter: string | null = null;
+    for (let i = 0; i < 121; i += 1) {
+      const res = await handleR2Request(
+        new Request("https://rvd-studio-system.vercel.app/api/portfolio-storage", {
+          method: "POST",
+          headers: {
+            host: "rvd-studio-system.vercel.app",
+            origin: "https://rvd-studio-system.vercel.app",
+            "content-type": "application/json",
+            "x-forwarded-for": ip,
+          },
+          body: JSON.stringify({ action: "invalid" }),
+        }),
+        env,
+      );
+      lastStatus = res.status;
+      retryAfter = res.headers.get("retry-after");
+    }
+    expect(lastStatus).toBe(429);
+    expect(Number(retryAfter)).toBeGreaterThanOrEqual(1);
   });
 });

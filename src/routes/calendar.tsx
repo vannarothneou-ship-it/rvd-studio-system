@@ -4,6 +4,10 @@ import { Bell, CalendarDays, Flag, Moon, Plus, Send } from "lucide-react";
 import { toast } from "sonner";
 import { Btn, Glass, PageHeader } from "@/components/rv/ui";
 import { SkeletonCard } from "@/components/rv/Skeletons";
+import {
+  WorkflowComponentBoundary,
+  WorkflowRouteError,
+} from "@/components/rv/WorkflowErrorBoundary";
 import { buildSpecialDaysForYears } from "@/lib/kh-holidays";
 import {
   sendDailyBriefTelegram,
@@ -39,6 +43,7 @@ export const Route = createFileRoute("/calendar")({
     ],
   }),
   component: CalendarPage,
+  errorComponent: WorkflowRouteError,
 });
 
 function CalendarPage() {
@@ -264,9 +269,11 @@ function CalendarPage() {
         </Glass>
       )}
 
-      <Suspense fallback={<SkeletonCard lines={6} />}>
-        <LazyDashboardCalendarCard db={db} />
-      </Suspense>
+      <WorkflowComponentBoundary name="calendar_dashboard">
+        <Suspense fallback={<SkeletonCard lines={6} />}>
+          <LazyDashboardCalendarCard db={db} />
+        </Suspense>
+      </WorkflowComponentBoundary>
     </div>
   );
 }

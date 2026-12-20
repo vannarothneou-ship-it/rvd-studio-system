@@ -1010,7 +1010,7 @@ export function CardSpendingChartCard({
             type="button"
             onClick={() => toggleCardFilter("debit")}
             className={cn(
-              "rounded-xl border p-3 text-left transition-all",
+              "rounded-xl border p-3 text-left transition-[background-color,border-color,opacity]",
               cardFilter === "debit"
                 ? "border-primary bg-primary/12 ring-1 ring-primary/40"
                 : cardFilter === "credit"
@@ -1044,7 +1044,7 @@ export function CardSpendingChartCard({
             type="button"
             onClick={() => toggleCardFilter("credit")}
             className={cn(
-              "rounded-xl border p-3 text-left transition-all",
+              "rounded-xl border p-3 text-left transition-[background-color,border-color,opacity]",
               cardFilter === "credit"
                 ? "border-[var(--chart-3)] bg-secondary/80 ring-1 ring-[var(--chart-3)]/40"
                 : cardFilter === "debit"
@@ -1114,12 +1114,12 @@ export function CardSpendingChartCard({
           <div className="mb-3 space-y-1">
             <div className="flex h-2 w-full overflow-hidden rounded-full bg-muted">
               <div
-                className="h-full bg-primary transition-all duration-500"
+                className="h-full bg-primary transition-[width] duration-500"
                 style={{ width: `${debitPct}%` }}
                 title={`Debit: ${money(agg.debitUSD)} (${debitPct}%)`}
               />
               <div
-                className="h-full transition-all duration-500"
+                className="h-full transition-[width] duration-500"
                 style={{
                   width: `${creditPct}%`,
                   background: "var(--chart-3)",

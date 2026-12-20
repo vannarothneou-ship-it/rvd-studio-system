@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useRouterState } from "@tanstack/react-router";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -36,6 +36,7 @@ import { cn } from "@/lib/utils";
 import { EditModal, nextCode, upsert, type Field } from "@/components/rv/Crud";
 import { KHQRCard } from "@/components/rv/KHQRCard";
 import { R2CloudSyncCard } from "@/components/rv/R2CloudSyncCard";
+import { WorkflowRouteError } from "@/components/rv/WorkflowErrorBoundary";
 import {
   formatBytes,
   getStorageHealth,
@@ -62,7 +63,11 @@ import {
 } from "@/lib/repository";
 import {
   createR2RepositoryAdapter,
+  fetchR2SyncServerStatus,
+  getR2SyncState,
   isR2SyncEnabled,
+  subscribeR2SyncState,
+  type R2SyncServerStatus,
 } from "@/lib/r2-sync-adapter";
 import {
   createSupabaseRepositoryAdapter,
@@ -131,6 +136,7 @@ export const Route = createFileRoute("/settings")({
     ],
   }),
   component: Page,
+  errorComponent: WorkflowRouteError,
 });
 
 const sfields: Field<Service>[] = [
@@ -150,9 +156,34 @@ const LazyMoreToolsWorkspace = lazy(() =>
 function Page() {
   const db = useDB((d) => d);
   const s = db.settings;
+  const routeHash = useRouterState({
+    select: (r) => r.location.hash ?? "",
+  });
+  const resolveTabFromHash = (
+    rawHash: string,
+  ): "business" | "backup" | "alerts" | "terms" | "tools" | "all" | null => {
+    const clean = rawHash.replace(/^#/, "").toLowerCase();
+    if (
+      clean === "cloud-sync" ||
+      clean === "supabase-sync" ||
+      clean === "backup" ||
+      clean === "system-health"
+    ) {
+      return "backup";
+    }
+    if (clean === "alerts") return "alerts";
+    if (clean === "terms") return "terms";
+    if (clean === "tools") return "tools";
+    return null;
+  };
   const [settingsTab, setSettingsTab] = useState<
     "business" | "backup" | "alerts" | "terms" | "tools" | "all"
-  >("business");
+  >(() => {
+    const initialHash =
+      routeHash ||
+      (typeof window !== "undefined" ? window.location.hash : "");
+    return resolveTabFromHash(initialHash) ?? "business";
+  });
   const showSec = (key: "business" | "backup" | "alerts" | "terms") =>
     settingsTab === "all" || settingsTab === key;
   const queryClient = useQueryClient();
@@ -199,11 +230,23 @@ function Page() {
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
   const [cloudSnapshotStatus, setCloudSnapshotStatus] =
     useState<CloudSnapshotStatus | null>(null);
+  const [r2ServerStatus, setR2ServerStatus] =
+    useState<R2SyncServerStatus | null>(null);
   const [ownerToken, setOwnerTokenDraft] = useState(() => getOwnerToken());
   const cloudSyncState = useSyncExternalStore(
     subscribeCloudSyncState,
     getCloudSyncState,
     getCloudSyncState,
+  );
+  const r2SyncState = useSyncExternalStore(
+    subscribeR2SyncState,
+    getR2SyncState,
+    getR2SyncState,
+  );
+  const indexedDbStatus = useSyncExternalStore(
+    ledgerRepository.subscribePersistenceStatus,
+    ledgerRepository.getPersistenceStatus,
+    ledgerRepository.getPersistenceStatus,
   );
   const theme = useUIStore((st) => st.theme);
   const resolvedTheme = useUIStore((st) => st.resolvedTheme);
@@ -218,9 +261,31 @@ function Page() {
   }, [s.khrRate]);
 
   useEffect(() => {
+    const applyHash = (rawHash: string) => {
+      const targetTab = resolveTabFromHash(rawHash);
+      if (targetTab) {
+        setSettingsTab(targetTab);
+      }
+      const cleanId = rawHash.replace(/^#/, "");
+      if (cleanId && typeof document !== "undefined") {
+        window.requestAnimationFrame(() => {
+          document
+            .getElementById(cleanId)
+            ?.scrollIntoView({ behavior: "smooth", block: "start" });
+        });
+      }
+    };
+    if (routeHash) applyHash(routeHash);
+    const onHashChange = () => applyHash(window.location.hash);
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, [routeHash]);
+
+  useEffect(() => {
     void fetchTelegramServerStatus().then(setTgServerStatus);
     void fetchWebPushServerStatus().then(setWebPushServer);
     void fetchSupabaseServerStatus().then(setSupabaseStatus);
+    void fetchR2SyncServerStatus().then(setR2ServerStatus);
     void ledgerRepository.getPendingSyncCount().then(setPendingSyncCount);
     const unsubSession = subscribeSupabaseSession((nextSession) => {
       setSupabaseSessionState(nextSession);
@@ -253,9 +318,16 @@ function Page() {
     setStorageHealth(report);
   }, []);
 
+  const mediaRelevantCount =
+    db.projects.length +
+    (db.workTasks?.length ?? 0) +
+    db.invoices.length +
+    db.expenses.length;
+
   useEffect(() => {
+    if (settingsTab !== "backup" && settingsTab !== "all") return;
     void refreshHealth();
-  }, [db, refreshHealth]);
+  }, [settingsTab, mediaRelevantCount, refreshHealth]);
 
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) =>
     setDB((d) => ({ ...d, settings: { ...d.settings, [k]: v } }));
@@ -822,6 +894,97 @@ function Page() {
           </Suspense>
         </div>
       )}
+
+      <div id="system-health" className={cn("mb-4", !showSec("backup") && "hidden")}>
+        <Glass className="min-w-0">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-sm font-semibold text-foreground">
+                System Health &amp; Diagnostics
+              </h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Live status across local storage, cloud sync queue, and server integrations
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                void refreshHealth();
+                void fetchR2SyncServerStatus().then(setR2ServerStatus);
+                void fetchSupabaseServerStatus().then(setSupabaseStatus);
+                void fetchTelegramServerStatus().then(setTgServerStatus);
+                void fetchWebPushServerStatus().then(setWebPushServer);
+              }}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-sunken"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Recheck
+            </button>
+          </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded-lg border border-border bg-surface-sunken/40 px-3 py-2.5 text-xs">
+              <p className="text-muted-foreground">Local Database</p>
+              <p className="mt-1 font-semibold text-foreground">
+                {indexedDbStatus.state === "failed"
+                  ? "Error — Retry needed"
+                  : persistStatus.quotaExceeded
+                    ? "Storage quota full"
+                    : "Healthy (IndexedDB)"}
+              </p>
+              <p className="font-num mt-0.5 text-[0.7rem] text-muted-foreground">
+                {totalRecords} tracked records
+              </p>
+            </div>
+            <div className="rounded-lg border border-border bg-surface-sunken/40 px-3 py-2.5 text-xs">
+              <p className="text-muted-foreground">Active Cloud Sync</p>
+              <p className="mt-1 font-semibold text-foreground">
+                {supabaseSession
+                  ? `Supabase · ${cloudSyncState.phase}`
+                  : isR2SyncEnabled()
+                    ? `Cloudflare · ${r2SyncState.phase}`
+                    : "Local-only"}
+              </p>
+              <p className="font-num mt-0.5 text-[0.7rem] text-muted-foreground">
+                {pendingSyncCount} queued change{pendingSyncCount === 1 ? "" : "s"}
+              </p>
+            </div>
+            <div className="rounded-lg border border-border bg-surface-sunken/40 px-3 py-2.5 text-xs">
+              <p className="text-muted-foreground">Media Storage</p>
+              <p className="mt-1 font-semibold text-foreground">
+                {storageHealth
+                  ? `${storageHealth.idbTotalBlobs} file${storageHealth.idbTotalBlobs === 1 ? "" : "s"}${storageHealth.browserUsageBytes !== null ? ` · ${formatBytes(storageHealth.browserUsageBytes)}` : ""}`
+                  : "Checking…"}
+              </p>
+              <p className="font-num mt-0.5 text-[0.7rem] text-muted-foreground">
+                {storageHealth && storageHealth.idbOrphanBlobs > 0
+                  ? `${storageHealth.idbOrphanBlobs} unused blob${storageHealth.idbOrphanBlobs === 1 ? "" : "s"}`
+                  : "No orphaned media"}
+              </p>
+            </div>
+            <div className="rounded-lg border border-border bg-surface-sunken/40 px-3 py-2.5 text-xs">
+              <p className="text-muted-foreground">Server Services</p>
+              <p className="mt-1 font-semibold text-foreground">
+                {[
+                  r2ServerStatus?.configured ? "Cloudflare" : null,
+                  supabaseStatus?.configured ? "Supabase" : null,
+                  tgServerStatus?.configured ? "Telegram" : null,
+                  webPushServer?.configured ? "Push" : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ") || "Local mode only"}
+              </p>
+              <p className="mt-0.5 text-[0.7rem] text-muted-foreground">
+                Passcode:{" "}
+                {r2ServerStatus?.hasOwnerToken
+                  ? ownerToken.trim()
+                    ? "Configured & saved"
+                    : "Required on device"
+                  : "Server token unset"}
+              </p>
+            </div>
+          </div>
+        </Glass>
+      </div>
 
       <R2CloudSyncCard hidden={!showSec("backup")} />
 

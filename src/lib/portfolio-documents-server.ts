@@ -1,7 +1,16 @@
 import { z } from "zod";
-import { isAllowedOrigin, readEnv } from "./api-guard";
+import {
+  createBoundedRateLimiter,
+  getClientIp,
+  isAllowedOrigin,
+  readEnv,
+} from "./api-guard";
 
 const MAX_BODY_BYTES = 1_000_000;
+const documentsRateLimiter = createBoundedRateLimiter({
+  windowMs: 60_000,
+  maxRequests: 90,
+});
 const uuid = z.string().uuid();
 const relationshipRole = z.enum(["cover", "hero", "content", "gallery", "detail", "deliverable"]);
 const deckAssets = z.array(z.object({
@@ -60,10 +69,19 @@ const actionSchema = z.discriminatedUnion("action", [
   }),
 ]);
 
-function reply(body: unknown, status = 200): Response {
+function reply(
+  body: unknown,
+  status = 200,
+  extraHeaders?: Record<string, string>,
+): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" },
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+      ...extraHeaders,
+    },
   });
 }
 
@@ -101,7 +119,15 @@ function containsTransientMediaReference(value: unknown): boolean {
 export async function handlePortfolioDocumentsRequest(request: Request, env?: unknown): Promise<Response> {
   const envObj = env && typeof env === "object" ? env as Record<string, unknown> : undefined;
   if (!isAllowedOrigin(request, envObj)) return reply({ ok: false, error: "Forbidden origin." }, 403);
-  if (request.method !== "POST") return reply({ ok: false, error: "Method not allowed." }, 405);
+  if (request.method !== "POST") return reply({ ok: false, error: "Method not allowed." }, 405, { Allow: "POST" });
+  const retryAfter = documentsRateLimiter.check(getClientIp(request));
+  if (retryAfter !== null) {
+    return reply(
+      { ok: false, error: "Too many document requests. Try again shortly." },
+      429,
+      { "retry-after": String(retryAfter) },
+    );
+  }
   const contentLength = Number(request.headers.get("content-length") || 0);
   if (contentLength > MAX_BODY_BYTES) return reply({ ok: false, error: "Document request is too large." }, 413);
 
@@ -232,4 +258,8 @@ export async function handlePortfolioDocumentsRequest(request: Request, env?: un
     console.error("[portfolio-documents] request failed", error);
     return reply({ ok: false, error: "Portfolio document service is temporarily unavailable." }, 502);
   }
+}
+
+export function resetPortfolioDocumentsRateLimitsForTest() {
+  documentsRateLimiter.reset();
 }

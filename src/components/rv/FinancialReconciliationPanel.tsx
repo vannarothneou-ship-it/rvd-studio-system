@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, CheckCircle2, CircleAlert, RefreshCw, ShieldCheck } from "lucide-react";
 import { reconcileFinancialLedger, type ReconciliationIssue } from "@/lib/financial-reconciliation";
 import type { DB } from "@/lib/store";
@@ -52,12 +52,11 @@ function IssueRow({ issue }: { issue: ReconciliationIssue }) {
 }
 
 export function FinancialReconciliationPanel({ db }: { db: DB }) {
-  const [runNumber, setRunNumber] = useState(0);
   const [filter, setFilter] = useState<IssueFilter>("all");
-  const result = useMemo(
-    () => reconcileFinancialLedger(db),
-    [db, runNumber],
-  );
+  const [result, setResult] = useState(() => reconcileFinancialLedger(db));
+  useEffect(() => {
+    setResult(reconcileFinancialLedger(db));
+  }, [db]);
   const visibleIssues = useMemo(() => {
     if (filter === "errors") {
       return result.issues.filter((issue) => issue.severity === "error");
@@ -90,7 +89,7 @@ export function FinancialReconciliationPanel({ db }: { db: DB }) {
         </div>
         <button
           type="button"
-          onClick={() => setRunNumber((value) => value + 1)}
+          onClick={() => setResult(reconcileFinancialLedger(db))}
           className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-lg border border-border bg-card px-3 text-xs font-medium transition-colors hover:bg-surface-sunken focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <RefreshCw className="h-3.5 w-3.5" />

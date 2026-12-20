@@ -216,3 +216,58 @@ export function createBoundedRateLimiter({
     },
   };
 }
+
+export function getClientIp(request: Request): string {
+  const raw =
+    request.headers.get("cf-connecting-ip") ||
+    request.headers.get("x-forwarded-for") ||
+    request.headers.get("x-real-ip") ||
+    "local";
+  return raw.split(",")[0]?.trim() || "local";
+}
+
+/**
+ * Reads a request body as UTF-8 text while enforcing an actual byte ceiling
+ * regardless of whether `Content-Length` is missing, chunked, or spoofed.
+ * Returns `null` when the payload exceeds `maxBytes`.
+ */
+export async function readTextWithinLimit(
+  request: Request,
+  maxBytes: number,
+): Promise<string | null> {
+  const declared = Number(request.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    return null;
+  }
+
+  const reader = request.body?.getReader();
+  if (!reader) {
+    const text = await request.text();
+    return new TextEncoder().encode(text).byteLength > maxBytes ? null : text;
+  }
+
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
+}

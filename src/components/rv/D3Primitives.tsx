@@ -1,4 +1,12 @@
-import * as d3 from "d3";
+import { scaleBand, scaleLinear, scalePoint } from "d3-scale";
+import {
+  arc,
+  area,
+  curveMonotoneX,
+  line,
+  pie,
+  type PieArcDatum,
+} from "d3-shape";
 import {
   useCallback,
   useEffect,
@@ -237,14 +245,13 @@ export function D3SeriesChart<T>({
   }, [mapped, showSecondary, referenceY]);
 
   const yScale = useMemo(
-    () => d3.scaleLinear().domain(yDomain).nice(4).range([innerH, 0]),
+    () => scaleLinear().domain(yDomain).nice(4).range([innerH, 0]),
     [yDomain, innerH],
   );
 
   const xBand = useMemo(
     () =>
-      d3
-        .scaleBand<number>()
+      scaleBand<number>()
         .domain(mapped.map((_, i) => i))
         .range([0, innerW])
         .padding(mapped.length > 16 ? 0.18 : 0.28),
@@ -253,8 +260,7 @@ export function D3SeriesChart<T>({
 
   const xPoint = useMemo(
     () =>
-      d3
-        .scalePoint<number>()
+      scalePoint<number>()
         .domain(mapped.map((_, i) => i))
         .range([8, Math.max(8, innerW - 8)]),
     [mapped, innerW],
@@ -272,45 +278,41 @@ export function D3SeriesChart<T>({
 
   const primaryLinePath = useMemo(() => {
     if (mapped.length === 0) return "";
-    const gen = d3
-      .line<D3SeriesDatum>()
+    const gen = line<D3SeriesDatum>()
       .x((_, i) => xCenter(i))
       .y((d) => yScale(d.primary))
-      .curve(d3.curveMonotoneX);
+      .curve(curveMonotoneX);
     return gen(mapped) ?? "";
   }, [mapped, yScale, xCenter]);
 
   const primaryAreaPath = useMemo(() => {
     if (mapped.length === 0) return "";
     const zeroY = yScale(0);
-    const gen = d3
-      .area<D3SeriesDatum>()
+    const gen = area<D3SeriesDatum>()
       .x((_, i) => xCenter(i))
       .y0(zeroY)
       .y1((d) => yScale(d.primary))
-      .curve(d3.curveMonotoneX);
+      .curve(curveMonotoneX);
     return gen(mapped) ?? "";
   }, [mapped, yScale, xCenter]);
 
   const secondaryLinePath = useMemo(() => {
     if (!showSecondary || mapped.length === 0) return "";
-    const gen = d3
-      .line<D3SeriesDatum>()
+    const gen = line<D3SeriesDatum>()
       .x((_, i) => xCenter(i))
       .y((d) => yScale(d.secondary ?? 0))
-      .curve(d3.curveMonotoneX);
+      .curve(curveMonotoneX);
     return gen(mapped) ?? "";
   }, [showSecondary, mapped, yScale, xCenter]);
 
   const secondaryAreaPath = useMemo(() => {
     if (!showSecondary || mapped.length === 0) return "";
     const zeroY = yScale(0);
-    const gen = d3
-      .area<D3SeriesDatum>()
+    const gen = area<D3SeriesDatum>()
       .x((_, i) => xCenter(i))
       .y0(zeroY)
       .y1((d) => yScale(d.secondary ?? 0))
-      .curve(d3.curveMonotoneX);
+      .curve(curveMonotoneX);
     return gen(mapped) ?? "";
   }, [showSecondary, mapped, yScale, xCenter]);
 
@@ -635,25 +637,22 @@ export function D3DonutChart({
   });
 
   const arcs = useMemo(() => {
-    const pie = d3
-      .pie<D3DonutSlice>()
+    const pieGen = pie<D3DonutSlice>()
       .value((d) => Math.max(0, d.value))
       .sort(null)
       .padAngle(0.035);
-    const arcGen = d3
-      .arc<d3.PieArcDatum<D3DonutSlice>>()
+    const arcGen = arc<PieArcDatum<D3DonutSlice>>()
       .innerRadius(innerRadius)
       .outerRadius(outerRadius)
       .cornerRadius(5);
-    const activeArcGen = d3
-      .arc<d3.PieArcDatum<D3DonutSlice>>()
+    const activeArcGen = arc<PieArcDatum<D3DonutSlice>>()
       .innerRadius(innerRadius - 1)
       .outerRadius(outerRadius + 4)
       .cornerRadius(5);
     const validSlices = slices.filter(
       (slice) => Number.isFinite(slice.value) && slice.value > 0,
     );
-    return pie(validSlices).map((d) => ({
+    return pieGen(validSlices).map((d) => ({
       data: d.data,
       path:
         displayId === d.data.id ? (activeArcGen(d) ?? "") : (arcGen(d) ?? ""),
@@ -779,13 +778,11 @@ export function D3StackedBarChart<T>({
     const margin = { top: 6, right: 16, bottom: 20, left: labelWidth };
     const innerW = Math.max(80, width - margin.left - margin.right);
     const innerH = Math.max(80, height - margin.top - margin.bottom);
-    const xScale = d3
-      .scaleLinear()
+    const xScale = scaleLinear()
       .domain([0, maxVal])
       .nice(4)
       .range([0, innerW]);
-    const yBand = d3
-      .scaleBand<number>()
+    const yBand = scaleBand<number>()
       .domain(mapped.map((_, i) => i))
       .range([0, innerH])
       .padding(0.28);
@@ -904,13 +901,11 @@ export function D3StackedBarChart<T>({
   const margin = { top: 10, right: 12, bottom: 24, left: 32 };
   const innerW = Math.max(100, width - margin.left - margin.right);
   const innerH = Math.max(80, height - margin.top - margin.bottom);
-  const yScale = d3
-    .scaleLinear()
+  const yScale = scaleLinear()
     .domain([0, maxVal])
     .nice(4)
     .range([innerH, 0]);
-  const xBand = d3
-    .scaleBand<number>()
+  const xBand = scaleBand<number>()
     .domain(mapped.map((_, i) => i))
     .range([0, innerW])
     .padding(0.28);

@@ -4,20 +4,42 @@ import { LazyMotion, domMax } from "motion/react";
 import { useUIStore } from "@/lib/ui-store";
 import { Shell } from "./Shell";
 
+let mockR2Enabled = false;
+let mockR2State: {
+  phase: "idle" | "syncing" | "synced" | "conflict" | "error";
+  lastSyncedAt: string | null;
+  lastError: string | null;
+  pendingChanges: number;
+  conflict: null;
+} = {
+  phase: "idle",
+  lastSyncedAt: null,
+  lastError: null,
+  pendingChanges: 0,
+  conflict: null,
+};
+
 vi.mock("@tanstack/react-router", () => ({
   Link: ({
     children,
     to,
+    hash,
     className,
     onClick,
     ...rest
   }: {
     children?: React.ReactNode;
     to?: string;
+    hash?: string;
     className?: string;
     onClick?: React.MouseEventHandler<HTMLAnchorElement>;
   }) => (
-    <a href={to ?? "#"} className={className} onClick={onClick} {...rest}>
+    <a
+      href={hash ? `${to ?? ""}#${hash}` : (to ?? "#")}
+      className={className}
+      onClick={onClick}
+      {...rest}
+    >
       {children}
     </a>
   ),
@@ -28,6 +50,18 @@ vi.mock("@tanstack/react-router", () => ({
   }) => select({ location: { pathname: "/" } }),
   useNavigate: () => vi.fn(),
 }));
+
+vi.mock("@/lib/r2-sync-adapter", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/lib/r2-sync-adapter")>();
+  return {
+    ...actual,
+    isR2SyncEnabled: () => mockR2Enabled,
+    subscribeR2SyncEnabled: () => () => {},
+    getR2SyncState: () => mockR2State,
+    subscribeR2SyncState: () => () => {},
+  };
+});
 
 vi.mock("@/components/rv/ReceiptScannerContext", () => ({
   ReceiptScannerProvider: ({ children }: { children: React.ReactNode }) =>
@@ -45,6 +79,14 @@ vi.mock("@/components/rv/CommandPalette", () => ({
 
 describe("Shell mobile navigation & theme controls", () => {
   beforeEach(() => {
+    mockR2Enabled = false;
+    mockR2State = {
+      phase: "idle",
+      lastSyncedAt: null,
+      lastError: null,
+      pendingChanges: 0,
+      conflict: null,
+    };
     window.localStorage.clear();
     document.documentElement.classList.remove("light", "dark");
     useUIStore.setState({
@@ -102,5 +144,31 @@ describe("Shell mobile navigation & theme controls", () => {
     expect(mobileNav.textContent).toContain("Projects");
     expect(mobileNav.textContent).toContain("Calendar");
     expect(mobileNav.textContent).toContain("More");
+    expect(screen.queryByText(/Saving local database/i)).toBeNull();
+  });
+
+  it("shows a global Cloudflare conflict banner linking to /settings#cloud-sync", () => {
+    mockR2Enabled = true;
+    mockR2State = {
+      phase: "conflict",
+      lastSyncedAt: null,
+      lastError: null,
+      pendingChanges: 1,
+      conflict: null,
+    };
+
+    render(
+      <LazyMotion features={domMax}>
+        <Shell>
+          <div>Dashboard body</div>
+        </Shell>
+      </LazyMotion>,
+    );
+
+    expect(screen.getByText("Cloudflare sync needs your choice")).toBeTruthy();
+    const resolveLink = screen.getByRole("link", {
+      name: /Resolve in Settings/i,
+    });
+    expect(resolveLink.getAttribute("href")).toBe("/settings#cloud-sync");
   });
 });

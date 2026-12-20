@@ -9,7 +9,7 @@ import {
   sendDailyBriefWebPush,
   sendWebPushOrLocalNotification,
 } from "@/lib/notifications";
-import { setDB, today, useDB } from "@/lib/store";
+import { getDB, setDB, today, useDB } from "@/lib/store";
 
 const DAILY_BRIEF_LOCAL_KEY = "rv-daily-brief-dispatched-v1";
 
@@ -40,18 +40,44 @@ function setDispatchedBriefDate(kind: "push" | "tg", dateIso: string): void {
  * - Dispatches once-daily brief via Web Push and/or Telegram when opted in
  */
 export function NotificationManager() {
-  const db = useDB((d) => d);
+  const notificationSignature = useDB((d) => {
+    const prefs = d.settings.notifications;
+    const remSig = (d.reminders ?? [])
+      .map(
+        (r) =>
+          `${r.id}:${r.date}:${r.dismissedForDate ?? ""}:${r.notifyDaysBefore ?? ""}:${r.odoKm ?? ""}:${r.currentOdoKm ?? ""}`,
+      )
+      .join(",");
+    const evSig = (d.events ?? [])
+      .map((e) => `${e.id}:${e.date}:${e.notifyDaysBefore ?? ""}`)
+      .join(",");
+    const invSig = d.invoices
+      .map((i) => `${i.id}:${i.due}:${i.sent ? 1 : 0}`)
+      .join(",");
+    const paySig = d.payments.length;
+    const prefSig = [
+      prefs?.inAppPopups !== false ? "1" : "0",
+      prefs?.webPushEnabled ? "1" : "0",
+      prefs?.dailyBriefWebPush ? "1" : "0",
+      prefs?.dailyBriefTelegram ? "1" : "0",
+      prefs?.telegramEnabled ? "1" : "0",
+      prefs?.dailyBriefTime ?? "",
+      prefs?.lastDailyBriefSentDate ?? "",
+    ].join(":");
+    return `${prefSig}|${paySig}|${remSig}|${evSig}|${invSig}`;
+  });
   const navigate = useNavigate();
   const dispatchedWebPushRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
-    const prefs = db.settings.notifications;
-    const inAppEnabled = prefs?.inAppPopups !== false;
-    const webPushEnabled = prefs?.webPushEnabled === true;
-    const briefPushEnabled = prefs?.dailyBriefWebPush === true;
-    const briefTgEnabled = prefs?.dailyBriefTelegram === true;
-
     const timer = window.setTimeout(() => {
+      const db = getDB();
+      const prefs = db.settings.notifications;
+      const inAppEnabled = prefs?.inAppPopups !== false;
+      const webPushEnabled = prefs?.webPushEnabled === true;
+      const briefPushEnabled = prefs?.dailyBriefWebPush === true;
+      const briefTgEnabled = prefs?.dailyBriefTelegram === true;
+
       const refDate = today();
       const alerts = collectDueNotificationAlerts(db, refDate);
 
@@ -158,7 +184,7 @@ export function NotificationManager() {
     }, 1200);
 
     return () => window.clearTimeout(timer);
-  }, [db, navigate]);
+  }, [notificationSignature, navigate]);
 
   return null;
 }

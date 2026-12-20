@@ -1080,7 +1080,7 @@ export function ReceiptScannerDrawer({
                 type="button"
                 onClick={cycleScanMode}
                 title="Tap to cycle OCR focus: Auto, Khmer, Script"
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-border bg-muted/45 px-3 text-xs font-medium text-foreground transition-all hover:border-primary/45 active:scale-95"
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-border bg-muted/45 px-3 text-xs font-medium text-foreground transition-[transform,background-color,border-color,color,opacity] hover:border-primary/45 active:scale-95"
               >
                 <ActiveModeIcon className="h-3.5 w-3.5 text-primary" />
                 <span>{activeModeMeta.label}</span>
@@ -1186,7 +1186,7 @@ export function ReceiptScannerDrawer({
                   <button
                     type="button"
                     onClick={() => uploadRef.current?.click()}
-                    className="inline-flex min-h-[54px] items-center justify-center gap-2 rounded-2xl border border-border bg-secondary px-3 py-3 text-sm font-bold text-foreground transition-all hover:bg-accent active:scale-95"
+                    className="inline-flex min-h-[54px] items-center justify-center gap-2 rounded-2xl border border-border bg-secondary px-3 py-3 text-sm font-bold text-foreground transition-[transform,background-color,border-color,color,opacity] hover:bg-accent active:scale-95"
                   >
                     <ImagePlus className="h-5 w-5 shrink-0 text-primary" />
                     <span>Photo</span>
@@ -1268,7 +1268,7 @@ export function ReceiptScannerDrawer({
                   <button
                     type="button"
                     onClick={openManualExpense}
-                    className="flex min-h-[68px] items-center gap-3 rounded-2xl border border-border bg-secondary/75 p-3 text-left transition-all hover:border-destructive/45 hover:bg-destructive/8 active:scale-[0.97]"
+                    className="flex min-h-[68px] items-center gap-3 rounded-2xl border border-border bg-secondary/75 p-3 text-left transition-[transform,background-color,border-color,color,opacity] hover:border-destructive/45 hover:bg-destructive/8 active:scale-[0.97]"
                   >
                     <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-destructive/15 text-destructive">
                       <ArrowUpRight className="h-5 w-5" />
@@ -1286,7 +1286,7 @@ export function ReceiptScannerDrawer({
                   <button
                     type="button"
                     onClick={openManualIncome}
-                    className="flex min-h-[68px] items-center gap-3 rounded-2xl border border-border bg-secondary/75 p-3 text-left transition-all hover:border-positive/45 hover:bg-positive/10 active:scale-[0.97]"
+                    className="flex min-h-[68px] items-center gap-3 rounded-2xl border border-border bg-secondary/75 p-3 text-left transition-[transform,background-color,border-color,color,opacity] hover:border-positive/45 hover:bg-positive/10 active:scale-[0.97]"
                   >
                     <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-positive/15 text-positive">
                       <ArrowDownLeft className="h-5 w-5" />
@@ -1334,7 +1334,7 @@ export function ReceiptScannerDrawer({
                 </div>
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
                   <div
-                    className="h-full rounded-full bg-primary transition-all duration-300"
+                    className="h-full rounded-full bg-primary transition-[width] duration-300"
                     style={{ width: `${Math.max(8, scanPct)}%` }}
                   />
                 </div>
@@ -1446,7 +1446,7 @@ export function ReceiptScannerDrawer({
                       src={previewUrl}
                       alt="Uploaded slip"
                       className={cn(
-                        "w-full transition-all duration-200",
+                        "w-full transition-[transform,background-color,border-color,color,opacity] duration-200",
                         expandImage
                           ? "max-h-96 object-contain bg-black/70"
                           : "h-44 object-contain md:h-72",

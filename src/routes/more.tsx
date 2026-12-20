@@ -34,6 +34,9 @@ import {
 } from "@/lib/backup-status";
 import type { NoteRecord } from "@/lib/schemas";
 import { setDB, shortDate, uid, useDB } from "@/lib/store";
+import { WorkflowRouteError } from "@/components/rv/WorkflowErrorBoundary";
+import { isR2SyncEnabled } from "@/lib/r2-sync-adapter";
+import { getSupabaseSession } from "@/lib/supabase-adapter";
 import { showUndoToast } from "@/lib/undo";
 import { useUIStore } from "@/lib/ui-store";
 
@@ -57,6 +60,7 @@ export const Route = createFileRoute("/more")({
     ],
   }),
   component: MorePage,
+  errorComponent: WorkflowRouteError,
 });
 
 const DIRECTORY_LINKS = [
@@ -314,7 +318,13 @@ export function MoreToolsWorkspace({ embedded = false }: { embedded?: boolean })
           >
             <Download className="h-4 w-4 text-primary" />
             <span className="text-xs font-semibold text-foreground">Cloud &amp; Backup</span>
-            <span className="text-[0.7rem] text-muted-foreground">Supabase sync &amp; JSON</span>
+            <span className="text-[0.7rem] text-muted-foreground">
+              {getSupabaseSession()
+                ? "Supabase sync & JSON"
+                : isR2SyncEnabled()
+                  ? "Cloudflare sync & JSON"
+                  : "Cloud sync & JSON backup"}
+            </span>
           </Link>
         </div>
       </Glass>

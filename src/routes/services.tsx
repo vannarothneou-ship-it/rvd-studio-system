@@ -44,6 +44,7 @@ import {
   EditableBentoGrid,
   type BentoWidgetDef,
 } from "@/components/rv/BentoGrid";
+import { WorkflowRouteError } from "@/components/rv/WorkflowErrorBoundary";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import {
   PILLARS,
@@ -79,6 +80,7 @@ export const Route = createFileRoute("/services")({
     ],
   }),
   component: Services,
+  errorComponent: WorkflowRouteError,
 });
 
 type SortBy = "code" | "rateAsc" | "rateDesc" | "name";

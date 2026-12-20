@@ -1,6 +1,7 @@
 import { getOwnerToken, ownerHeaders } from "@/lib/api-auth";
 import { ledgerRepository, type RepositorySyncAdapter } from "@/lib/repository";
 import { getDB, savePreRestoreSnapshot, type DB } from "@/lib/store";
+import { computeSnapshotDelta } from "@/lib/sync-delta";
 
 const R2_SYNC_ENABLED_KEY = "rv-r2-sync-enabled-v1";
 const R2_SYNC_REV_KEY = "rv-r2-sync-rev-v1";
@@ -34,6 +35,8 @@ export interface R2SyncState {
   lastSyncedAt: string | null;
   cloudUpdatedAt: string | null;
   lastError: string | null;
+  lastSyncMode?: "delta" | "full" | null;
+  lastSyncBytes?: number | null;
 }
 
 export interface R2ReconcileResult {
@@ -80,6 +83,14 @@ let state: R2SyncState = {
 const listeners = new Set<() => void>();
 const enabledListeners = new Set<(enabled: boolean) => void>();
 let inFlightReconcile: Promise<R2ReconcileResult> | null = null;
+let lastSyncedSnapshot: DB | null = null;
+
+function cloneSnapshot(snapshot: DB): DB {
+  if (typeof structuredClone === "function") {
+    return structuredClone(snapshot);
+  }
+  return JSON.parse(JSON.stringify(snapshot)) as DB;
+}
 
 function updateState(patch: Partial<R2SyncState>) {
   state = { ...state, ...patch };
@@ -175,23 +186,105 @@ export async function inspectR2CloudSnapshot(): Promise<R2CloudSnapshotStatus> {
 export async function pushSnapshotToR2(
   snapshot: DB,
   options?: { force?: boolean; expectedUpdatedAt?: string | null },
-): Promise<{ syncedAt: string }> {
+): Promise<{ syncedAt: string; mode?: "delta" | "full"; bytes?: number }> {
   updateState({ phase: "syncing", lastError: null });
   const expectedUpdatedAt = options?.force
     ? undefined
     : options?.expectedUpdatedAt !== undefined
       ? options.expectedUpdatedAt
       : getStoredCloudRev();
+
+  const fullBodyStr = JSON.stringify({
+    action: "push",
+    snapshot,
+    schemaVersion: snapshot.schemaVersion ?? 5,
+    ...(expectedUpdatedAt !== undefined ? { expectedUpdatedAt } : {}),
+    ...(options?.force ? { force: true } : {}),
+  });
+
+  // Attempt compact record-level delta upload when we have a baseline and revision
+  if (!options?.force && lastSyncedSnapshot && expectedUpdatedAt) {
+    const delta = computeSnapshotDelta(
+      lastSyncedSnapshot as unknown as Record<string, unknown>,
+      snapshot as unknown as Record<string, unknown>,
+    );
+    if (!delta.hasChanges) {
+      const unchangedAt = state.lastSyncedAt ?? expectedUpdatedAt;
+      updateState({
+        phase: "synced",
+        lastSyncedAt: unchangedAt,
+        cloudUpdatedAt: expectedUpdatedAt,
+        lastError: null,
+        lastSyncMode: "delta",
+        lastSyncBytes: 0,
+      });
+      return { syncedAt: unchangedAt, mode: "delta", bytes: 0 };
+    }
+
+    const deltaBodyStr = JSON.stringify({
+      action: "delta",
+      delta: { entries: delta.entries, changedKeys: delta.changedKeys },
+      schemaVersion: snapshot.schemaVersion ?? 5,
+      expectedUpdatedAt,
+    });
+
+    if (deltaBodyStr.length < fullBodyStr.length) {
+      const deltaRes = await fetch("/api/cloud-sync", {
+        method: "POST",
+        headers: ownerHeaders({ "content-type": "application/json" }),
+        body: deltaBodyStr,
+      });
+      const deltaData = (await deltaRes.json().catch(() => null)) as {
+        ok?: boolean;
+        syncedAt?: string;
+        updatedAt?: string;
+        conflict?: boolean;
+        needsFullPush?: boolean;
+        cloudUpdatedAt?: string;
+        error?: string;
+      } | null;
+
+      if (deltaRes.status === 409 && deltaData?.conflict) {
+        updateState({
+          phase: "conflict",
+          cloudUpdatedAt: deltaData.cloudUpdatedAt ?? null,
+          lastError:
+            deltaData.error ??
+            "Cloud snapshot changed on another device. Pull latest or overwrite cloud.",
+        });
+        throw new Error(deltaData.error ?? "Another device pushed newer data.");
+      }
+
+      if (deltaRes.ok && deltaData?.ok) {
+        const syncedAt =
+          deltaData.syncedAt ?? deltaData.updatedAt ?? new Date().toISOString();
+        lastSyncedSnapshot = cloneSnapshot(snapshot);
+        setStoredCloudRev(syncedAt);
+        updateState({
+          phase: "synced",
+          lastSyncedAt: syncedAt,
+          cloudUpdatedAt: syncedAt,
+          lastError: null,
+          lastSyncMode: "delta",
+          lastSyncBytes: deltaBodyStr.length,
+        });
+        return { syncedAt, mode: "delta", bytes: deltaBodyStr.length };
+      }
+
+      // If cloud snapshot was cleared or missing, seamlessly fall through to full push
+      if (!(deltaRes.status === 404 && deltaData?.needsFullPush)) {
+        const msg =
+          deltaData?.error ?? `Cloud delta push failed (HTTP ${deltaRes.status})`;
+        updateState({ phase: "error", lastError: msg });
+        throw new Error(msg);
+      }
+    }
+  }
+
   const res = await fetch("/api/cloud-sync", {
     method: "POST",
     headers: ownerHeaders({ "content-type": "application/json" }),
-    body: JSON.stringify({
-      action: "push",
-      snapshot,
-      schemaVersion: snapshot.schemaVersion ?? 5,
-      ...(expectedUpdatedAt !== undefined ? { expectedUpdatedAt } : {}),
-      ...(options?.force ? { force: true } : {}),
-    }),
+    body: fullBodyStr,
   });
   const data = (await res.json().catch(() => null)) as {
     ok?: boolean;
@@ -220,14 +313,17 @@ export async function pushSnapshotToR2(
   }
 
   const syncedAt = data.syncedAt ?? data.updatedAt ?? new Date().toISOString();
+  lastSyncedSnapshot = cloneSnapshot(snapshot);
   setStoredCloudRev(syncedAt);
   updateState({
     phase: "synced",
     lastSyncedAt: syncedAt,
     cloudUpdatedAt: syncedAt,
     lastError: null,
+    lastSyncMode: "full",
+    lastSyncBytes: fullBodyStr.length,
   });
-  return { syncedAt };
+  return { syncedAt, mode: "full", bytes: fullBodyStr.length };
 }
 
 export async function pullSnapshotFromR2(): Promise<{
@@ -260,6 +356,7 @@ export async function pullSnapshotFromR2(): Promise<{
   }
 
   const updatedAt = data.updatedAt ?? "1970-01-01T00:00:00.000Z";
+  lastSyncedSnapshot = cloneSnapshot(data.snapshot);
   setStoredCloudRev(updatedAt);
   updateState({
     phase: "synced",
@@ -443,4 +540,5 @@ export function __resetR2SyncStateForTest() {
     lastError: null,
   };
   inFlightReconcile = null;
+  lastSyncedSnapshot = null;
 }

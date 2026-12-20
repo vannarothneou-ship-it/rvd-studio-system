@@ -12,3 +12,18 @@ export const addDays = (d: string, n: number) => {
   x.setUTCDate(x.getUTCDate() + n);
   return x.toISOString().slice(0, 10);
 };
+export function trailingMonths(n: number, anchorMonth?: string): string[] {
+  const out: string[] = [];
+  const ref =
+    anchorMonth && /^\d{4}-\d{2}$/.test(anchorMonth)
+      ? anchorMonth
+      : today().slice(0, 7);
+  const [y, m] = ref.split("-").map(Number);
+  const baseY = y || new Date().getUTCFullYear();
+  const baseM = (m || new Date().getUTCMonth() + 1) - 1;
+  for (let i = n - 1; i >= 0; i--) {
+    const d = new Date(Date.UTC(baseY, baseM - i, 1));
+    out.push(d.toISOString().slice(0, 7));
+  }
+  return out;
+}

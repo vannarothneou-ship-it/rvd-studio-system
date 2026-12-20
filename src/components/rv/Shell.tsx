@@ -839,7 +839,7 @@ function ShellInner({ children }: { children: ReactNode }) {
                 : "page-enter",
           )}
         >
-          {cloudSyncState.phase === "conflict" && (
+          {activeSyncState.phase === "conflict" && (
             <div
               role="alert"
               className="no-print mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-orange/35 bg-orange-tint px-4 py-3 text-xs text-foreground"
@@ -848,7 +848,9 @@ function ShellInner({ children }: { children: ReactNode }) {
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
                 <div className="min-w-0">
                   <p className="font-semibold text-foreground">
-                    Cloud sync needs your choice
+                    {activeCloudBackend === "cloudflare"
+                      ? "Cloudflare sync needs your choice"
+                      : "Cloud sync needs your choice"}
                   </p>
                   <p className="mt-0.5 text-muted-foreground">
                     Another device updated your studio data while this device had
@@ -858,7 +860,11 @@ function ShellInner({ children }: { children: ReactNode }) {
               </div>
               <Link
                 to="/settings"
-                hash="cloud-sync"
+                hash={
+                  activeCloudBackend === "supabase"
+                    ? "supabase-sync"
+                    : "cloud-sync"
+                }
                 className="inline-flex min-h-[38px] shrink-0 items-center rounded-lg bg-primary px-3.5 font-medium text-primary-foreground hover:bg-[var(--primary-hover,var(--primary))]"
               >
                 Resolve in Settings
@@ -893,6 +899,7 @@ function ShellInner({ children }: { children: ReactNode }) {
                 </button>
                 <Link
                   to="/settings"
+                  hash="cloud-sync"
                   className="inline-flex min-h-[36px] items-center rounded-lg bg-primary px-3.5 font-medium text-primary-foreground hover:bg-[var(--primary-hover,var(--primary))]"
                 >
                   Backup &amp; Storage
@@ -925,14 +932,6 @@ function ShellInner({ children }: { children: ReactNode }) {
                 Retry IndexedDB Save
               </button>
             </div>
-          )}
-          {indexedDbPersistStatus.state === "saving" && (
-            <p
-              className="no-print mb-3 text-[11px] text-muted-foreground"
-              role="status"
-            >
-              Saving local database…
-            </p>
           )}
           {children}
         </main>

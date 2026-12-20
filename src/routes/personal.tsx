@@ -90,6 +90,10 @@ import {
 } from "@/components/rv/QuickTxDrawer";
 import { WorkspaceBalanceCard } from "@/components/rv/WorkspaceBalanceCard";
 import {
+  WorkflowComponentBoundary,
+  WorkflowRouteError,
+} from "@/components/rv/WorkflowErrorBoundary";
+import {
   buildScopeSummaryTrace,
   type FinanceScope,
 } from "@/lib/finance-engine";
@@ -165,6 +169,7 @@ export const Route = createFileRoute("/personal")({
     ],
   }),
   component: PersonalPage,
+  errorComponent: WorkflowRouteError,
 });
 
 const PERSONAL_RANGES: { id: PersonalRange; label: string; desc: string }[] = [
@@ -1644,21 +1649,23 @@ function PersonalPage() {
         title: "Personal money flow river",
         defaultSpan: 12,
         render: () => (
-          <Suspense fallback={<SkeletonCard lines={4} className="h-[320px]" />}>
-            <LazyMoneyFlowSankeyCard
-              db={db}
-              accountScope="Personal"
-              anchorMonth={month}
-              hideBalances={privacyHidden}
-              onSelectCategory={(acc, cat) =>
-                setInspectedCategory({ account: acc, category: cat })
-              }
-              onQuickLog={(kind) =>
-                kind === "income" ? openNewIncome() : openNewExpense()
-              }
-              layoutIdPrefix="pers-money-flow"
-            />
-          </Suspense>
+          <WorkflowComponentBoundary name="personal_money_flow">
+            <Suspense fallback={<SkeletonCard lines={4} className="h-[320px]" />}>
+              <LazyMoneyFlowSankeyCard
+                db={db}
+                accountScope="Personal"
+                anchorMonth={month}
+                hideBalances={privacyHidden}
+                onSelectCategory={(acc, cat) =>
+                  setInspectedCategory({ account: acc, category: cat })
+                }
+                onQuickLog={(kind) =>
+                  kind === "income" ? openNewIncome() : openNewExpense()
+                }
+                layoutIdPrefix="pers-money-flow"
+              />
+            </Suspense>
+          </WorkflowComponentBoundary>
         ),
       },
       {
@@ -1997,17 +2004,19 @@ function PersonalPage() {
             onDoneEditing={() => setEditingLayout(false)}
           />
 
-          <FinanceAnalyticsPanel
-            db={db}
-            scope="Personal"
-            privacyHidden={privacyHidden}
-            onNewTransfer={(acc) =>
-              setTransferDraft(makeDefaultTransfer(acc ?? "Personal"))
-            }
-            onEditTransfer={(tr) => setTransferDraft(tr)}
-            onEditExpense={(exp) => setExpenseDraft(exp)}
-            onOpenTrace={setTracePayload}
-          />
+          <WorkflowComponentBoundary name="personal_finance_analytics">
+            <FinanceAnalyticsPanel
+              db={db}
+              scope="Personal"
+              privacyHidden={privacyHidden}
+              onNewTransfer={(acc) =>
+                setTransferDraft(makeDefaultTransfer(acc ?? "Personal"))
+              }
+              onEditTransfer={(tr) => setTransferDraft(tr)}
+              onEditExpense={(exp) => setExpenseDraft(exp)}
+              onOpenTrace={setTracePayload}
+            />
+          </WorkflowComponentBoundary>
         </div>
       ) : moneyScope === "Studio" ? (
         <div className="space-y-4">
@@ -2033,23 +2042,25 @@ function PersonalPage() {
             />
           </div>
 
-          <Suspense fallback={<SkeletonCard lines={4} className="h-[320px]" />}>
-            <LazyMoneyFlowSankeyCard
-              db={db}
-              accountScope="Studio"
-              anchorMonth={month}
-              hideBalances={privacyHidden}
-              onSelectCategory={(acc, cat) =>
-                setInspectedCategory({ account: acc, category: cat })
-              }
-              onQuickLog={(kind) =>
-                kind === "income"
-                  ? openNewStudioIncome()
-                  : openNewExpense(undefined, "Studio")
-              }
-              layoutIdPrefix="money-studio-flow"
-            />
-          </Suspense>
+          <WorkflowComponentBoundary name="studio_money_flow">
+            <Suspense fallback={<SkeletonCard lines={4} className="h-[320px]" />}>
+              <LazyMoneyFlowSankeyCard
+                db={db}
+                accountScope="Studio"
+                anchorMonth={month}
+                hideBalances={privacyHidden}
+                onSelectCategory={(acc, cat) =>
+                  setInspectedCategory({ account: acc, category: cat })
+                }
+                onQuickLog={(kind) =>
+                  kind === "income"
+                    ? openNewStudioIncome()
+                    : openNewExpense(undefined, "Studio")
+                }
+                layoutIdPrefix="money-studio-flow"
+              />
+            </Suspense>
+          </WorkflowComponentBoundary>
 
           <Glass>
             <div className="mb-3 flex items-center justify-between gap-2">
@@ -2416,17 +2427,19 @@ function PersonalPage() {
             )}
           </Glass>
 
-          <FinanceAnalyticsPanel
-            db={db}
-            scope="Studio"
-            privacyHidden={privacyHidden}
-            onNewTransfer={(acc) =>
-              setTransferDraft(makeDefaultTransfer(acc ?? "Studio"))
-            }
-            onEditTransfer={(tr) => setTransferDraft(tr)}
-            onEditExpense={(exp) => setExpenseDraft(exp)}
-            onOpenTrace={setTracePayload}
-          />
+          <WorkflowComponentBoundary name="studio_finance_analytics">
+            <FinanceAnalyticsPanel
+              db={db}
+              scope="Studio"
+              privacyHidden={privacyHidden}
+              onNewTransfer={(acc) =>
+                setTransferDraft(makeDefaultTransfer(acc ?? "Studio"))
+              }
+              onEditTransfer={(tr) => setTransferDraft(tr)}
+              onEditExpense={(exp) => setExpenseDraft(exp)}
+              onOpenTrace={setTracePayload}
+            />
+          </WorkflowComponentBoundary>
         </div>
       ) : (
         <div className="space-y-4">
@@ -2505,23 +2518,25 @@ function PersonalPage() {
             </div>
           </Glass>
 
-          <Suspense fallback={<SkeletonCard lines={4} className="h-[320px]" />}>
-            <LazyMoneyFlowSankeyCard
-              db={db}
-              accountScope="all"
-              anchorMonth={month}
-              hideBalances={privacyHidden}
-              onSelectCategory={(acc, cat) =>
-                setInspectedCategory({ account: acc, category: cat })
-              }
-              onQuickLog={(kind) =>
-                kind === "income"
-                  ? openNewIncome()
-                  : openNewExpense(undefined, "Personal")
-              }
-              layoutIdPrefix="money-combined-flow"
-            />
-          </Suspense>
+          <WorkflowComponentBoundary name="combined_money_flow">
+            <Suspense fallback={<SkeletonCard lines={4} className="h-[320px]" />}>
+              <LazyMoneyFlowSankeyCard
+                db={db}
+                accountScope="all"
+                anchorMonth={month}
+                hideBalances={privacyHidden}
+                onSelectCategory={(acc, cat) =>
+                  setInspectedCategory({ account: acc, category: cat })
+                }
+                onQuickLog={(kind) =>
+                  kind === "income"
+                    ? openNewIncome()
+                    : openNewExpense(undefined, "Personal")
+                }
+                layoutIdPrefix="money-combined-flow"
+              />
+            </Suspense>
+          </WorkflowComponentBoundary>
 
           {/* Combined Ledger (6 rows default, scope & transfer filters, Privacy Eye, Swipe actions) */}
           <Glass>
@@ -2940,17 +2955,19 @@ function PersonalPage() {
             )}
           </Glass>
 
-          <FinanceAnalyticsPanel
-            db={db}
-            scope="Combined"
-            privacyHidden={privacyHidden}
-            onNewTransfer={(acc) =>
-              setTransferDraft(makeDefaultTransfer(acc ?? "Studio"))
-            }
-            onEditTransfer={(tr) => setTransferDraft(tr)}
-            onEditExpense={(exp) => setExpenseDraft(exp)}
-            onOpenTrace={setTracePayload}
-          />
+          <WorkflowComponentBoundary name="combined_finance_analytics">
+            <FinanceAnalyticsPanel
+              db={db}
+              scope="Combined"
+              privacyHidden={privacyHidden}
+              onNewTransfer={(acc) =>
+                setTransferDraft(makeDefaultTransfer(acc ?? "Studio"))
+              }
+              onEditTransfer={(tr) => setTransferDraft(tr)}
+              onEditExpense={(exp) => setExpenseDraft(exp)}
+              onOpenTrace={setTracePayload}
+            />
+          </WorkflowComponentBoundary>
         </div>
       )}
 

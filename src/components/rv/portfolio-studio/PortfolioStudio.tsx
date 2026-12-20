@@ -515,7 +515,7 @@ export function PortfolioStudio({
     return () => {
       active = false;
     };
-  }, [sourceSignature, serializeHistory]);
+  }, [sourceSignature, serializeHistory, projectContext?.ownerName]);
 
   // Recover cloud-backed previews when a local IndexedDB cache is missing.
   // The server's listAssets response is owner-scoped; object keys are never accepted from

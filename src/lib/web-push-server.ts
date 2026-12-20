@@ -1,9 +1,17 @@
 import { z } from "zod";
-import { checkOwnerToken, isAllowedOrigin } from "./api-guard";
+import {
+  checkOwnerToken,
+  createBoundedRateLimiter,
+  getClientIp,
+  isAllowedOrigin,
+  readTextWithinLimit,
+} from "./api-guard";
 
-const RATE_WINDOW_MS = 60_000;
-const RATE_MAX_REQ = 20;
-const ipBuckets = new Map<string, { count: number; resetAt: number }>();
+const MAX_BODY_BYTES = 16_000;
+const webPushRateLimiter = createBoundedRateLimiter({
+  windowMs: 60_000,
+  maxRequests: 20,
+});
 
 export const webPushSubscriptionSchema = z.object({
   endpoint: z.string().trim().url().max(2048),
@@ -51,17 +59,7 @@ function jsonReply(
 }
 
 function checkRateLimit(ip: string): number | null {
-  const now = Date.now();
-  const bucket = ipBuckets.get(ip);
-  if (!bucket || now >= bucket.resetAt) {
-    ipBuckets.set(ip, { count: 1, resetAt: now + RATE_WINDOW_MS });
-    return null;
-  }
-  if (bucket.count >= RATE_MAX_REQ) {
-    return Math.max(1, Math.ceil((bucket.resetAt - now) / 1000));
-  }
-  bucket.count += 1;
-  return null;
+  return webPushRateLimiter.check(ip);
 }
 
 function resolveEnvValue(
@@ -332,16 +330,7 @@ export async function handleWebPushRequest(
     return jsonReply({ ok: false, error: "Unauthorized." }, 401);
   }
 
-  const clientIp =
-    (
-      request.headers.get("cf-connecting-ip") ||
-      request.headers.get("x-forwarded-for") ||
-      "local"
-    )
-      .split(",")[0]
-      ?.trim() || "local";
-
-  const retryAfter = checkRateLimit(clientIp);
+  const retryAfter = checkRateLimit(getClientIp(request));
   if (retryAfter !== null) {
     return jsonReply(
       { ok: false, error: "Too many push requests. Try again shortly." },
@@ -361,9 +350,16 @@ export async function handleWebPushRequest(
     );
   }
 
+  const rawText = await readTextWithinLimit(request, MAX_BODY_BYTES).catch(
+    () => null,
+  );
+  if (rawText === null) {
+    return jsonReply({ ok: false, error: "Request body is too large." }, 413);
+  }
+
   let rawBody: unknown;
   try {
-    rawBody = await request.json();
+    rawBody = JSON.parse(rawText);
   } catch {
     return jsonReply({ ok: false, error: "Invalid JSON body" }, 400);
   }
@@ -430,5 +426,5 @@ export async function handleWebPushRequest(
 }
 
 export function resetWebPushRateLimitsForTest() {
-  ipBuckets.clear();
+  webPushRateLimiter.reset();
 }

@@ -1,13 +1,21 @@
 import { z } from "zod";
 import { buildBakongDeeplink, khqrMd5 } from "@/lib/khqr";
-import { checkOwnerToken, isAllowedOrigin } from "./api-guard";
+import {
+  checkOwnerToken,
+  createBoundedRateLimiter,
+  getClientIp,
+  isAllowedOrigin,
+  readTextWithinLimit,
+} from "./api-guard";
 
 const BAKONG_SANDBOX_BASE = "https://sit-api-bakong.nbc.gov.kh";
 const BAKONG_PROD_BASE = "https://api-bakong.nbc.gov.kh";
 
-const RATE_WINDOW_MS = 60_000;
-const RATE_MAX_REQ = 30;
-const ipBuckets = new Map<string, { count: number; resetAt: number }>();
+const MAX_BODY_BYTES = 16_000;
+const bakongRateLimiter = createBoundedRateLimiter({
+  windowMs: 60_000,
+  maxRequests: 30,
+});
 
 const bakongPostSchema = z.discriminatedUnion("action", [
   z.object({
@@ -79,26 +87,7 @@ function jsonReply(
 }
 
 function checkRateLimit(ip: string): number | null {
-  const now = Date.now();
-  const bucket = ipBuckets.get(ip);
-  if (!bucket || now >= bucket.resetAt) {
-    ipBuckets.set(ip, { count: 1, resetAt: now + RATE_WINDOW_MS });
-    return null;
-  }
-  if (bucket.count >= RATE_MAX_REQ) {
-    return Math.max(1, Math.ceil((bucket.resetAt - now) / 1000));
-  }
-  bucket.count += 1;
-  return null;
-}
-
-function getClientIp(request: Request): string {
-  const xff = request.headers.get("x-forwarded-for") || "";
-  return (
-    xff.split(",")[0]?.trim() ||
-    request.headers.get("x-real-ip")?.trim() ||
-    "local"
-  );
+  return bakongRateLimiter.check(ip);
 }
 
 function sanitizeHttpUrl(raw?: string): string | undefined {
@@ -157,9 +146,16 @@ export async function handleBakongRequest(
     );
   }
 
+  const rawText = await readTextWithinLimit(request, MAX_BODY_BYTES).catch(
+    () => null,
+  );
+  if (rawText === null) {
+    return jsonReply({ error: "Request body is too large." }, 413);
+  }
+
   let rawBody: unknown;
   try {
-    rawBody = await request.json();
+    rawBody = JSON.parse(rawText);
   } catch {
     return jsonReply({ error: "Invalid JSON request body." }, 400);
   }
@@ -340,4 +336,8 @@ export async function handleBakongRequest(
       502,
     );
   }
+}
+
+export function resetBakongRateLimitsForTest() {
+  bakongRateLimiter.reset();
 }

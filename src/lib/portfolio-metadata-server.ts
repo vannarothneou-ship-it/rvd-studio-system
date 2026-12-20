@@ -1,8 +1,17 @@
 import { z } from "zod";
-import { isAllowedOrigin, readEnv } from "./api-guard";
+import {
+  createBoundedRateLimiter,
+  getClientIp,
+  isAllowedOrigin,
+  readEnv,
+} from "./api-guard";
 import { createR2SignedReadUrl } from "./r2-server";
 
 const MAX_BODY_BYTES = 100_000;
+const metadataRateLimiter = createBoundedRateLimiter({
+  windowMs: 60_000,
+  maxRequests: 120,
+});
 const uuid = z.string().uuid();
 const assetCreateSchema = z.object({
   id: uuid,
@@ -51,10 +60,19 @@ const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("updateAsset"), id: uuid, patch: assetUpdateSchema }),
 ]);
 
-function reply(body: unknown, status = 200): Response {
+function reply(
+  body: unknown,
+  status = 200,
+  extraHeaders?: Record<string, string>,
+): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" },
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+      ...extraHeaders,
+    },
   });
 }
 
@@ -126,7 +144,15 @@ async function readLimitedText(request: Request): Promise<string | null> {
 export async function handlePortfolioMetadataRequest(request: Request, env?: unknown): Promise<Response> {
   const envObj = env && typeof env === "object" ? env as Record<string, unknown> : undefined;
   if (!isAllowedOrigin(request, envObj)) return reply({ ok: false, error: "Forbidden origin." }, 403);
-  if (request.method !== "POST") return reply({ ok: false, error: "Method not allowed." }, 405);
+  if (request.method !== "POST") return reply({ ok: false, error: "Method not allowed." }, 405, { Allow: "POST" });
+  const retryAfter = metadataRateLimiter.check(getClientIp(request));
+  if (retryAfter !== null) {
+    return reply(
+      { ok: false, error: "Too many metadata requests. Try again shortly." },
+      429,
+      { "retry-after": String(retryAfter) },
+    );
+  }
   const contentLength = Number(request.headers.get("content-length") || 0);
   if (contentLength > MAX_BODY_BYTES) return reply({ ok: false, error: "Request body is too large." }, 413);
   const supabaseUrl = envValue(envObj, "SUPABASE_URL").replace(/\/+$/, "");
@@ -267,4 +293,8 @@ export async function handlePortfolioMetadataRequest(request: Request, env?: unk
     console.error("[portfolio-metadata] request failed", error);
     return reply({ ok: false, error: "Portfolio metadata service is temporarily unavailable." }, 502);
   }
+}
+
+export function resetPortfolioMetadataRateLimitsForTest() {
+  metadataRateLimiter.reset();
 }

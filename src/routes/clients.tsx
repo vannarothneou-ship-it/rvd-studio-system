@@ -519,7 +519,9 @@ export function ClientsWorkspace({ embedded = false }: { embedded?: boolean }) {
     [
       db,
       q,
+      debouncedQ,
       viewMode,
+      setViewMode,
       rows,
       visibleRows,
       hasMore,

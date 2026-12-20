@@ -6,6 +6,7 @@ import {
   __resetR2SyncStateForTest,
   getR2SyncState,
   isR2SyncEnabled,
+  pushSnapshotToR2,
   reconcileWithR2,
   setR2SyncEnabled,
   subscribeR2SyncEnabled,
@@ -217,5 +218,62 @@ describe("reconcileWithR2 (Cloudflare automated sync)", () => {
     expect(getR2SyncState().phase).toBe("conflict");
     expect(ledgerRepository.flushSyncQueue).not.toHaveBeenCalled();
     expect(ledgerRepository.pullFromCloud).not.toHaveBeenCalled();
+  });
+
+  it("sends delta payloads after baseline push, skips no-ops, and falls back to full push on 404", async () => {
+    setOwnerToken("studio-pass");
+    const actions: string[] = [];
+    let forceDelta404 = false;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body ?? "{}")) as {
+          action: string;
+        };
+        actions.push(body.action);
+        if (body.action === "delta" && forceDelta404) {
+          return new Response(
+            JSON.stringify({ ok: false, needsFullPush: true }),
+            { status: 404 },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            mode: body.action === "delta" ? "delta" : "full",
+            syncedAt: `2026-12-19T10:0${actions.length}:00.000Z`,
+            updatedAt: `2026-12-19T10:0${actions.length}:00.000Z`,
+          }),
+          { status: 200 },
+        );
+      }),
+    );
+
+    const base = makeSnapshot("Initial Client");
+    // 1. First push has no baseline -> full push
+    const first = await pushSnapshotToR2(base, { expectedUpdatedAt: null });
+    expect(first.mode).toBe("full");
+    expect(actions).toEqual(["push"]);
+
+    // 2. Identical push -> zero network upload no-op
+    const noop = await pushSnapshotToR2(base);
+    expect(noop.mode).toBe("delta");
+    expect(noop.bytes).toBe(0);
+    expect(actions).toEqual(["push"]);
+
+    // 3. Single field edit -> compact delta push
+    const updated = makeSnapshot("Renamed Client");
+    const delta = await pushSnapshotToR2(updated);
+    expect(delta.mode).toBe("delta");
+    expect((delta.bytes ?? 0) > 0).toBe(true);
+    expect(actions).toEqual(["push", "delta"]);
+
+    // 4. Server 404 needsFullPush -> automatically falls back to full push
+    forceDelta404 = true;
+    const updatedAgain = makeSnapshot("Third Client Name");
+    const fallback = await pushSnapshotToR2(updatedAgain);
+    expect(fallback.mode).toBe("full");
+    expect(actions).toEqual(["push", "delta", "delta", "push"]);
   });
 });

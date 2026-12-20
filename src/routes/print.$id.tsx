@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { Share2 } from "lucide-react";
 import { InvoiceDoc } from "@/components/rv/InvoiceDoc";
+import { WorkflowRouteError } from "@/components/rv/WorkflowErrorBoundary";
 import { shareDocument } from "@/lib/doc-share";
 import { invoiceView, useDB } from "@/lib/store";
 import { Btn } from "@/components/rv/ui";
@@ -25,6 +26,7 @@ export const Route = createFileRoute("/print/$id")({
     ],
   }),
   component: PrintPage,
+  errorComponent: WorkflowRouteError,
 });
 
 function PrintPage() {

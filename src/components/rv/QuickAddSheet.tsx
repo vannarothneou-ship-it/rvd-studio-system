@@ -67,6 +67,23 @@ const TAB_OPTIONS: {
 
 export function QuickAddSheet() {
   const open = useUIStore((s) => s.quickAddOpen);
+  const globalScope = useUIStore((s) => s.scope);
+  const closeQuickAdd = useUIStore((s) => s.closeQuickAdd);
+
+  return (
+    <BottomSheet
+      open={open}
+      onClose={closeQuickAdd}
+      title="Quick Add"
+      subtitle={`Scope · ${globalScope}`}
+    >
+      <QuickAddSheetBody />
+    </BottomSheet>
+  );
+}
+
+function QuickAddSheetBody() {
+  const open = useUIStore((s) => s.quickAddOpen);
   const tab = useUIStore((s) => s.quickAddTab);
   const globalScope = useUIStore((s) => s.scope);
   const closeQuickAdd = useUIStore((s) => s.closeQuickAdd);
@@ -561,13 +578,7 @@ export function QuickAddSheet() {
     account === "Studio" ? STUDIO_INCOME_SOURCES : PERSONAL_INCOME_SOURCES;
 
   return (
-    <BottomSheet
-      open={open}
-      onClose={closeQuickAdd}
-      title="Quick Add"
-      subtitle={`Scope · ${globalScope}`}
-    >
-      <div className="min-w-0 max-w-full space-y-4">
+    <div className="min-w-0 max-w-full space-y-4">
         <div className="space-y-2 rounded-2xl border border-border bg-muted/35 p-2.5 transition-colors focus-within:border-primary/45 focus-within:bg-card/80">
           <div className="flex items-center gap-2">
             <Sparkles className="h-4 w-4 shrink-0 text-primary" />
@@ -1204,6 +1215,5 @@ export function QuickAddSheet() {
           </form>
         )}
       </div>
-    </BottomSheet>
   );
 }

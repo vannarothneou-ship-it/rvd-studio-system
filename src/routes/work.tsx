@@ -100,7 +100,15 @@ import {
 } from "@/lib/store";
 import { useRememberedFilter } from "@/lib/ui-store";
 import { ProjectsWorkspaceNav } from "@/components/rv/ProjectsWorkspaceNav";
+import { WorkflowRouteError } from "@/components/rv/WorkflowErrorBoundary";
 import { cn } from "@/lib/utils";
+import type { CaseStudyDoc, Client, Project, Service } from "@/lib/store";
+
+const EMPTY_WORK_TASKS: WorkTask[] = [];
+const EMPTY_PROJECTS: Project[] = [];
+const EMPTY_CLIENTS: Client[] = [];
+const EMPTY_SERVICES: Service[] = [];
+const EMPTY_CASE_STUDIES: Record<string, CaseStudyDoc> = {};
 
 type WorkTab = "tasks" | "summary" | "gallery";
 
@@ -131,6 +139,7 @@ export const Route = createFileRoute("/work")({
     ],
   }),
   component: LegacyWorkRedirect,
+  errorComponent: WorkflowRouteError,
 });
 
 type TasksViewMode = "list" | "projects" | "calendar";
@@ -287,11 +296,11 @@ export function WorkWorkspace({ embedded = false }: { embedded?: boolean }) {
   const clientsData = useDB((d) => d.clients);
   const servicesData = useDB((d) => d.services);
   const caseStudiesData = useDB((d) => d.caseStudies);
-  const workTasks = workTasksData ?? [];
-  const projects = projectsData ?? [];
-  const clients = clientsData ?? [];
-  const services = servicesData ?? [];
-  const caseStudies = caseStudiesData ?? {};
+  const workTasks = workTasksData ?? EMPTY_WORK_TASKS;
+  const projects = projectsData ?? EMPTY_PROJECTS;
+  const clients = clientsData ?? EMPTY_CLIENTS;
+  const services = servicesData ?? EMPTY_SERVICES;
+  const caseStudies = caseStudiesData ?? EMPTY_CASE_STUDIES;
   const [tab, setTab] = useRememberedFilter<WorkTab>(
     "work.tab",
     "tasks",

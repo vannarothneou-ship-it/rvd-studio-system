@@ -5,6 +5,7 @@ import {
   isAllowedOrigin,
   readEnv,
 } from "./api-guard";
+import { applySnapshotDelta, snapshotDeltaSchema } from "./sync-delta";
 
 const MAX_BODY_BYTES = 4_000_000;
 const PRESIGN_TTL_SECONDS = 120;
@@ -25,6 +26,12 @@ const requestSchema = z.discriminatedUnion("action", [
     schemaVersion: z.number().int().positive().max(100).default(5),
     expectedUpdatedAt: z.string().nullable().optional(),
     force: z.boolean().optional(),
+  }),
+  z.object({
+    action: z.literal("delta"),
+    delta: snapshotDeltaSchema,
+    schemaVersion: z.number().int().positive().max(100).default(5),
+    expectedUpdatedAt: z.string().nullable().optional(),
   }),
 ]);
 
@@ -555,6 +562,53 @@ export async function handleR2SyncRequest(
       });
     }
 
+    if (payload.action === "delta") {
+      const current = await readEnvelopeFromR2(backend);
+      if (!current) {
+        return jsonReply(
+          {
+            ok: false,
+            needsFullPush: true,
+            error: "No cloud snapshot exists yet; push full snapshot first.",
+          },
+          404,
+        );
+      }
+      if (
+        payload.expectedUpdatedAt !== undefined &&
+        current.updatedAt !== payload.expectedUpdatedAt
+      ) {
+        return jsonReply(
+          {
+            ok: false,
+            conflict: true,
+            cloudUpdatedAt: current.updatedAt,
+            error:
+              "Another device pushed a newer snapshot to Cloudflare. Pull first or force push.",
+          },
+          409,
+        );
+      }
+
+      const merged = applySnapshotDelta(current.snapshot, payload.delta);
+      const updatedAt = new Date().toISOString();
+      const envelope: StoredCloudEnvelope = {
+        schemaVersion: payload.schemaVersion,
+        updatedAt,
+        snapshot: merged,
+      };
+      await writeEnvelopeToR2(backend, envelope);
+
+      return jsonReply({
+        ok: true,
+        mode: "delta",
+        syncedAt: updatedAt,
+        updatedAt,
+        changedKeys: payload.delta.changedKeys,
+        counts: summarizeSnapshotCounts(merged),
+      });
+    }
+
     // action === "push"
     if (!payload.force && payload.expectedUpdatedAt !== undefined) {
       const current = await readEnvelopeFromR2(backend);
@@ -582,6 +636,7 @@ export async function handleR2SyncRequest(
 
     return jsonReply({
       ok: true,
+      mode: "full",
       syncedAt: updatedAt,
       updatedAt,
       counts: summarizeSnapshotCounts(payload.snapshot),

@@ -1,7 +1,18 @@
 import { z } from "zod";
-import { isAllowedOrigin, readEnv } from "./api-guard";
+import {
+  createBoundedRateLimiter,
+  getClientIp,
+  isAllowedOrigin,
+  readEnv,
+  readTextWithinLimit,
+} from "./api-guard";
 
+const MAX_BODY_BYTES = 16_000;
 const MAX_FILE_BYTES = 250 * 1024 * 1024;
+const r2RateLimiter = createBoundedRateLimiter({
+  windowMs: 60_000,
+  maxRequests: 120,
+});
 const DEFAULT_URL_TTL = 300;
 const MULTIPART_PART_SIZE = 16 * 1024 * 1024;
 const MULTIPART_MIN_FILE_SIZE = 64 * 1024 * 1024;
@@ -111,13 +122,18 @@ function getR2Config(env?: Env): R2Config | null {
   }
 }
 
-function json(body: unknown, status = 200): Response {
+function json(
+  body: unknown,
+  status = 200,
+  extraHeaders?: Record<string, string>,
+): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",
       "cache-control": "no-store",
       "x-content-type-options": "nosniff",
+      ...extraHeaders,
     },
   });
 }
@@ -268,12 +284,25 @@ export async function handleR2Request(request: Request, env?: unknown): Promise<
       ),
     });
   }
-  if (request.method !== "POST") return json({ ok: false, error: "Method not allowed" }, 405);
+  if (request.method !== "POST") return json({ ok: false, error: "Method not allowed" }, 405, { Allow: "GET, POST" });
+  const retryAfter = r2RateLimiter.check(getClientIp(request));
+  if (retryAfter !== null) {
+    return json(
+      { ok: false, error: "Too many storage requests. Try again shortly." },
+      429,
+      { "retry-after": String(retryAfter) },
+    );
+  }
   if (!cfg) return json({ ok: false, configured: false, error: "Cloudflare R2 is not configured on this server." }, 503);
 
-  const length = Number(request.headers.get("content-length") || 0);
-  if (length > 12_000) return json({ ok: false, error: "Request body is too large." }, 413);
-  const body = await request.json().catch(() => null);
+  const rawText = await readTextWithinLimit(request, MAX_BODY_BYTES).catch(() => null);
+  if (rawText === null) return json({ ok: false, error: "Request body is too large." }, 413);
+  let body: unknown = null;
+  try {
+    body = JSON.parse(rawText);
+  } catch {
+    body = null;
+  }
   const parsed = requestSchema.safeParse(body);
   if (!parsed.success) return json({ ok: false, error: "Invalid R2 request." }, 400);
 
@@ -450,4 +479,8 @@ export async function createR2SignedReadUrl(env: unknown, objectKey: string, exp
 export function getR2ConfigurationStatus(env?: unknown): { configured: boolean; provider: "cloudflare-r2" } {
   const envObj = env && typeof env === "object" ? env as Env : undefined;
   return { configured: Boolean(getR2Config(envObj)), provider: "cloudflare-r2" };
+}
+
+export function resetR2RateLimitsForTest() {
+  r2RateLimiter.reset();
 }

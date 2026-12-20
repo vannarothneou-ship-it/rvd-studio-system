@@ -1,5 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { Command } from "cmdk";
+import { AnimatePresence, m, useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -61,6 +62,40 @@ export function CommandPalette({
   onOpenChange: (next: boolean) => void;
   isStudioContext?: boolean;
 }) {
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        onOpenChange(!open);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onOpenChange]);
+
+  return (
+    <Portal lockScroll={open}>
+      <AnimatePresence>
+        {open ? (
+          <CommandPaletteDialog
+            key="command-palette-dialog"
+            onOpenChange={onOpenChange}
+            isStudioContext={isStudioContext}
+          />
+        ) : null}
+      </AnimatePresence>
+    </Portal>
+  );
+}
+
+function CommandPaletteDialog({
+  onOpenChange,
+  isStudioContext = false,
+}: {
+  onOpenChange: (next: boolean) => void;
+  isStudioContext?: boolean;
+}) {
+  const reduced = useReducedMotion();
   const db = useDB((d) => d);
   const navigate = useNavigate();
   const { openScanner } = useReceiptScanner();
@@ -80,30 +115,7 @@ export function CommandPalette({
   const [aiError, setAiError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
-  useOverlayFocus(open, () => onOpenChange(false), dialogRef);
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        onOpenChange(!open);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onOpenChange]);
-
-  useEffect(() => {
-    if (!open) {
-      setQuery("");
-      setGeminiProposal(null);
-      setProposalOverride(null);
-      setGeminiAsk(null);
-      setAiError(null);
-      return;
-    }
-
-  }, [open]);
+  useOverlayFocus(true, () => onOpenChange(false), dialogRef);
 
   const localProposal = useMemo(
     () =>
@@ -115,11 +127,11 @@ export function CommandPalette({
 
   const localAsk = useMemo(() => {
     const q = debouncedQuery.trim();
-    if (!open || activeProposal || q.length < 3) {
+    if (activeProposal || q.length < 3) {
       return null;
     }
     return askDataLocal(db, q);
-  }, [open, activeProposal, debouncedQuery, db]);
+  }, [activeProposal, debouncedQuery, db]);
 
   const activeAsk = geminiAsk ?? localAsk;
 
@@ -426,23 +438,32 @@ export function CommandPalette({
     );
   }, [debouncedQuery, quickActions]);
 
-  if (!open) return null;
-
   return (
-    <Portal>
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Quick Command Bar"
-        className="no-print fixed inset-0 z-50 flex items-start justify-center bg-black/55 px-3 pt-[max(1rem,env(safe-area-inset-top))] backdrop-blur-sm sm:pt-[min(5rem,8dvh)]"
-        onClick={() => onOpenChange(false)}
+    <m.div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Quick Command Bar"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={reduced ? { duration: 0.01 } : { duration: 0.16, ease: "easeOut" }}
+      className="no-print fixed inset-0 z-50 flex items-start justify-center bg-black/55 px-3 pt-[max(1rem,env(safe-area-inset-top))] backdrop-blur-sm sm:pt-[min(5rem,8dvh)]"
+      onClick={() => onOpenChange(false)}
+    >
+      <m.div
+        ref={dialogRef}
+        tabIndex={-1}
+        initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.98, y: -6 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.98, y: -4 }}
+        transition={
+          reduced
+            ? { duration: 0.01 }
+            : { duration: 0.18, ease: [0.22, 1, 0.36, 1] }
+        }
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-xl overflow-hidden rounded-2xl border border-[var(--glass-border)] bg-popover text-popover-foreground shadow-[0_24px_64px_-16px_oklch(0_0_0/70%)]"
       >
-        <div
-          ref={dialogRef}
-          tabIndex={-1}
-          onClick={(e) => e.stopPropagation()}
-          className="w-full max-w-xl overflow-hidden rounded-2xl border border-[var(--glass-border)] bg-popover text-popover-foreground shadow-[0_24px_64px_-16px_oklch(0_0_0/70%)]"
-        >
           <Command shouldFilter={false} loop className="flex flex-col">
             {/* Command Input Header */}
             <div className="flex items-center gap-2.5 border-b border-border/70 px-3.5 py-2.5 transition-colors focus-within:border-primary/45 focus-within:bg-card/40">
@@ -693,8 +714,7 @@ export function CommandPalette({
               </Command.Empty>
             </Command.List>
           </Command>
-        </div>
-      </div>
-    </Portal>
+      </m.div>
+    </m.div>
   );
 }

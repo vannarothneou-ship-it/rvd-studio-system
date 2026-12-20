@@ -330,4 +330,150 @@ describe("handleR2SyncRequest", () => {
     expect(r1.updatedAt).toBe("1970-01-01T00:00:00.000Z");
     expect(r2.updatedAt).toBe(r1.updatedAt);
   });
+
+  it("supports incremental delta updates, 404 needsFullPush on empty cloud, and 409 conflicts", async () => {
+    const store = new Map<string, string>();
+    const envWithKv = {
+      OWNER_API_TOKEN: "kv-secret",
+      STUDIO_SYNC_KV: {
+        async get(key: string) {
+          return store.get(key) ?? null;
+        },
+        async put(key: string, value: string) {
+          store.set(key, value);
+        },
+      },
+    };
+    const authHeaders = {
+      origin: APP,
+      "content-type": "application/json",
+      authorization: "Bearer kv-secret",
+    };
+
+    // 1. Delta on empty store returns 404 with needsFullPush: true
+    const emptyDeltaRes = await handleR2SyncRequest(
+      new Request(`${APP}/api/cloud-sync`, {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({
+          action: "delta",
+          schemaVersion: 5,
+          expectedUpdatedAt: "2026-12-19T00:00:00.000Z",
+          delta: {
+            entries: {
+              clients: { kind: "records", upserts: [{ id: "c1" }], deletes: [] },
+            },
+            changedKeys: ["clients"],
+          },
+        }),
+      }),
+      envWithKv,
+    );
+    expect(emptyDeltaRes.status).toBe(404);
+    const emptyDeltaData = (await emptyDeltaRes.json()) as {
+      needsFullPush: boolean;
+    };
+    expect(emptyDeltaData.needsFullPush).toBe(true);
+
+    // 2. Seed initial full snapshot
+    const pushRes = await handleR2SyncRequest(
+      new Request(`${APP}/api/cloud-sync`, {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({
+          action: "push",
+          schemaVersion: 5,
+          expectedUpdatedAt: null,
+          snapshot: {
+            clients: [
+              { id: "c1", name: "Alpha" },
+              { id: "c2", name: "Beta" },
+            ],
+            projects: [{ id: "p1", name: "Brand" }],
+          },
+        }),
+      }),
+      envWithKv,
+    );
+    const pushed = (await pushRes.json()) as { updatedAt: string; mode: string };
+    expect(pushRes.status).toBe(200);
+    expect(pushed.mode).toBe("full");
+
+    // 3. Stale delta returns 409 conflict
+    const staleDeltaRes = await handleR2SyncRequest(
+      new Request(`${APP}/api/cloud-sync`, {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({
+          action: "delta",
+          schemaVersion: 5,
+          expectedUpdatedAt: "2020-01-01T00:00:00.000Z",
+          delta: {
+            entries: {
+              clients: { kind: "records", upserts: [], deletes: ["c1"] },
+            },
+            changedKeys: ["clients"],
+          },
+        }),
+      }),
+      envWithKv,
+    );
+    expect(staleDeltaRes.status).toBe(409);
+
+    // 4. Valid delta merges upsert + delete while keeping untouched collections
+    const deltaRes = await handleR2SyncRequest(
+      new Request(`${APP}/api/cloud-sync`, {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({
+          action: "delta",
+          schemaVersion: 5,
+          expectedUpdatedAt: pushed.updatedAt,
+          delta: {
+            entries: {
+              clients: {
+                kind: "records",
+                upserts: [{ id: "c1", name: "Alpha Edited" }, { id: "c3", name: "Gamma" }],
+                deletes: ["c2"],
+              },
+            },
+            changedKeys: ["clients"],
+          },
+        }),
+      }),
+      envWithKv,
+    );
+    expect(deltaRes.status).toBe(200);
+    const deltaJson = (await deltaRes.json()) as {
+      ok: boolean;
+      mode: string;
+      changedKeys: string[];
+      counts: { clients: number; projects: number };
+    };
+    expect(deltaJson.ok).toBe(true);
+    expect(deltaJson.mode).toBe("delta");
+    expect(deltaJson.changedKeys).toEqual(["clients"]);
+    expect(deltaJson.counts).toEqual({ clients: 2, projects: 1 });
+
+    // 5. Pull confirms merged snapshot
+    const pullRes = await handleR2SyncRequest(
+      new Request(`${APP}/api/cloud-sync`, {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({ action: "pull" }),
+      }),
+      envWithKv,
+    );
+    const pulled = (await pullRes.json()) as {
+      snapshot: {
+        clients: Array<{ id: string; name: string }>;
+        projects: Array<{ id: string; name: string }>;
+      };
+    };
+    expect(pulled.snapshot.clients).toEqual([
+      { id: "c1", name: "Alpha Edited" },
+      { id: "c3", name: "Gamma" },
+    ]);
+    expect(pulled.snapshot.projects).toEqual([{ id: "p1", name: "Brand" }]);
+  });
 });

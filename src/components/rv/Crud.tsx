@@ -147,7 +147,7 @@ export function EditModal<T extends { id: string }>({
                         type="button"
                         onClick={() => set(f.k, o.value)}
                         className={cn(
-                          "inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-left text-xs font-medium transition-all",
+                          "inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-left text-xs font-medium transition-[transform,background-color,border-color,color,opacity]",
                           active
                             ? "border-primary bg-primary text-primary-foreground shadow-sm"
                             : "border-border bg-muted/45 text-muted-foreground hover:border-primary/45 hover:text-foreground",

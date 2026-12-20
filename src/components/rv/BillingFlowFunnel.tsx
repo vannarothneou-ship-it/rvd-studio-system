@@ -174,7 +174,7 @@ export function BillingFlowFunnel({
                 <div className="my-3 flex h-16 items-end">
                   <div
                     className={cn(
-                      "relative flex w-full items-center justify-center rounded-lg border transition-all duration-200",
+                      "relative flex w-full items-center justify-center rounded-lg border transition-[transform,background-color,border-color,color,opacity] duration-200",
                       isFinal
                         ? "border-positive bg-positive text-white shadow-xs"
                         : "border-primary/25 bg-blue-tint text-foreground",

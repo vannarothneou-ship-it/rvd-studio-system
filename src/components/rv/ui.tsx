@@ -292,15 +292,22 @@ let savedBodyOverflow = "";
 /**
  * Renders children into <body> so `position: fixed` overlays always cover the
  * whole viewport (an ancestor with backdrop-filter/transform otherwise traps
- * them inside its own box), and locks page scroll while mounted.
+ * them inside its own box), and reference-counts page scroll locking while
+ * `lockScroll` is active.
  */
-export function Portal({ children }: { children: ReactNode }) {
+export function Portal({
+  children,
+  lockScroll = true,
+}: {
+  children: ReactNode;
+  lockScroll?: boolean;
+}) {
   const [mounted, setMounted] = useState(false);
   useEffect(() => {
     setMounted(true);
   }, []);
   useEffect(() => {
-    if (!mounted) return;
+    if (!mounted || !lockScroll) return;
     const body = document.body;
     if (portalLockCount === 0) {
       savedBodyOverflow = body.style.overflow;
@@ -313,7 +320,7 @@ export function Portal({ children }: { children: ReactNode }) {
         body.style.overflow = savedBodyOverflow;
       }
     };
-  }, [mounted]);
+  }, [mounted, lockScroll]);
   return mounted ? createPortal(children, document.body) : null;
 }
 
@@ -331,95 +338,66 @@ export function Modal({
   wide?: boolean;
 }) {
   const titleId = useId();
+  const reduced = useReducedMotion();
   const dialogRef = useRef<HTMLDivElement>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-  useEffect(() => {
-    if (!open) return;
-    const previouslyFocused = document.activeElement instanceof HTMLElement
-      ? document.activeElement
-      : null;
-    const focusableSelector =
-      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-    const frame = requestAnimationFrame(() => {
-      const dialog = dialogRef.current;
-      const focusable = dialog?.querySelector<HTMLElement>(focusableSelector);
-      (focusable ?? dialog)?.focus();
-    });
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onCloseRef.current();
-        return;
-      }
-      if (event.key !== "Tab") return;
-      const dialog = dialogRef.current;
-      if (!dialog) return;
-      const focusable = Array.from(
-        dialog.querySelectorAll<HTMLElement>(focusableSelector),
-      ).filter((element) => element.getClientRects().length > 0);
-      if (focusable.length === 0) {
-        event.preventDefault();
-        dialog.focus();
-        return;
-      }
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (!first || !last) {
-        event.preventDefault();
-        dialog.focus();
-        return;
-      }
-      if (event.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && (document.activeElement === last || !dialog.contains(document.activeElement))) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      cancelAnimationFrame(frame);
-      window.removeEventListener("keydown", handleKeyDown);
-      previouslyFocused?.focus();
-    };
-  }, [open]);
-  if (!open) return null;
-  const overlay = (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/65 p-0 backdrop-blur-sm animate-in fade-in sm:items-center sm:p-4"
-      onClick={onClose}
-    >
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        tabIndex={-1}
-        onClick={(e) => e.stopPropagation()}
-        className={cn(
-          "max-h-[92dvh] w-full overflow-y-auto rounded-t-2xl border border-border bg-popover p-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl animate-in slide-in-from-bottom-8 sm:rounded-2xl sm:p-6",
-          wide ? "sm:max-w-3xl" : "sm:max-w-lg",
+  useOverlayFocus(open, onClose, dialogRef);
+
+  return (
+    <Portal lockScroll={open}>
+      <AnimatePresence>
+        {open && (
+          <div className="fixed inset-0 z-50 flex items-end justify-center p-0 sm:items-center sm:p-4">
+            <m.button
+              type="button"
+              aria-label={`Close ${title}`}
+              onClick={onClose}
+              initial={reduced ? false : { opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: reduced ? 0 : MOTION_DURATIONS.fastSec }}
+              className="fixed inset-0 bg-black/65 backdrop-blur-xs"
+            />
+            <m.div
+              ref={dialogRef}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby={titleId}
+              tabIndex={-1}
+              onClick={(e) => e.stopPropagation()}
+              initial={reduced ? false : { opacity: 0, y: 16, scale: 0.985 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={
+                reduced ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.985 }
+              }
+              transition={reduced ? { duration: 0.01 } : MOTION_SPRINGS.snappy}
+              className={cn(
+                "relative z-10 max-h-[92dvh] w-full overflow-y-auto rounded-t-2xl border border-border bg-popover p-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-[var(--shadow-overlay)] sm:rounded-2xl sm:p-6",
+                wide ? "sm:max-w-3xl" : "sm:max-w-lg",
+              )}
+            >
+              <div className="mb-4 flex items-center justify-between gap-2 border-b border-border pb-3">
+                <h2
+                  id={titleId}
+                  className="font-display text-base font-semibold tracking-[-0.015em] sm:text-lg"
+                >
+                  {title}
+                </h2>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="grid h-10 w-10 place-items-center rounded-lg bg-surface-sunken text-muted-foreground transition-colors hover:text-foreground sm:h-9 sm:w-9"
+                  aria-label="Close"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              {children}
+            </m.div>
+          </div>
         )}
-      >
-        <div className="mb-4 flex items-center justify-between gap-2 border-b border-border pb-3">
-          <h2 id={titleId} className="font-display text-base font-semibold tracking-[-0.015em] sm:text-lg">
-            {title}
-          </h2>
-          <button
-            onClick={onClose}
-            className="grid h-10 w-10 place-items-center rounded-lg bg-surface-sunken text-muted-foreground transition-colors hover:text-foreground sm:h-9 sm:w-9"
-            aria-label="Close"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-        {children}
-      </div>
-    </div>
+      </AnimatePresence>
+    </Portal>
   );
-  return <Portal>{overlay}</Portal>;
 }
 
 export function useOverlayFocus(
@@ -500,7 +478,7 @@ export function BottomSheet({
   useOverlayFocus(open, onClose, dialogRef);
 
   return (
-    <Portal>
+    <Portal lockScroll={open}>
       <AnimatePresence>
         {open && (
           <div
@@ -601,7 +579,7 @@ export function SlideDrawer({
   const xOffset = side === "left" ? -32 : 32;
 
   return (
-    <Portal>
+    <Portal lockScroll={open}>
       <AnimatePresence>
         {open && (
           <div

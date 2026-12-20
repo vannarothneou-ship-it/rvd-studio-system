@@ -47,6 +47,10 @@ import { StaggerItem, StaggerList } from "@/components/rv/MotionPrimitives";
 import { SkeletonCard } from "@/components/rv/Skeletons";
 import { TodayFocusCard } from "@/components/rv/TodayFocusCard";
 import {
+  WorkflowComponentBoundary,
+  WorkflowRouteError,
+} from "@/components/rv/WorkflowErrorBoundary";
+import {
   CHART_LENS_OPTIONS,
   ChartModeCycleButton,
   type ChartLens,
@@ -199,6 +203,7 @@ export const Route = createFileRoute("/")({
     ],
   }),
   component: CommandDashboard,
+  errorComponent: WorkflowRouteError,
 });
 
 const CASH_RANGES: { id: CashRange; label: string }[] = [
@@ -311,14 +316,7 @@ function CommandDashboard() {
         cashLens === "method" ? "method" : "category",
         "spending",
       ),
-    [
-      db.expenses,
-      db.personalIncome,
-      db.settings.khrRate,
-      cashRange,
-      month,
-      cashLens,
-    ],
+    [db, cashRange, month, cashLens],
   );
 
   const projectNames = useMemo(() => {
@@ -1462,23 +1460,25 @@ function CommandDashboard() {
             title: "Money Flow River",
             defaultSpan: 12,
             render: () => (
-              <Suspense
-                fallback={<SkeletonCard lines={4} className="h-[320px]" />}
-              >
-                <LazyMoneyFlowSankeyCard
-                  db={db}
-                  accountScope="all"
-                  anchorMonth={month}
-                  hideBalances={hideBalances}
-                  onSelectCategory={(account, category) =>
-                    setInspectedCategory({ account, category })
-                  }
-                  onQuickLog={(kind) =>
-                    kind === "income" ? openNewIncome() : openNewExpense()
-                  }
-                  layoutIdPrefix="dash-money-flow"
-                />
-              </Suspense>
+              <WorkflowComponentBoundary name="dashboard_money_flow">
+                <Suspense
+                  fallback={<SkeletonCard lines={4} className="h-[320px]" />}
+                >
+                  <LazyMoneyFlowSankeyCard
+                    db={db}
+                    accountScope="all"
+                    anchorMonth={month}
+                    hideBalances={hideBalances}
+                    onSelectCategory={(account, category) =>
+                      setInspectedCategory({ account, category })
+                    }
+                    onQuickLog={(kind) =>
+                      kind === "income" ? openNewIncome() : openNewExpense()
+                    }
+                    layoutIdPrefix="dash-money-flow"
+                  />
+                </Suspense>
+              </WorkflowComponentBoundary>
             ),
           },
           {
@@ -1669,11 +1669,13 @@ function CommandDashboard() {
             title: "Schedule & Holidays Calendar",
             defaultSpan: 12,
             render: () => (
-              <Suspense
-                fallback={<SkeletonCard lines={5} className="h-[360px]" />}
-              >
-                <LazyDashboardCalendarCard db={db} />
-              </Suspense>
+              <WorkflowComponentBoundary name="dashboard_calendar">
+                <Suspense
+                  fallback={<SkeletonCard lines={5} className="h-[360px]" />}
+                >
+                  <LazyDashboardCalendarCard db={db} />
+                </Suspense>
+              </WorkflowComponentBoundary>
             ),
           },
           ...(showcaseWithMedia.length > 0

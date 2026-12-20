@@ -1,5 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
+import { WorkflowRouteError } from "@/components/rv/WorkflowErrorBoundary";
 import { useUIStore } from "@/lib/ui-store";
 
 export const Route = createFileRoute("/studio")({
@@ -7,6 +8,7 @@ export const Route = createFileRoute("/studio")({
     meta: [{ title: "Studio · RothVan Studio" }],
   }),
   component: StudioRedirectPage,
+  errorComponent: WorkflowRouteError,
 });
 
 function StudioRedirectPage() {

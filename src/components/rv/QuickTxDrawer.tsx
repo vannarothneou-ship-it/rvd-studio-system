@@ -242,7 +242,7 @@ export function QuickExpenseDrawer({
                     setDraft({ ...draft, currency: cur as Currency })
                   }
                   className={cn(
-                    "font-num min-h-[36px] rounded-lg px-3.5 text-xs font-semibold transition-all duration-150 active:scale-95",
+                    "font-num min-h-[36px] rounded-lg px-3.5 text-xs font-semibold transition-[transform,background-color,border-color,color,opacity] duration-150 active:scale-95",
                     draft.currency === cur
                       ? "bg-primary text-primary-foreground shadow-xs"
                       : "text-muted-foreground hover:text-foreground",
@@ -283,7 +283,7 @@ export function QuickExpenseDrawer({
                   setAmtText(String(p));
                   setDraft({ ...draft, amount: p });
                 }}
-                className="font-num min-h-[38px] shrink-0 rounded-lg border border-border/80 bg-background/60 px-3.5 text-xs font-semibold text-muted-foreground transition-all hover:border-primary/50 hover:text-foreground active:scale-95"
+                className="font-num min-h-[38px] shrink-0 rounded-lg border border-border/80 bg-background/60 px-3.5 text-xs font-semibold text-muted-foreground transition-[transform,background-color,border-color,color,opacity] hover:border-primary/50 hover:text-foreground active:scale-95"
               >
                 {draft.currency === "KHR"
                   ? `${Math.round(p / 1000)}k`
@@ -305,7 +305,7 @@ export function QuickExpenseDrawer({
                   type="button"
                   onClick={() => setDraft({ ...draft, vendor: m })}
                   className={cn(
-                    "inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-all duration-150 active:scale-95",
+                    "inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-[transform,background-color,border-color,color,opacity] duration-150 active:scale-95",
                     active
                       ? "bg-primary text-primary-foreground shadow-xs"
                       : "text-muted-foreground hover:text-foreground",
@@ -351,7 +351,7 @@ export function QuickExpenseDrawer({
                     })
                   }
                   className={cn(
-                    "flex min-h-[66px] flex-col items-center justify-center gap-1.5 rounded-2xl border px-2.5 py-2.5 text-center transition-all duration-150 active:scale-95",
+                    "flex min-h-[66px] flex-col items-center justify-center gap-1.5 rounded-2xl border px-2.5 py-2.5 text-center transition-[transform,background-color,border-color,color,opacity] duration-150 active:scale-95",
                     active
                       ? "border-primary bg-primary/18 text-primary ring-1 ring-primary/40"
                       : "border-border bg-muted/35 text-muted-foreground hover:border-primary/35 hover:text-foreground",
@@ -513,13 +513,13 @@ export function QuickExpenseDrawer({
             <button
               type="button"
               onClick={onClose}
-              className="inline-flex h-12 items-center justify-center rounded-2xl border border-border bg-secondary text-sm font-bold text-foreground transition-all active:scale-95"
+              className="inline-flex h-12 items-center justify-center rounded-2xl border border-border bg-secondary text-sm font-bold text-foreground transition-[transform,background-color,border-color,color,opacity] active:scale-95"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="inline-flex h-12 items-center justify-center gap-1.5 rounded-2xl bg-primary text-sm font-bold text-primary-foreground shadow-[0_8px_22px_-8px_var(--primary)] transition-all active:scale-95"
+              className="inline-flex h-12 items-center justify-center gap-1.5 rounded-2xl bg-primary text-sm font-bold text-primary-foreground shadow-[0_8px_22px_-8px_var(--primary)] transition-[transform,background-color,border-color,color,opacity] active:scale-95"
             >
               <Check className="h-4.5 w-4.5" />
               Save Expense
@@ -683,7 +683,7 @@ export function QuickIncomeDrawer({
                     setDraft({ ...draft, currency: cur as Currency })
                   }
                   className={cn(
-                    "font-num min-h-[36px] rounded-lg px-3.5 text-xs font-semibold transition-all duration-150 active:scale-95",
+                    "font-num min-h-[36px] rounded-lg px-3.5 text-xs font-semibold transition-[transform,background-color,border-color,color,opacity] duration-150 active:scale-95",
                     draft.currency === cur
                       ? "bg-positive text-primary-foreground shadow-xs"
                       : "text-muted-foreground hover:text-foreground",
@@ -723,7 +723,7 @@ export function QuickIncomeDrawer({
                   setAmtText(String(p));
                   setDraft({ ...draft, amount: p });
                 }}
-                className="font-num min-h-[38px] shrink-0 rounded-lg border border-border/80 bg-background/60 px-3.5 text-xs font-semibold text-muted-foreground transition-all hover:border-positive/50 hover:text-foreground active:scale-95"
+                className="font-num min-h-[38px] shrink-0 rounded-lg border border-border/80 bg-background/60 px-3.5 text-xs font-semibold text-muted-foreground transition-[transform,background-color,border-color,color,opacity] hover:border-positive/50 hover:text-foreground active:scale-95"
               >
                 {draft.currency === "KHR"
                   ? `${Math.round(p / 1000)}k`
@@ -745,7 +745,7 @@ export function QuickIncomeDrawer({
                   type="button"
                   onClick={() => setDraft({ ...draft, accountMethod: m })}
                   className={cn(
-                    "inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-all duration-150 active:scale-95",
+                    "inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-[transform,background-color,border-color,color,opacity] duration-150 active:scale-95",
                     active
                       ? "bg-positive text-primary-foreground shadow-xs"
                       : "text-muted-foreground hover:text-foreground",
@@ -782,7 +782,7 @@ export function QuickIncomeDrawer({
                   type="button"
                   onClick={() => setDraft({ ...draft, source: src })}
                   className={cn(
-                    "flex min-h-[66px] flex-col items-center justify-center gap-1.5 rounded-2xl border px-2.5 py-2.5 text-center transition-all duration-150 active:scale-95",
+                    "flex min-h-[66px] flex-col items-center justify-center gap-1.5 rounded-2xl border px-2.5 py-2.5 text-center transition-[transform,background-color,border-color,color,opacity] duration-150 active:scale-95",
                     active
                       ? "border-positive bg-positive/18 text-positive ring-1 ring-positive/40"
                       : "border-border bg-muted/35 text-muted-foreground hover:border-positive/35 hover:text-foreground",
@@ -852,13 +852,13 @@ export function QuickIncomeDrawer({
             <button
               type="button"
               onClick={onClose}
-              className="inline-flex h-12 items-center justify-center rounded-2xl border border-border bg-secondary text-sm font-bold text-foreground transition-all active:scale-95"
+              className="inline-flex h-12 items-center justify-center rounded-2xl border border-border bg-secondary text-sm font-bold text-foreground transition-[transform,background-color,border-color,color,opacity] active:scale-95"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="inline-flex h-12 items-center justify-center gap-1.5 rounded-2xl bg-positive text-sm font-bold text-primary-foreground shadow-[0_8px_22px_-8px_var(--positive)] transition-all active:scale-95"
+              className="inline-flex h-12 items-center justify-center gap-1.5 rounded-2xl bg-positive text-sm font-bold text-primary-foreground shadow-[0_8px_22px_-8px_var(--positive)] transition-[transform,background-color,border-color,color,opacity] active:scale-95"
             >
               <Check className="h-4.5 w-4.5" />
               Save Income
@@ -958,7 +958,7 @@ export function QuickStudioIncomeDrawer({
                     setDraft({ ...draft, currency: cur as Currency })
                   }
                   className={cn(
-                    "font-num min-h-[36px] rounded-lg px-3.5 text-xs font-semibold transition-all duration-150 active:scale-95",
+                    "font-num min-h-[36px] rounded-lg px-3.5 text-xs font-semibold transition-[transform,background-color,border-color,color,opacity] duration-150 active:scale-95",
                     draft.currency === cur
                       ? "bg-positive text-primary-foreground shadow-xs"
                       : "text-muted-foreground hover:text-foreground",
@@ -998,7 +998,7 @@ export function QuickStudioIncomeDrawer({
                   setAmtText(String(p));
                   setDraft({ ...draft, amount: p });
                 }}
-                className="font-num min-h-[38px] shrink-0 rounded-lg border border-border/80 bg-background/60 px-3.5 text-xs font-semibold text-muted-foreground transition-all hover:border-positive/50 hover:text-foreground active:scale-95"
+                className="font-num min-h-[38px] shrink-0 rounded-lg border border-border/80 bg-background/60 px-3.5 text-xs font-semibold text-muted-foreground transition-[transform,background-color,border-color,color,opacity] hover:border-positive/50 hover:text-foreground active:scale-95"
               >
                 {draft.currency === "KHR"
                   ? `${Math.round(p / 1000)}k`
@@ -1024,7 +1024,7 @@ export function QuickStudioIncomeDrawer({
                       setDraft({ ...draft, accountMethod: m, method: m })
                     }
                     className={cn(
-                      "inline-flex min-h-[38px] items-center justify-center rounded-xl px-2 text-xs font-semibold transition-all active:scale-95",
+                      "inline-flex min-h-[38px] items-center justify-center rounded-xl px-2 text-xs font-semibold transition-[transform,background-color,border-color,color,opacity] active:scale-95",
                       active
                         ? "bg-positive text-primary-foreground shadow-xs"
                         : "text-muted-foreground hover:text-foreground",
@@ -1063,7 +1063,7 @@ export function QuickStudioIncomeDrawer({
                   type="button"
                   onClick={() => setDraft({ ...draft, source: src })}
                   className={cn(
-                    "flex min-h-[48px] items-center justify-center rounded-2xl border px-2 py-2 text-center text-xs font-semibold transition-all active:scale-95",
+                    "flex min-h-[48px] items-center justify-center rounded-2xl border px-2 py-2 text-center text-xs font-semibold transition-[transform,background-color,border-color,color,opacity] active:scale-95",
                     active
                       ? "border-positive bg-positive/18 text-positive ring-1 ring-positive/40"
                       : "border-border bg-muted/35 text-muted-foreground hover:border-positive/35 hover:text-foreground",
@@ -1097,13 +1097,13 @@ export function QuickStudioIncomeDrawer({
             <button
               type="button"
               onClick={onClose}
-              className="inline-flex h-12 items-center justify-center rounded-2xl border border-border bg-secondary text-sm font-bold text-foreground transition-all active:scale-95"
+              className="inline-flex h-12 items-center justify-center rounded-2xl border border-border bg-secondary text-sm font-bold text-foreground transition-[transform,background-color,border-color,color,opacity] active:scale-95"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="inline-flex h-12 items-center justify-center gap-1.5 rounded-2xl bg-positive text-sm font-bold text-primary-foreground shadow-[0_8px_22px_-8px_var(--positive)] transition-all active:scale-95"
+              className="inline-flex h-12 items-center justify-center gap-1.5 rounded-2xl bg-positive text-sm font-bold text-primary-foreground shadow-[0_8px_22px_-8px_var(--positive)] transition-[transform,background-color,border-color,color,opacity] active:scale-95"
             >
               <Check className="h-4.5 w-4.5" />
               Save Studio Income
