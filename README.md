@@ -2,12 +2,12 @@
 
 Personal and studio operations ledger for **RothVan Design** (Phnom Penh, Cambodia). Manages clients, services, quotations, design agreements, invoices (including KHQR & print/PDF), delivery notes, project schedules, full-time design work tasks, personal & studio dual-currency (USD + zero-decimal KHR) cash flow, unified calendar & `.ics` sync, AI quick-add/briefing, and Scanner v2 receipt OCR.
 
-**Production URL:** `https://rvd-studio-system.vercel.app/`
+**Primary Hosting:** Cloudflare Workers (`wrangler.jsonc` -> `rothvan-studio`) with `STUDIO_SYNC_KV` / R2 auto-sync (`/api/cloud-sync`). *(Legacy Vercel endpoint stubs remain in `api/` only for backwards compatibility.)*
 
 ## Tech Stack
 
-- **Framework:** React 19, TypeScript (strict), TanStack Start + TanStack Router (file-based routing), Vite 8 + Nitro
-- **Storage & State:** Dexie v2 (IndexedDB + offline `syncQueue`) + Zod validation + versioned schema migrations (`src/lib/db.ts`, `schemas.ts`, `migration.ts`, `repository.ts`), Supabase (Auth, Postgres with RLS, private Storage behind `/api/supabase` + `supabase-adapter.ts`), IndexedDB binary attachments (`media-store.ts`), TanStack Query (`ledger-queries.ts`), Zustand (`ui-store.ts`)
+- **Framework:** React 19, TypeScript (strict), TanStack Start + TanStack Router (file-based routing), Vite 8 + Nitro (Cloudflare target)
+- **Storage & State:** Dexie v2 (IndexedDB + offline `syncQueue`) + Zod validation + versioned schema migrations (`src/lib/db.ts`, `schemas.ts`, `migration.ts`, `repository.ts`), **Cloudflare KV / R2 zero-click auto-sync (`/api/cloud-sync` + `r2-sync-adapter.ts`)**, optional legacy Supabase fallback (`/api/supabase` + `supabase-adapter.ts`), IndexedDB binary attachments (`media-store.ts`), TanStack Query (`ledger-queries.ts`), Zustand (`ui-store.ts`)
 - **Styling & Motion:** Tailwind CSS v4 (`@import "tailwindcss";`, Noto Sans Khmer, safe-area mobile viewport support), Motion (`LazyMotion` + `prefers-reduced-motion`), Sonner Undo toasts
 - **Visualizations & Interaction:** Lazy-loaded D3 charts (`D3Primitives`, `D3MoneyFlowChart`, `MoneyFlowSankey`), FullCalendar, `@dnd-kit`, Bakong KHQR payload generation (`khqr.ts`)
 - **OCR & AI:**
@@ -34,44 +34,40 @@ See `.env.example` for exact defaults. All secrets stay server-side (never prefi
 
 | Variable                    | Required           | Used In                                                                 | Purpose                                                                                                                                        |
 | --------------------------- | ------------------ | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GEMINI_API_KEY`            | Yes (for cloud AI) | `api/scan-receipt.ts`, `api/ai.ts`, `src/ai/server.ts`, `src/server.ts` | Server-side Gemini Vision receipt OCR and `/api/ai` assistant (`GOOGLE_GENERATIVE_AI_API_KEY` also accepted). Offline OCR/NL works without it. |
-| `APP_URL`                   | Recommended        | `src/lib/receipt-scanner.ts`, `api/ai.ts`, `api/supabase.ts`            | Canonical deployment origin allowed by API origin/CORS checks.                                                                                 |
-| `SCAN_API_TOKEN`            | Optional           | `src/lib/receipt-scanner.ts`, `api/scan-receipt.ts`                     | Shared `x-scan-token` / Bearer secret to restrict `POST /api/scan-receipt`.                                                                    |
-| `TELEGRAM_BOT_TOKEN`        | Optional           | `api/telegram-notify.ts`, `src/lib/telegram-notify.ts`                  | Telegram Bot API token for server-side due reminder/ODO alert delivery.                                                                        |
-| `TELEGRAM_CHAT_ID`          | Optional           | `api/telegram-notify.ts`, `src/lib/telegram-notify.ts`                  | Default Telegram chat/channel ID (can also be overridden in Settings).                                                                         |
-| `SUPABASE_URL`              | Optional           | `api/supabase.ts`, `src/lib/supabase-server.ts`                         | Supabase project URL for cloud auth, RLS Postgres snapshot sync, and private storage. App works 100% offline in Dexie without it.              |
-| `SUPABASE_ANON_KEY`         | Optional           | `api/supabase.ts`, `src/lib/supabase-server.ts`                         | Server-side Supabase anon key paired with verified user Bearer JWTs (`auth.uid() = user_id` RLS enforced).                                     |
-| `SUPABASE_SERVICE_ROLE_KEY` | Optional           | Server maintenance routes only                                          | Optional admin key; never exposed to browser code or used for standard user CRUD.                                                              |
-| `SUPABASE_STORAGE_BUCKET`   | Optional           | `api/supabase.ts`, `src/lib/supabase-server.ts`                         | Private Supabase Storage bucket for attachments (defaults to `rothvan-attachments`).                                                           |
+| `OWNER_API_TOKEN`           | Recommended        | `src/lib/r2-sync-server.ts`, `src/lib/api-guard.ts`                     | Shared Studio Sync Passcode protecting `/api/cloud-sync`, Telegram, Web Push, and AI endpoints.                                               |
+| `STUDIO_SYNC_KV`            | Cloudflare binding | `wrangler.jsonc`, `src/lib/r2-sync-server.ts`                           | Cloudflare Workers KV namespace binding for cross-device ledger sync.                                                                          |
+| `GEMINI_API_KEY`            | Yes (for cloud AI) | `src/ai/server.ts`, `src/lib/receipt-scanner.ts`, `src/server.ts`       | Server-side Gemini Vision receipt OCR and `/api/ai` assistant (`GOOGLE_GENERATIVE_AI_API_KEY` also accepted). Offline OCR/NL works without it. |
+| `APP_URL`                   | Recommended        | `src/lib/api-guard.ts`                                                  | Canonical deployment origin allowed by API origin/CORS checks.                                                                                 |
+| `SCAN_API_TOKEN`            | Optional           | `src/lib/receipt-scanner.ts`                                            | Optional token fallback for `POST /api/scan-receipt` (uses `OWNER_API_TOKEN` if unset).                                                       |
+| `TELEGRAM_BOT_TOKEN`        | Optional           | `src/lib/telegram-notify.ts`                                            | Telegram Bot API token for server-side due reminder/ODO alert delivery.                                                                        |
+| `TELEGRAM_CHAT_ID`          | Optional           | `src/lib/telegram-notify.ts`                                            | Default Telegram chat/channel ID (can also be overridden in Settings).                                                                         |
+| `SUPABASE_URL` / `ANON_KEY` | Optional legacy    | `src/lib/supabase-server.ts`                                            | Optional legacy Postgres/Auth cloud sync fallback if not using Cloudflare KV/R2 sync.                                                          |
 
 ## Scripts
 
 | Command             | Description                                                 |
 | ------------------- | ----------------------------------------------------------- |
 | `bun run dev`       | Start Vite dev server on `0.0.0.0:3000`                     |
-| `bun run build`     | Build production client + Nitro server output in `.output/` |
+| `bun run build`     | Build production client + Cloudflare Workers output in `.output/` |
+| `bun run deploy:cf` | Build and deploy to Cloudflare Workers (`npx wrangler deploy`) |
 | `bun run typecheck` | Run TypeScript type checking (`tsc --noEmit`)               |
 | `bun run lint`      | Run ESLint across repository                                |
 | `bun run test`      | Run Vitest unit & E2E test suite (`vitest run`)             |
 | `bun run format`    | Format codebase with Prettier                               |
 
-## Deployment (Vercel)
+## Deployment (Cloudflare Workers)
 
-1. Deployed to **Vercel** using the serverless functions under `api/` (`scan-receipt.ts`, `ai.ts`, `calendar.ics.ts`, `telegram-notify.ts`, `supabase.ts`) and static/SSR build from `bun run build`.
-2. Configure `GEMINI_API_KEY` and `APP_URL` (plus optional `SCAN_API_TOKEN`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_STORAGE_BUCKET`) in Vercel Project Environment Variables.
-3. If enabling Cloud Sync, apply `supabase/migrations/20261128_0001_rothvan_ledger.sql` in the Supabase SQL editor so all tables, RLS policies, and the `rothvan-attachments` private bucket exist.
-4. Uncompressed Tesseract language models (`eng.traineddata`, `khm.traineddata`) live in `public/tessdata/` and are served statically at `/tessdata/*` — only fetched when the user opens the Receipt Scanner (`gzip: false`).
-5. Note: `@lovable.dev/vite-tanstack-config` runs Nitro with Cloudflare as a build-time default target, which writes `.wrangler/` on `vite build`; `.wrangler/` is gitignored because production hosting is Vercel.
+1. Deployed to **Cloudflare Workers** via `wrangler.jsonc` (`name: "rothvan-studio"`) with `src/server.ts` handling all `/api/*` routes (`/api/cloud-sync`, `/api/ai`, `/api/scan-receipt`, `/api/bakong`, `/api/telegram-notify`, `/api/web-push`, `/api/calendar.ics`, etc.) and Nitro serving SSR + static assets.
+2. Bind `STUDIO_SYNC_KV` (in `wrangler.jsonc`) and set Worker secrets (`OWNER_API_TOKEN`, plus optional `GEMINI_API_KEY`, `TELEGRAM_BOT_TOKEN`, `APP_URL`) via `npx wrangler secret put <KEY>` or the Cloudflare Dashboard.
+3. Deploy updates with `bun run deploy:cf`.
+4. **Regional access (`workers.dev`):** Some mobile carriers and ISPs block or throttle `*.workers.dev` domains. Attach a **Custom Domain** under Cloudflare Dashboard → Workers & Pages → `rothvan-studio` → Settings → Domains & Routes for reliable access everywhere.
+5. Uncompressed Tesseract language models (`eng.traineddata`, `khm.traineddata`) live in `public/tessdata/` and are served statically at `/tessdata/*` — only fetched when the user opens the Receipt Scanner.
 
 ## Folder Map
 
 ```text
 api/
-  ai.ts                  Serverless Gemini AI assistant endpoint
-  calendar.ics.ts        RFC 5545 .ics calendar feed generator
-  scan-receipt.ts        Vercel serverless endpoint for Gemini receipt scanning
-  supabase.ts            Serverless Supabase Auth, Postgres RLS & Storage proxy
-  telegram-notify.ts     Serverless Telegram reminder alert relay
+  ai.ts, supabase.ts...  Legacy Vercel serverless shims (Cloudflare uses src/server.ts directly)
 supabase/
   migrations/            Versioned Postgres schema + Row-Level Security + storage bucket policies
 public/

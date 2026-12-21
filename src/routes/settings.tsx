@@ -1205,6 +1205,7 @@ function Page() {
         </div>
       </Glass>
 
+      {supabaseStatus?.configured || supabaseSession ? (
       <Glass className={cn("mb-4 min-w-0", !showSec("backup") && "hidden")}>
         <div
           id="supabase-sync"
@@ -1282,8 +1283,7 @@ function Page() {
                     <code className="rounded bg-background/70 px-1 py-0.5 font-mono text-[0.7rem] text-foreground">
                       SUPABASE_ANON_KEY
                     </code>{" "}
-                    in your deployment environment settings (Vercel / server
-                    secrets), then redeploy.
+                    in your deployment server secrets, then redeploy.
                   </p>
                 </div>
               </div>
@@ -1521,6 +1521,40 @@ function Page() {
           </div>
         )}
       </Glass>
+      ) : (
+        <details
+          id="supabase-sync"
+          className={cn(
+            "mb-4 rounded-2xl border border-border/70 bg-card/50 px-4 py-3 text-xs scroll-mt-20",
+            !showSec("backup") && "hidden",
+          )}
+        >
+          <summary className="cursor-pointer font-medium text-muted-foreground hover:text-foreground">
+            Legacy Supabase Cloud Sync (optional — Cloudflare Auto-Sync above is primary)
+          </summary>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3 text-muted-foreground">
+            <p>
+              {supabaseStatus === null
+                ? "Checking optional Supabase status…"
+                : "Supabase credentials (SUPABASE_URL / SUPABASE_ANON_KEY) are not configured on this Cloudflare host."}
+            </p>
+            <Btn
+              type="button"
+              disabled={checkingCloudServer}
+              onClick={() => void handleRecheckCloudServer()}
+              className="min-h-[34px] shrink-0 px-3 text-xs"
+            >
+              <RefreshCw
+                className={cn(
+                  "h-3.5 w-3.5",
+                  checkingCloudServer && "animate-spin",
+                )}
+              />
+              Recheck
+            </Btn>
+          </div>
+        </details>
+      )}
 
       <Glass className={cn("mb-4 min-w-0", !showSec("alerts") && "hidden")}>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 scroll-mt-20">
@@ -1682,7 +1716,7 @@ function Page() {
                 className="field"
                 type="password"
                 autoComplete="off"
-                placeholder="Same value as OWNER_API_TOKEN in Vercel"
+                placeholder="Same value as OWNER_API_TOKEN on your server"
                 value={ownerToken}
                 onChange={(e) => {
                   setOwnerTokenDraft(e.target.value);

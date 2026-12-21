@@ -47,7 +47,5 @@ jobs:
       - name: Unit tests
         run: bun run test
 
-      - name: Production build (Vercel)
-        env:
-          VERCEL: "1"
+      - name: Production build (Cloudflare Workers)
         run: bun run build

@@ -131,7 +131,7 @@ export function checkOwnerToken(
     if (!warnedUnconfigured && isProduction(envObj)) {
       warnedUnconfigured = true;
       console.warn(
-        "[api-guard] OWNER_API_TOKEN is not set: paid/relay endpoints rely on the Origin check only. Set OWNER_API_TOKEN in Vercel to lock them down.",
+        "[api-guard] OWNER_API_TOKEN is not set: paid/relay endpoints rely on the Origin check only. Set OWNER_API_TOKEN in Cloudflare Workers secrets or host env to lock them down.",
       );
     }
     return "unconfigured";

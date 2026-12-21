@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   AlertTriangle,
@@ -11,6 +12,7 @@ import {
 import { toast } from "sonner";
 import { Btn, Glass } from "@/components/rv/ui";
 import { getOwnerToken, setOwnerToken } from "@/lib/api-auth";
+import { LEDGER_QUERY_KEYS } from "@/lib/ledger-queries";
 import {
   fetchR2SyncServerStatus,
   forcePullSnapshotFromR2,
@@ -31,6 +33,7 @@ import { getDB } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
 export function R2CloudSyncCard({ hidden = false }: { hidden?: boolean }) {
+  const queryClient = useQueryClient();
   const syncState = useSyncExternalStore(
     subscribeR2SyncState,
     getR2SyncState,
@@ -44,22 +47,69 @@ export function R2CloudSyncCard({ hidden = false }: { hidden?: boolean }) {
   const [cloudInfo, setCloudInfo] = useState<R2CloudSnapshotStatus | null>(
     null,
   );
-  const [busy, setBusy] = useState<null | "inspect" | "push" | "pull">(null);
+  const [busy, setBusy] = useState<null | "inspect" | "push" | "pull" | "auth">(
+    null,
+  );
 
   useEffect(() => {
     void fetchR2SyncServerStatus().then(setServerStatus);
     return subscribeR2SyncEnabled(setEnabled);
   }, []);
 
-  const handleSavePasscode = () => {
-    setOwnerToken(passcodeDraft);
-    toast.success(
-      passcodeDraft.trim()
-        ? "Studio Sync Passcode saved on this device"
-        : "Studio Sync Passcode cleared",
-    );
-    if (passcodeDraft.trim() && enabled) {
-      void reconcileWithR2();
+  const invalidateLedgerQueries = async () => {
+    await queryClient.invalidateQueries({
+      queryKey: LEDGER_QUERY_KEYS.root,
+    });
+  };
+
+  const handleSavePasscode = async () => {
+    const trimmed = passcodeDraft.trim();
+    setOwnerToken(trimmed);
+    if (!trimmed) {
+      setCloudInfo(null);
+      toast.info("Studio Sync Passcode cleared from this device");
+      return;
+    }
+
+    if (serverStatus?.configured && serverStatus?.hasOwnerToken) {
+      setBusy("auth");
+      try {
+        const info = await inspectR2CloudSnapshot();
+        setCloudInfo(info);
+        toast.success(
+          info.exists
+            ? "Passcode verified — Cloudflare snapshot found"
+            : "Passcode verified — ready to sync",
+        );
+      } catch (err) {
+        toast.error(
+          err instanceof Error
+            ? err.message
+            : "Passcode could not be verified with Cloudflare",
+        );
+        return;
+      } finally {
+        setBusy(null);
+      }
+    } else {
+      toast.success("Studio Sync Passcode saved on this device");
+    }
+
+    if (enabled) {
+      const res = await reconcileWithR2({
+        onPulled: () => {
+          void invalidateLedgerQueries();
+        },
+      });
+      if (res.cloudStatus) setCloudInfo(res.cloudStatus);
+      if (res.action === "pulled") {
+        await invalidateLedgerQueries();
+        toast.success("Pulled latest studio data from Cloudflare");
+      } else if (res.action === "pushed") {
+        toast.success("Uploaded studio data to Cloudflare");
+      } else if (res.action === "conflict") {
+        toast.warning("Cloud conflict found — choose which copy to keep below");
+      }
     }
   };
 
@@ -70,13 +120,27 @@ export function R2CloudSyncCard({ hidden = false }: { hidden?: boolean }) {
       if (trimmed && trimmed !== getOwnerToken()) {
         setOwnerToken(trimmed);
       }
+      if (!getOwnerToken().trim()) {
+        setR2SyncEnabled(true);
+        setEnabled(true);
+        toast.warning(
+          "Auto-sync enabled — enter and save your Studio Sync Passcode above to start syncing.",
+        );
+        return;
+      }
     }
     setR2SyncEnabled(next);
     setEnabled(next);
     if (next) {
       toast.success("Cloudflare auto-sync enabled on this device");
-      const res = await reconcileWithR2();
+      const res = await reconcileWithR2({
+        onPulled: () => {
+          void invalidateLedgerQueries();
+        },
+      });
+      if (res.cloudStatus) setCloudInfo(res.cloudStatus);
       if (res.action === "pulled") {
+        await invalidateLedgerQueries();
         toast.success("Pulled latest studio data from Cloudflare");
       } else if (res.action === "pushed") {
         toast.success("Uploaded studio data to Cloudflare");
@@ -133,6 +197,8 @@ export function R2CloudSyncCard({ hidden = false }: { hidden?: boolean }) {
       if (!res.restored) {
         toast.info("No cloud snapshot found in Cloudflare yet.");
       } else {
+        await invalidateLedgerQueries();
+        void inspectR2CloudSnapshot().then(setCloudInfo).catch(() => null);
         toast.success("Pulled latest studio data from Cloudflare");
       }
     } catch (err) {
@@ -180,7 +246,7 @@ export function R2CloudSyncCard({ hidden = false }: { hidden?: boolean }) {
                 Cloudflare Auto-Sync (KV / R2)
               </h2>
               <p className="truncate text-xs text-muted-foreground">
-                Zero-click sync across desktop &amp; mobile with no Supabase required
+                Zero-click sync across desktop &amp; mobile powered by Cloudflare Workers
               </p>
             </div>
           </div>
@@ -203,13 +269,13 @@ export function R2CloudSyncCard({ hidden = false }: { hidden?: boolean }) {
         {!ready && (
           <div className="mb-3 rounded-xl border border-border bg-surface-2/50 p-3 text-xs text-muted-foreground">
             <p className="font-semibold text-foreground">
-              One-time server setup (Cloudflare Workers or Vercel .env):
+              One-time Cloudflare server setup:
             </p>
             <p className="mt-1 font-mono text-[0.7rem] leading-relaxed">
-              Workers KV/R2 binding: STUDIO_SYNC_KV (or STUDIO_SYNC_BUCKET) + OWNER_API_TOKEN
+              Workers KV/R2 binding: STUDIO_SYNC_KV (or STUDIO_SYNC_BUCKET) + OWNER_API_TOKEN secret
             </p>
             <p className="mt-0.5 font-mono text-[0.7rem] leading-relaxed">
-              Vercel / Node S3: R2_ACCOUNT_ID · R2_ACCESS_KEY_ID · R2_SECRET_ACCESS_KEY · R2_BUCKET_NAME · OWNER_API_TOKEN
+              S3 R2 fallback: R2_ACCOUNT_ID · R2_ACCESS_KEY_ID · R2_SECRET_ACCESS_KEY · R2_BUCKET_NAME · OWNER_API_TOKEN
             </p>
           </div>
         )}
@@ -231,10 +297,11 @@ export function R2CloudSyncCard({ hidden = false }: { hidden?: boolean }) {
             </label>
             <Btn
               type="button"
-              onClick={handleSavePasscode}
+              disabled={busy !== null}
+              onClick={() => void handleSavePasscode()}
               className="h-10 shrink-0 px-4 text-xs"
             >
-              Save Passcode
+              {busy === "auth" ? "Verifying…" : "Save Passcode"}
             </Btn>
           </div>
 

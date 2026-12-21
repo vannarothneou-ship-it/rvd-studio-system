@@ -314,9 +314,10 @@ function RootComponent() {
           }
         }, 30_000);
 
-        if (isR2SyncEnabled() && !getSupabaseSession()) {
+        if (isR2SyncEnabled()) {
           lastResumeSyncAt = Date.now();
           runReconcile();
+          return;
         }
 
         const session = await restoreSupabaseSession();
